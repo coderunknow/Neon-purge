@@ -125,6 +125,55 @@ body[data-state="dead"] #deathOverlay.show{display:flex;}
   .wslot .k{position:absolute;bottom:1px;right:3px;font-size:8px;color:#445;}
   .wslot.locked{opacity:0.3;pointer-events:none;}
 
+/* === BUG FIX #1: Emoji Rendering - force color emoji, prevent black silhouette === */
+@supports (font-variant-emoji: emoji) {
+  .mIco, .skill>span:not(.cd):not(.kb), .wslot>span:first-child,
+  .card .ico, .shopItem .sIco, .recipe .rIco, .artIco,
+  .sIco, .rIco {
+    font-variant-emoji: emoji;
+  }
+  #gold, #materialsHud, #shopGold, #rerollCost, #craftInv,
+  .shopItem .sCost, .recipe .rCost, .qReward {
+    font-variant-emoji: text;
+  }
+}
+/* Ensure emoji use color fonts and normal weight to avoid black fallback */
+.mIco,
+.wslot>span:first-child,
+.skill>span:first-child,
+.card .ico,
+.shopItem .sIco,
+.recipe .rIco,
+.artIco {
+  font-family: "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Segoe UI Symbol","EmojiOne Color","Android Emoji",system-ui,sans-serif !important;
+  font-weight: 400 !important;
+  font-style: normal !important;
+  -webkit-text-fill-color: currentColor;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+/* Specific: mIco inside high font-weight button needs normal weight */
+.mBtn .mIco { font-weight: 400 !important; }
+/* Ensure colorful emojis like 🔮 🌩 keep their colors */
+.skill span, .wslot span, .mIco {
+  color: inherit;
+  filter: none !important;
+  text-shadow: none !important;
+}
+/* For text symbols that are often monochrome (⏱ ✸ ➤), ensure they use current color not black */
+.skill.ready { color: #16c98a; }
+.skill { color: #aab; }
+
+/* Emoji icon fallback: keep decorative emoji in native color fonts instead of inheriting monochrome text rendering. */
+.mIco, .wslot>span:first-child, .skill>span:first-child, .card .ico, .shopItem .sIco, .recipe .rIco, .artIco {
+  color: var(--emoji-fallback-color, currentColor) !important;
+  -webkit-text-fill-color: currentColor !important;
+  font-synthesis-weight: none;
+  font-palette: normal;
+}
+
+
+
   #skills{position:absolute;bottom:78px;left:50%;transform:translateX(-50%);z-index:5;display:flex;gap:12px;}
   .skill{width:50px;height:50px;border-radius:50%;border:2px solid rgba(255,255,255,.15);background:rgba(15,10,35,.8);display:flex;align-items:center;justify-content:center;font-size:22px;position:relative;overflow:hidden;color:#aab;cursor:help;}
   .skill.ready{border-color:#16c98a;color:#16c98a;box-shadow:0 0 12px rgba(22,201,138,.5);animation:pulseRdy 1.4s infinite;}
@@ -228,7 +277,7 @@ body[data-state="dead"] #deathOverlay.show{display:flex;}
   #comboBar{width:180px;height:8px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 0 6px rgba(0,0,0,.55);}
   #comboFill{width:100%;height:100%;transform-origin:left center;background:linear-gradient(90deg,#ffd000,#ff7b00,#ff2b2b);}
 
-  #minimap{display:none;position:absolute;left:calc(var(--safe-left) + 12px);top:calc(var(--safe-top) + 180px);z-index:6;width:156px;height:156px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(4,2,12,.72);box-shadow:0 0 0 1px rgba(31,182,201,.15) inset,0 0 14px rgba(0,0,0,.4);image-rendering:pixelated;pointer-events:none;}
+  #minimap{display:none;position:absolute;left:calc(var(--safe-left) + 12px);right:auto;top:50%;bottom:auto;transform:translateY(-50%);margin:0!important;z-index:6;width:156px;height:156px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(4,2,12,.72);box-shadow:0 0 0 1px rgba(31,182,201,.15) inset,0 0 14px rgba(0,0,0,.4);image-rendering:pixelated;pointer-events:none;}
   #minimap.hidden{display:none;}
   /* Reroll button on upgrade screen */
   #rerollBtn{pointer-events:auto;cursor:pointer;padding:11px 24px;margin-top:18px;font-size:13px;font-weight:800;letter-spacing:3px;color:#ffd000;background:rgba(15,10,35,.85);border:1.5px solid rgba(255,208,0,.5);border-radius:8px;text-transform:uppercase;transition:transform .12s cubic-bezier(.34,1.56,.64,1),box-shadow .15s,border-color .15s;}
@@ -532,17 +581,19 @@ body[data-state="dead"] #deathOverlay.show{display:flex;}
     line-height: 1;
   }
 
-  /* Cooldown shadow layer */
+  /* Cooldown shadow layer - FIXED: use clip-path for top-to-bottom reveal, icon size fixed */
   .mBtn .mCd {
     position: absolute;
     inset: 0;
     border-radius: 50%;
     background: rgba(0, 0, 0, 0.76);
-    transform-origin: bottom center;
-    transform: scaleY(0);
+    transform: none !important;
+    transform-origin: top center !important;
     z-index: 3; /* above the icon & letter, making them dark */
     pointer-events: none;
-    transition: transform 0.08s linear;
+    transition: clip-path 0.08s linear;
+    clip-path: inset(100% 0 0 0);
+    will-change: clip-path;
   }
 
   /* Cooldown countdown text */
@@ -668,6 +719,43 @@ body[data-state="dead"] #deathOverlay.show{display:flex;}
     margin-bottom: calc(var(--combat-scale) * var(--hitbox-size) * -0.5 * 1px);
     z-index: 21; /* ultimate slightly higher index */
   }
+  /* Cancel button for Plasma Storm - shown only during aiming */
+  #mPlasmaCancel {
+    --pos-x: 495;
+    --pos-y: 680;
+    --visual-size: 90;
+    --hitbox-size: 110;
+    --font-size: 22;
+    right: calc(var(--safe-right) + calc(var(--combat-scale) * var(--pos-x) * 1px));
+    bottom: calc(var(--safe-bottom) + calc(var(--combat-scale) * var(--pos-y) * 1px));
+    margin-right: calc(var(--combat-scale) * var(--hitbox-size) * -0.5 * 1px);
+    margin-bottom: calc(var(--combat-scale) * var(--hitbox-size) * -0.5 * 1px);
+    z-index: 30;
+    display: none;
+  }
+  #mPlasmaCancel.show {
+    display: flex !important;
+  }
+
+  #mPlasmaCancel:not(.show),
+  body:not(.mobile-mode) #mPlasmaCancel,
+  body[data-state="menu"] #mPlasmaCancel,
+  body[data-state="paused"] #mPlasmaCancel,
+  body[data-state="dead"] #mPlasmaCancel {
+    display: none !important;
+  }
+  #mPlasmaCancel::before {
+    border-color: rgba(255,60,60,0.8) !important;
+    background: rgba(40,10,15,0.92) !important;
+    box-shadow: 0 0 14px rgba(255,60,60,0.5) !important;
+  }
+  /* During plasma aiming, highlight skill5 */
+  #mSkill5.plasma-aiming::before {
+    border-color: #00ffff !important;
+    box-shadow: 0 0 20px rgba(0,255,255,0.7) !important;
+    background: rgba(0,255,255,0.15) !important;
+  }
+
 
   /* Small System Buttons at Top Safe Area */
   #mMenu, #mCraft, #mWeapon {
@@ -709,11 +797,12 @@ body[data-state="dead"] #deathOverlay.show{display:flex;}
   body.mobile-mode #minimap {
     width: clamp(72px, 16vmin, 96px);
     height: clamp(72px, 16vmin, 96px);
-    top: calc(50% - clamp(26px, 5vmin, 48px));
+    top: 50%;
     transform: translateY(-50%);
-    bottom: auto;
+    bottom: auto !important;
     left: calc(var(--safe-left) + clamp(8px, 1.4vmin, 14px)) !important;
     right: auto !important;
+    margin: 0 !important;
     z-index: 6;
     border-radius: 12px;
   }
@@ -811,6 +900,8 @@ body.mobile-mode #statPanel.show {
   align-items: center !important;
   z-index: 22 !important;
 }
+
+
 body.mobile-mode #shopPanel .shopGrid,
 body.mobile-mode #craftPanel .craftGrid,
 body.mobile-mode #statPanel #statGrid,
@@ -1005,15 +1096,15 @@ body.mobile-mode .craft-grid {
   #splashStatsBody .row b{color:#1fb6c9;}
   #splashStatsBody .row span{color:#ffd000;font-weight:800;}
   #splashStatsBody .up{grid-column:1/-1;color:#16c98a;font-size:11px;letter-spacing:1px;line-height:1.5;margin-top:4px;}
-  #tutorialBtn{min-width:230px;border-color:rgba(31,182,201,.45);color:#1fb6c9;background:rgba(15,10,35,.82);}
+  #tutorialBtn{border-color:rgba(31,182,201,.45);color:#1fb6c9;background:rgba(15,10,35,.82);}
   #clearDataBtn{pointer-events:auto;cursor:pointer;}
-  #tutorialPanel{position:fixed;inset:0;width:100dvw;height:100dvh;z-index:34;display:none;align-items:center;justify-content:center;background:rgba(2,1,10,.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:24px;overflow-y:auto;}
+  #tutorialPanel{position:fixed;inset:0;width:100dvw;height:100dvh;z-index:34;display:none;align-items:center;justify-content:center;background:rgba(2,1,10,.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:clamp(10px,2vmin,24px);overflow-y:auto;}
   #tutorialPanel.show{display:flex;}
-  .tutorialBox{width:min(920px,94vw);max-height:min(84vh,860px);overflow:auto;padding:22px 22px 20px;border-radius:18px;background:linear-gradient(160deg,rgba(18,11,38,.98),rgba(8,4,22,.98));border:1.5px solid rgba(31,182,201,.28);box-shadow:0 0 34px rgba(0,0,0,.45);text-align:left;}
-  #tutorialContent{color:#cfe;font-size:13px;line-height:1.72;letter-spacing:0.4px;}
-  #tutorialContent .tSec{margin-bottom:16px;padding:12px 14px;border-radius:12px;background:rgba(15,10,35,.42);border:1px solid rgba(255,255,255,.06);}
-  #tutorialContent .tHead{font-size:15px;font-weight:900;letter-spacing:2px;color:#ffd000;margin-bottom:6px;text-transform:uppercase;}
-  #tutorialContent .tSmall{font-size:11px;color:#8ba0b5;letter-spacing:1px;}
+  .tutorialBox{width:min(920px,94vw);max-height:min(72vh,680px);overflow:auto;padding:clamp(12px,1.8vmin,18px) clamp(12px,1.8vmin,20px) clamp(10px,1.4vmin,16px);border-radius:14px;background:linear-gradient(160deg,rgba(18,11,38,.98),rgba(8,4,22,.98));border:1.5px solid rgba(31,182,201,.28);box-shadow:0 0 34px rgba(0,0,0,.45);text-align:left;}
+  #tutorialContent{color:#cfe;font-size:clamp(11px,1.15vmin,13px);line-height:1.5;letter-spacing:0.3px;}
+  #tutorialContent .tSec{margin-bottom:8px;padding:8px 10px;border-radius:10px;background:rgba(15,10,35,.42);border:1px solid rgba(255,255,255,.06);}
+  #tutorialContent .tHead{font-size:clamp(12px,1.2vmin,14px);font-weight:900;letter-spacing:1.5px;color:#ffd000;margin-bottom:4px;text-transform:uppercase;}
+  #tutorialContent .tSmall{font-size:10px;color:#8ba0b5;letter-spacing:1px;}
   #tutorialContent b{color:#1fb6c9;}
   #howto{margin-top:10px;color:#5a6a80;font-size:12px;line-height:1.75;letter-spacing:1.5px;max-width:min(760px,92vw);margin-left:auto;margin-right:auto;}
   body.mobile-mode #howto{margin-top:8px;font-size:11px;line-height:1.55;}#howto b{color:#8c6fd6;}
@@ -1643,7 +1734,7 @@ body.mobile-mode #npSkillTooltip{bottom:calc(var(--safe-bottom) + 90px);font-siz
      dozens of rules scattered throughout this file — out of scope for this pass.
      This global override is the practical alternative. */
   @media (hover: none) and (pointer: coarse) {
-    .card:hover, .menuBtn:hover, .shopItem:hover, .gfxBtn:hover,
+    .card:hover, .menuBtn:hover, .menuBtn:active, .btn:hover, .btn:active, .shopItem:hover, .gfxBtn:hover,
     .musicTrackBtn:hover, .dbtn:hover, .panelBtn:hover, .advMapCard:hover {
       transform: none !important;
       filter: none !important;
@@ -1949,6 +2040,7 @@ body.mobile-mode #npSkillTooltip{bottom:calc(var(--safe-bottom) + 90px);font-siz
   #diffCards .dbtn { min-width: 160px !important; padding: 16px 28px !important; }
 }
 
+#splash #tutorialBtn,
 #splash #menuShopBtn,
 #splash #menuSettingsBtn,
 #splash #menuArtifactBtn {
@@ -1958,12 +2050,22 @@ body.mobile-mode #npSkillTooltip{bottom:calc(var(--safe-bottom) + 90px);font-siz
   width: auto !important;
   flex: 0 1 auto !important;
 }
+body.mobile-mode #splash #tutorialBtn,
 body.mobile-mode #splash #menuShopBtn,
 body.mobile-mode #splash #menuSettingsBtn,
 body.mobile-mode #splash #menuArtifactBtn {
   padding: clamp(10px, 1.8vmin, 16px) clamp(20px, 4.8vmin, 40px) !important;
   font-size: clamp(13px, 1.7vmin, 18px) !important;
   min-width: clamp(180px, 30vmin, 280px) !important;
+}
+
+body.mobile-mode #splash > .menuBtn:hover,
+body.mobile-mode #splash > .menuBtn:active,
+body.mobile-mode #splash > .menuBtn:focus {
+  transform: none !important;
+}
+body.mobile-mode #splash > .menuBtn {
+  touch-action: manipulation;
 }
 
 @media (min-width: 600px) and (max-width: 767px) {
@@ -2248,16 +2350,16 @@ body[data-layout] #deathStats .row {
 
 /* ── 14. TUTORIAL PANEL ── */
 body[data-layout] .tutorialBox {
-  padding: clamp(10px, 2vmin, 22px) !important;
-  max-height: min(84vh, 860px) !important;
+  padding: clamp(10px, 1.6vmin, 18px) !important;
+  max-height: min(72vh, 680px) !important;
 }
 body[data-layout] #tutorialContent {
   font-size: var(--f-body) !important;
   line-height: clamp(1.4, 1.7, 1.8) !important;
 }
 body[data-layout] #tutorialContent .tSec {
-  padding: clamp(6px, 1vmin, 14px) !important;
-  margin-bottom: clamp(6px, 1vmin, 16px) !important;
+  padding: clamp(5px, 0.8vmin, 10px) !important;
+  margin-bottom: clamp(4px, 0.6vmin, 8px) !important;
 }
 body[data-layout] #tutorialContent .tHead {
   font-size: var(--f-btn) !important;
@@ -2268,7 +2370,7 @@ body[data-layout] #bg        { z-index: 0 !important; }
 body[data-layout] #game      { z-index: 1 !important; }
 body[data-layout] #pause     { z-index: 20 !important; }
 body[data-layout] #overlay   { z-index: 20 !important; }
-body[data-layout] #shopPanel { z-index: 22 !important; }
+body[data-layout] #shopPanel { z-index: 40 !important; }
 body[data-layout] #splash    { z-index: 30 !important; }
 body[data-layout] #deathOverlay  { z-index: 33 !important; }
 body[data-layout] #tutorialPanel { z-index: 34 !important; }
@@ -2316,6 +2418,49 @@ body[data-layout="ultra-compact"] #splash,
 body[data-layout="tight"] #splash *,
 body[data-layout="ultra-compact"] #splash * {
   touch-action: pan-y !important;
+}
+
+
+/* Mobile in-game menu: fit the pause menu inside short landscape viewports without page scrolling. */
+body.mobile-mode[data-orientation="landscape"][data-layout="tight"] #pause.show,
+body.mobile-mode[data-orientation="landscape"][data-layout="ultra-compact"] #pause.show {
+  justify-content: flex-start !important;
+  overflow: hidden !important;
+  padding: var(--sp-xs) var(--sp-sm) !important;
+  gap: var(--sp-xs) !important;
+}
+body.mobile-mode[data-orientation="landscape"][data-layout="tight"] #pause .panelTitle,
+body.mobile-mode[data-orientation="landscape"][data-layout="ultra-compact"] #pause .panelTitle {
+  margin-bottom: var(--sp-xs) !important;
+}
+body.mobile-mode[data-orientation="landscape"][data-layout="tight"] #pauseStats,
+body.mobile-mode[data-orientation="landscape"][data-layout="ultra-compact"] #pauseStats {
+  margin: 0 !important;
+  line-height: 1.25 !important;
+  font-size: var(--f-xs) !important;
+}
+body.mobile-mode[data-orientation="landscape"][data-layout="tight"] #pauseDetailedStats,
+body.mobile-mode[data-orientation="landscape"][data-layout="ultra-compact"] #pauseDetailedStats {
+  width: min(340px, 92vw) !important;
+  margin: var(--sp-xs) 0 !important;
+  padding: var(--sp-xs) !important;
+  gap: var(--sp-xs) !important;
+  font-size: var(--f-xs) !important;
+}
+body.mobile-mode[data-orientation="landscape"][data-layout="tight"] #pause #skillInfo,
+body.mobile-mode[data-orientation="landscape"][data-layout="ultra-compact"] #pause #skillInfo {
+  display: none !important;
+}
+body.mobile-mode[data-orientation="landscape"][data-layout="tight"] #pause .panelButtonRow,
+body.mobile-mode[data-orientation="landscape"][data-layout="ultra-compact"] #pause .panelButtonRow {
+  margin: var(--sp-xs) auto 0 !important;
+  gap: var(--sp-xs) !important;
+}
+body.mobile-mode[data-orientation="landscape"][data-layout="tight"] #pause .menuBtn,
+body.mobile-mode[data-orientation="landscape"][data-layout="ultra-compact"] #pause .menuBtn {
+  padding: var(--sp-xs) var(--sp-sm) !important;
+  font-size: var(--f-xs) !important;
+  min-width: clamp(92px, 18vmin, 150px) !important;
 }
 
 /* ═══ END RESPONSIVE FRAMEWORK v2 ═══ */
@@ -2433,15 +2578,15 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   <div id="wave" class="neon">WAVE 1</div>
   <div id="waveTimer" class="neon" style="color:#ff5500; font-size:13px; margin-top:2px; letter-spacing:3px;">TIME LEFT: 35s</div>
   <div id="timer" class="neon">00:00</div>
-  <div id="phase" class="neon">🌙 NIGHT</div>
-  <div id="gold">💰 0</div>
+  <div id="phase" class="neon">NIGHT</div>
+  <div id="gold">GOLD 0</div>
   <div id="materialsHud"></div>
   <div id="comboWidget" class="ti"><div id="comboTxt">COMBO x1</div><div id="comboBar"><div id="comboFill"></div></div></div>
     <div id="questWidget" class="ti"></div>
     <div id="hudBtns">
-        <button id="hudShopBtn" class="togBtn">🛒 SHOP</button>
-        <button id="hudCraftBtn" class="togBtn">🔨 CRAFT</button>
-        <button id="hudStatBtn" class="togBtn">📊 STATS</button>
+        <button id="hudShopBtn" class="togBtn">SHOP</button>
+        <button id="hudCraftBtn" class="togBtn">CRAFT</button>
+        <button id="hudStatBtn" class="togBtn">STATS</button>
     </div>
     <button id="questToggle" type="button" aria-label="Toggle quests" aria-expanded="false">&lt;</button>
     <button id="pcPauseBtn" type="button" aria-label="Pause" title="Pause Game (ESC)">⏸</button>
@@ -2474,7 +2619,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
 
 <div id="weaponCD"></div>
 <div id="bossBar"><div id="bossName" class="ti">BOSS</div><div id="bossWrap"><div id="bossFill"></div></div></div>
-<div id="danger"><div id="dangerBars" style="position:absolute;inset:0"></div><div id="dangerTxt" class="ti">⚠ DANGER ⚠</div><div id="dangerSub" class="ti">EXTREME THREAT INCOMING</div></div>
+<div id="danger"><div id="dangerBars" style="position:absolute;inset:0"></div><div id="dangerTxt" class="ti">DANGER</div><div id="dangerSub" class="ti">EXTREME THREAT INCOMING</div></div>
 <div id="lvlFlash"></div>
 <div id="waveTransition" class="ti"></div>
 <div id="dpsMeter"></div>
@@ -2525,13 +2670,17 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
       <span class="mLetter">T</span>
       <div class="mCd"></div>
     </button>
+    <button class="mBtn" id="mPlasmaCancel" aria-label="Cancel Plasma Storm">
+      <span class="mIco">✕</span>
+      <span class="mLetter">CANCEL</span>
+    </button>
     <button class="mBtn warn" id="mWeapon">WPN</button>
     <button class="mBtn accent small" id="mCraft">CRAFT</button>
     <button class="mBtn" id="mMenu">MENU</button>
   </div>
 </div>
 
-<div id="overlay"><div id="ovTitle" class="neon ti">SYSTEM UPGRADE</div><div id="ovSub">SELECT A BOON · 1-3</div><div id="cards"></div><div id="rerollBtn">🔄 REROLL · <span id="rerollCost">💰 50</span></div></div>
+<div id="overlay"><div id="ovTitle" class="neon ti">SYSTEM UPGRADE</div><div id="ovSub">SELECT A BOON · 1-3</div><div id="cards"></div><div id="rerollBtn">REROLL · <span id="rerollCost">GOLD 50</span></div></div>
 
 <div id="pause">
   <div class="panelTitle ti neon" style="color:#1fb6c9">PAUSED</div>
@@ -2551,15 +2700,15 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
     <button class="menuBtn" id="restartBtn">RESTART</button>
     <button class="menuBtn" id="shopBtn">SHOP</button>
     <button class="menuBtn" id="pSettingsBtn">SETTINGS</button>
-    <button class="menuBtn" id="pStatsBtn">📊 STATS</button>
+    <button class="menuBtn" id="pStatsBtn">STATS</button>
     <button class="menuBtn" id="menuBtn">MAIN MENU</button>
   </div>
 </div>
 
 <div id="shopPanel">
-  <div class="panelTitle ti neon" style="color:#ffd000">💰 SHOP</div>
+  <div class="panelTitle ti neon" style="color:#ffd000">SHOP</div>
   <div id="shopGold" style="color:#ffd000;font-size:18px;font-weight:900;margin-bottom:14px;">GOLD: 0</div>
-  <button id="shopRewardAdBtn" type="button">🎬 WATCH AD · +25-50 GOLD</button>
+  <button id="shopRewardAdBtn" type="button">WATCH AD · +25-50 GOLD</button>
   <div class="shopGrid" id="shopGrid"></div>
   <button class="menuBtn" id="shopBack">BACK</button>
 </div>
@@ -2579,7 +2728,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
     <button class="togBtn" id="mobileLowPerfToggle">LOW PERF OFF</button>
     <button class="togBtn" id="screenShakeToggle">SHAKE ON</button>
     <button class="togBtn" id="motionToggle">MOTION ON</button>
-    <button class="togBtn" id="langToggle">🌐 LANG</button>
+    <button class="togBtn" id="langToggle">LANG</button>
   </div>
   <div class="audioRow" id="mCombatSettingsRow" style="display:none;margin-top:6px;margin-bottom:6px;gap:8px;">
     <button class="togBtn" id="mLeftHandToggle">LEFT-HANDED OFF</button>
@@ -2606,7 +2755,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
     <div class="musicStatus" id="musicStatus">3 offline tracks bundled · plays from local Assets/ folder</div>
   </div>
   <div class="audioRow">
-    <button class="togBtn" id="clearDataBtn" style="min-width:260px;border-color:rgba(255,92,92,.55);color:#ff6b8a;background:rgba(40,8,18,.85)">🧹 RESET ALL DATA</button>
+    <button class="togBtn" id="clearDataBtn" style="min-width:260px;border-color:rgba(255,92,92,.55);color:#ff6b8a;background:rgba(40,8,18,.85)">RESET ALL DATA</button>
   </div>
   <div id="fpsRow">
     <span style="font-weight:900;letter-spacing:3px;margin-right:4px">FPS CAP</span>
@@ -2616,27 +2765,27 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
     <button class="togBtn" id="fpsCap120">120</button>
   </div>
   <div class="panelButtonRow">
-    <button class="menuBtn" id="statBtn">📊 STATS</button>
+    <button class="menuBtn" id="statBtn">STATS</button>
     <button class="menuBtn" id="settingsMenuBtn">MAIN MENU</button>
     <button class="menuBtn" id="gfxBack">BACK</button>
   </div>
 </div>
 <div id="craftPanel">
-  <div class="panelTitle ti neon" style="color:#ffd000">🔨 CRAFT STATION</div>
+  <div class="panelTitle ti neon" style="color:#ffd000">CRAFT STATION</div>
   <div id="craftInv" style="color:#9ff4ff;font-size:14px;font-weight:800;margin-bottom:10px;letter-spacing:2px;"></div>
   <div class="craftGrid" id="craftGrid"></div>
   <button class="menuBtn" id="craftBack">BACK</button>
 </div>
 
 <div id="statPanel">
-  <div class="panelTitle ti neon" style="color:#1fb6c9">📊 STATS</div>
+  <div class="panelTitle ti neon" style="color:#1fb6c9">STATS</div>
   <canvas id="statPreview" width="80" height="80"></canvas>
   <div id="statGrid"></div>
   <button class="menuBtn" id="statClose">CLOSE</button>
 </div>
 
 <div id="artifactPanel">
-  <div class="panelTitle ti neon" style="color:#ffd000">💎 ANCIENT ARTIFACTS</div>
+  <div class="panelTitle ti neon" style="color:#ffd000">ANCIENT ARTIFACTS</div>
   <div class="artifactGrid" id="artifactGrid"></div>
   <button class="menuBtn" id="artifactClose" style="margin-top:20px">CLOSE</button>
 </div>
@@ -2648,8 +2797,8 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
 
   <!-- Game Mode Tabs -->
   <div id="modeSelect" style="display:flex;gap:14px;margin-bottom:18px;justify-content:center;flex-wrap:wrap;z-index:35;">
-    <button class="menuBtn activeMode" id="btnClassicMode" onclick="window.selectGameMode('classic')" style="min-width:180px;padding:12px 24px;margin:0;border-color:#16c98a;color:#16c98a;">⚔️ CLASSIC</button>
-    <button class="menuBtn" id="btnAdventureMode" onclick="window.selectGameMode('adventure')" style="min-width:180px;padding:12px 24px;margin:0;border-color:rgba(31,182,201,0.4);color:#cde;">🗺️ ADVENTURE</button>
+    <button class="menuBtn activeMode" id="btnClassicMode" onclick="window.selectGameMode('classic')" style="min-width:180px;padding:12px 24px;margin:0;border-color:#16c98a;color:#16c98a;">CLASSIC</button>
+    <button class="menuBtn" id="btnAdventureMode" onclick="window.selectGameMode('adventure')" style="min-width:180px;padding:12px 24px;margin:0;border-color:rgba(31,182,201,0.4);color:#cde;">ADVENTURE</button>
   </div>
 
   <div id="diff" aria-hidden="true">
@@ -2682,7 +2831,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
           <path d="M 20 30 Q 10 10 30 15 Q 50 5 70 15 Q 90 10 80 30" fill="none" stroke="#16c98a" stroke-width="4" />
         </svg>
       </div>
-      <div class="advMapTitle neon" style="color:#b06bff;">☣️ MUTATED ZONE</div>
+      <div class="advMapTitle neon" style="color:#b06bff;">MUTATED ZONE</div>
       <div class="advMapDesc">Click to inspect map mechanics</div>
     </div>
 
@@ -2702,7 +2851,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
           <circle cx="25" cy="25" r="12" fill="#ff7b00" opacity="0.9" />
         </svg>
       </div>
-      <div class="advMapTitle neon" style="color:#ff7b00;">🏜️ ENDLESS SAHARA</div>
+      <div class="advMapTitle neon" style="color:#ff7b00;">ENDLESS SAHARA</div>
       <div class="advMapDesc">Click to inspect map mechanics</div>
     </div>
   </div>
@@ -2710,12 +2859,12 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   <!-- Map Detail Modal -->
   <div id="mapDetailModal" style="display:none;position:fixed;inset:0;z-index:55;align-items:center;justify-content:center;background:rgba(2,1,10,0.85);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:20px;">
     <div class="tutorialBox" id="mapDetailBox" style="max-width:min(600px,94vw);padding:24px;text-align:center;border:2px solid #ff7b00;background:rgba(15,10,35,0.95);box-shadow:0 0 40px rgba(255,123,0,0.4);overflow-y:auto;max-height:96vh;">
-      <div id="mapDetailTitle" class="panelTitle ti neon" style="color:#ff7b00;margin-bottom:8px;">🏜️ ENDLESS SAHARA</div>
+      <div id="mapDetailTitle" class="panelTitle ti neon" style="color:#ff7b00;margin-bottom:8px;">ENDLESS SAHARA</div>
       <div id="mapDetailSubtitle" style="color:#ffd000;font-size:12px;letter-spacing:3px;margin-bottom:18px;text-transform:uppercase;">ADVENTURE EXPANSION</div>
       <div id="mapDetailArtWrap" style="width:160px;height:160px;margin:0 auto 20px;border:2px solid #ff7b00;border-radius:16px;overflow:hidden;background:rgba(0,0,0,0.4);box-shadow:inset 0 0 20px rgba(255,123,0,0.4);"></div>
       <div id="mapDetailMechanics" style="font-size:13px;line-height:1.6;color:#cdd;text-align:left;background:rgba(0,0,0,0.4);padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);margin-bottom:24px;"></div>
       <div class="panelButtonRow" style="margin-top:10px;">
-        <button class="menuBtn" id="btnLaunchMap" style="border-color:#ff7b00;color:#ff7b00;">🗺️ LAUNCH ADVENTURE</button>
+        <button class="menuBtn" id="btnLaunchMap" style="border-color:#ff7b00;color:#ff7b00;">LAUNCH ADVENTURE</button>
         <button class="menuBtn" onclick="window.closeAdventureMapDetail&&window.closeAdventureMapDetail()">BACK</button>
       </div>
     </div>
@@ -2724,7 +2873,6 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   <!-- CrazyGames Rewarded Ad Revive Section -->
   <div id="rewardAdSection">
     <button id="rewardReviveBtn" class="rewardAdBtn" >
-      <span style="font-size: 22px;">🎁</span>
       <span id="rewardReviveBtnTxt">WATCH AD TO REVIVE</span>
       <span class="adBadge">ADS</span>
     </button>
@@ -2737,11 +2885,11 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   </div>
   <div class="splashActionRow">
 <button class="btn ti" id="startBtn">INITIATE</button><button class="btn ti" id="continueBtn">CONTINUE</button></div>
-  <button class="menuBtn" id="tutorialBtn" style="margin-top:10px;border-color:rgba(31,182,201,.45);color:#1fb6c9;min-width:230px">📘 HOW TO PLAY</button>
+  <button class="menuBtn" id="tutorialBtn" style="margin-top:10px;border-color:rgba(31,182,201,.45);color:#1fb6c9">HOW TO PLAY</button>
   <button class="menuBtn" id="deathMenuBtn" style="display:none;margin-top:12px">MAIN MENU</button>
-  <button class="menuBtn" id="menuShopBtn" style="margin-top:14px;border-color:rgba(255,208,0,.5);color:#ffd000">💰 SHOP</button>
+  <button class="menuBtn" id="menuShopBtn" style="margin-top:14px;border-color:rgba(255,208,0,.5);color:#ffd000">SHOP</button>
   <button class="menuBtn" id="menuSettingsBtn" style="margin-top:7px">SETTINGS</button>
-  <button class="menuBtn" id="menuArtifactBtn" style="margin-top:7px;border-color:rgba(255,208,0,.5);color:#ffd000">💎 ARTIFACTS</button>
+  <button class="menuBtn" id="menuArtifactBtn" style="margin-top:7px;border-color:rgba(255,208,0,.5);color:#ffd000">ARTIFACTS</button>
   <div id="howto"><b>WASD/Arrows</b> Move · <b>Mouse</b> Aim · <b>LMB</b> Attack · <b>SPACE</b> Dash<br><b>Q/1-4</b> Weapon · <b>E/R/F/G</b> Skills · <b>B</b> Shop · <b>ESC</b> Pause</div>
   <div id="splashStats" class="splashStats collapsed" aria-hidden="true">
     <div class="splashStatsHeader">
@@ -2759,7 +2907,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
     <div id="deathSubtitle" style="color:#8c6fd6;font-size:12px;letter-spacing:4px;margin-bottom:18px;text-transform:uppercase;">SIGNAL LOST</div>
     <div id="deathStats"></div>
     <div id="rewardAdMount" style="display:flex; flex-direction:column; align-items:center; gap:12px;">
-      <button id="goldReviveBtn" class="menuBtn" style="border-color:#ffd000; color:#ffd000; min-width:280px; display:none;">💰 REVIVE (80 GOLD)</button>
+      <button id="goldReviveBtn" class="menuBtn" style="border-color:#ffd000; color:#ffd000; min-width:280px; display:none;">REVIVE (80 GOLD)</button>
     </div>
     <div class="panelButtonRow deathActions" style="margin-top:10px;">
       <button class="menuBtn" id="deathRetryBtn">RETRY</button>
@@ -2814,7 +2962,16 @@ window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,
   btn.classList.toggle('nomana', !!ready && !canUse);
   const cd=btn.querySelector('.mCd');
   const safeRatio = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
-  if(cd) cd.style.transform = usable ? 'scaleY(0)' : `scaleY(${safeRatio})`;
+  if(cd){
+    // FIX #4: use top-to-bottom clip-path reveal instead of scaleY, keep icon size fixed
+    // When usable (ready) => overlay hidden => clip 100% from top
+    // When cooling (ratio=1 => full overlay) => clip 0% => fully visible
+    const topClip = usable ? 100 : (1 - safeRatio) * 100;
+    cd.style.transform = 'none';
+    cd.style.clipPath = `inset(${topClip}% 0 0 0)`;
+    // Fallback for older browsers that use -webkit-clip-path
+    cd.style.webkitClipPath = `inset(${topClip}% 0 0 0)`;
+  }
   if(usable){
     btn.removeAttribute('data-cd');
   }else if(ready && !canUse){
@@ -2912,8 +3069,8 @@ let __hpRecoverVignetteTimer = 0;
     const el = document.getElementById('npAdblockToast');
     if (!el) return;
     const msg = (typeof currentLang !== 'undefined' && currentLang === 'vi')
-      ? '⚠️ Vui lòng tắt Adblocker để ủng hộ developer và mở khóa tính năng Hồi Sinh!'
-      : '⚠️ Please disable your Adblocker to support the developer and unlock the Revive feature!';
+      ? 'CẢNH BÁO: Vui lòng tắt Adblocker để ủng hộ developer và mở khóa tính năng Hồi Sinh!'
+      : 'WARNING: Please disable your Adblocker to support the developer and unlock the Revive feature!';
     el.textContent = msg;
     el.classList.add('show');
     if (_adblockToastTimer) clearTimeout(_adblockToastTimer);
@@ -2995,9 +3152,19 @@ function updateMobileLayoutVars(viewW, viewH) {
      Root cause fix: the layout was stuck at a hardcoded 0.5 in CSS, which
      shrank the top system buttons and shifted the mobile controls left.
      We now compute the real viewport-aware scale here and publish it to CSS. */
-  const baseScale = Math.min(1, (Math.min(w, h) * 0.82) / 280);
+  const safe = getSafeAreaInsets();
+  const usableW = Math.max(100, w - safe.left - safe.right);
+  const usableH = Math.max(100, h - safe.top - safe.bottom);
+  const layoutBounds = { w: 575, h: 595 };
+  const baseScale = Math.min(
+    1,
+    (Math.min(w, h) * 0.82) / 280,
+    usableW / layoutBounds.w,
+    usableH / layoutBounds.h
+  );
   const userScale = Number.isFinite(mobileCombatScale) ? mobileCombatScale : 1.0;
-  const combatScale = Math.max(0.65, Math.min(1.35, baseScale * userScale));
+  const fitScale = Math.min(usableW / layoutBounds.w, usableH / layoutBounds.h);
+  const combatScale = Math.max(0.45, Math.min(1.35, baseScale * userScale, fitScale));
   doc.style.setProperty('--combat-scale', combatScale.toFixed(4));
   doc.style.setProperty('--joy-scale', combatScale.toFixed(4));
 
@@ -3477,13 +3644,13 @@ function loadNumber(key,fallback=0){const v=__cgGetUserData(key,fallback);const 
 const savedSettings=loadJSON(STORE.settings,{});
 const LANG={
   en:{
-    HULL:'HULL INTEGRITY',SHIELD:'SHIELD',MANA:'ENERGY',XP:'EXPERIENCE',WAVE:'WAVE',TIME_LEFT:'TIME REMAINING',BOSS_ACTIVE:'BOSS ENGAGED',RESUME:'RESUME',SHOP:'ARMORY',SETTINGS:'SETTINGS',BACK:'BACK',MAIN_MENU:'MAIN MENU',PAUSED:'SYSTEM PAUSED',LEVEL_UP:'SYSTEM UPGRADE',READY:'READY',NO_MANA:'INSUFFICIENT ENERGY',NOT_ENOUGH_GOLD:'INSUFFICIENT CREDITS',REROLLED:'MODIFIED',STATS:'📊 STATISTICS',CLOSE:'CLOSE',CRAFT:'CRAFT',CRAFT_STATION:'🔨 CRAFTING STATION',MATERIALS:'RESOURCES',HINT_PC:'<b>WASD/Arrows</b> Move · <b>Mouse</b> Aim · <b>LMB</b> Fire · <b>SPACE</b> Dash<br><b>Q/1-4</b> Weapon · <b>E/R/F/G/T</b> Skills · <b>B</b> Shop · <b>K</b> Craft · <b>TAB</b> Stats · <b>ESC</b> Pause',HINT_MOBILE:'<b>Touch</b> Move/Fire · <b>Left Stick</b> Move · <b>Right Stick</b> Aim & Fire<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Skills · <b>CRAFT</b> Craft · <b>WPN</b> Weapon · <b>MENU</b> Pause',
+    HULL:'HULL INTEGRITY',SHIELD:'SHIELD',MANA:'ENERGY',XP:'EXPERIENCE',WAVE:'WAVE',TIME_LEFT:'TIME REMAINING',BOSS_ACTIVE:'BOSS ENGAGED',RESUME:'RESUME',SHOP:'ARMORY',SETTINGS:'SETTINGS',BACK:'BACK',MAIN_MENU:'MAIN MENU',PAUSED:'SYSTEM PAUSED',LEVEL_UP:'SYSTEM UPGRADE',READY:'READY',NO_MANA:'INSUFFICIENT ENERGY',NOT_ENOUGH_GOLD:'INSUFFICIENT CREDITS',REROLLED:'MODIFIED',STATS:'STATISTICS',CLOSE:'CLOSE',CRAFT:'CRAFT',CRAFT_STATION:'CRAFTING STATION',MATERIALS:'RESOURCES',HINT_PC:'<b>WASD/Arrows</b> Move · <b>Mouse</b> Aim · <b>LMB</b> Fire · <b>SPACE</b> Dash<br><b>Q/1-4</b> Weapon · <b>E/R/F/G/T</b> Skills · <b>B</b> Shop · <b>K</b> Craft · <b>TAB</b> Stats · <b>ESC</b> Pause',HINT_MOBILE:'<b>Touch</b> Move/Fire · <b>Left Stick</b> Move · <b>Right Stick</b> Aim & Fire<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Skills · <b>CRAFT</b> Craft · <b>WPN</b> Weapon · <b>MENU</b> Pause',
     SURE:'Are you sure?',RESTART_RUN:'Restart current run?',CLEAR_DATA:'Wipe all system data? This cannot be undone!',DELETE_ALL:'DELETE ALL',CANCEL:'CANCEL',YES:'YES',NO:'NO',VICTORY:'VICTORY ACHIEVED',EVACUATION_SUCCESS:'UFO EVACUATION SUCCESSFUL',SESSION_SUMMARY:'SESSION SUMMARY',WATCH_AD_REVIVE:'WATCH AD TO REVIVE',REWARD_REVIVE:'REWARD REVIVE!',TOTAL_BADGES:'TOTAL BADGES',SCORE:'SCORE',KILLS:'KILLS',GOLD_EARNED:'GOLD EARNED',
-    BADGE_MUTATED:'☣️ MUTATED VICTORY BADGE',BADGE_SAHARA:'🏜️ SAHARA ELITE BADGE',BADGE_MUTATED_EFF:'+15% Max HP & +15% Damage',BADGE_SAHARA_EFF:'+15% Move Speed & +15% Dodge',
+    BADGE_MUTATED:'MUTATED VICTORY BADGE',BADGE_SAHARA:'SAHARA ELITE BADGE',BADGE_MUTATED_EFF:'+15% Max HP & +15% Damage',BADGE_SAHARA_EFF:'+15% Move Speed & +15% Dodge',
     SURE_RESTART:'Restart current run?',SURE_CLEAR:'Wipe all system data? This cannot be undone!',
-    VICTORY_ADV:'🏆 WON ADVENTURE MODE 🏆',PLAY_AGAIN:'PLAY AGAIN',
-    MAP_MUTATED_TITLE:'☣️ MUTATED ZONE',MAP_MUTATED_MECH:'<b>⚠️ MAP MECHANIC: GENETIC MUTATION</b><br>Dense Neon radiation in this zone has mutated all biological structures:<br>• <b>Mutated Threats:</b> All enemies have +50% size and collision radius.<br>• <b>Biological Fortification:</b> +25% Max HP for all active threats.<br>• <b>Recommended Strategy:</b> Maintain extreme distance, utilize piercing (Railgun) or wide-area (Plasma Storm) armament.',
-    MAP_SAHARA_TITLE:'🏜️ ENDLESS SAHARA',MAP_SAHARA_MECH:'<b>⚠️ MAP MECHANIC: DESERT WASTELAND</b><br>Journey deep into the endless, unforgiving expanse of the Sahara Wasteland:<br>• <b>Fierce Sandstorm:</b> Replaces standard weather with blinding horizontal sandstorms.<br>• <b>Sand Twisters:</b> Colossal sand tornadoes wander the terrain, shredding anything in their path.<br>• <b>Recommended Strategy:</b> Maintain high mobility, monitor twister paths and avoid corner entrapment.',
+    VICTORY_ADV:'WON ADVENTURE MODE',PLAY_AGAIN:'PLAY AGAIN',
+    MAP_MUTATED_TITLE:'MUTATED ZONE',MAP_MUTATED_MECH:'<b>MAP MECHANIC: GENETIC MUTATION</b><br>Dense Neon radiation in this zone has mutated all biological structures:<br>• <b>Mutated Threats:</b> All enemies have +50% size and collision radius.<br>• <b>Biological Fortification:</b> +25% Max HP for all active threats.<br>• <b>Recommended Strategy:</b> Maintain extreme distance, utilize piercing (Railgun) or wide-area (Plasma Storm) armament.',
+    MAP_SAHARA_TITLE:'ENDLESS SAHARA',MAP_SAHARA_MECH:'<b>MAP MECHANIC: DESERT WASTELAND</b><br>Journey deep into the endless, unforgiving expanse of the Sahara Wasteland:<br>• <b>Fierce Sandstorm:</b> Replaces standard weather with blinding horizontal sandstorms.<br>• <b>Sand Twisters:</b> Colossal sand tornadoes wander the terrain, shredding anything in their path.<br>• <b>Recommended Strategy:</b> Maintain high mobility, monitor twister paths and avoid corner entrapment.',
     TUT_OBJ:'Objective',TUT_OBJ_DESC:'Survive each wave, upgrade your build, collect gold/materials, and deploy turrets to hold the line.',
     TUT_PC:'PC Controls',TUT_PC_DESC:'<b>WASD/Arrows</b> move · <b>Mouse</b> aim · <b>LMB</b> shoot/attack · <b>SPACE</b> dash.<br><b>Q/1-4</b> switch weapons · <b>E/R/F/G/T</b> use skills · <b>B</b> Shop · <b>K</b> Craft · <b>ESC</b> Pause.',
     TUT_MOB:'Mobile Controls',TUT_MOB_DESC:'Left joystick moves, right joystick aims. Right-side buttons handle Dash, Skills, Menu, Craft, and Weapon switching.',
@@ -3493,13 +3660,13 @@ const LANG={
     TUT_TIPS:'Pro Tips',TUT_TIPS_DESC:'Prioritize HP/Mana early, keep a panic skill ready, and dismantle old turrets to recover materials.'
   },
   vi:{
-    HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'📊 CHỈ SỐ',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'🔨 BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
+    HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'CHỈ SỐ',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
     SURE:'Bạn có chắc chắn không?',RESTART_RUN:'Khởi động lại lượt chơi hiện tại?',CLEAR_DATA:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',DELETE_ALL:'XÓA TẤT CẢ',CANCEL:'HỦY',VICTORY:'CHIẾN THẮNG!',EVACUATION_SUCCESS:'SƠ TÁN THÀNH CÔNG',SESSION_SUMMARY:'TỔNG KẾT PHIÊN',WATCH_AD_REVIVE:'XEM QUẢNG CÁO ĐỂ HỒI SINH',REWARD_REVIVE:'HỒI SINH THÀNH CÔNG!',TOTAL_BADGES:'TỔNG HUY HIỆU',SCORE:'ĐIỂM',KILLS:'HẠ GỤC',GOLD_EARNED:'VÀNG KIẾM ĐƯỢC',
-    BADGE_MUTATED:'☣️ HUY HIỆU CHIẾN THẮNG ĐỘT BIẾN',BADGE_SAHARA:'🏜️ HUY HIỆU TINH NHUỆ SAHARA',BADGE_MUTATED_EFF:'+15% Máu tối đa & +15% Sát thương',BADGE_SAHARA_EFF:'+15% Tốc độ di chuyển & +15% Né tránh',
+    BADGE_MUTATED:'HUY HIỆU CHIẾN THẮNG ĐỘT BIẾN',BADGE_SAHARA:'HUY HIỆU TINH NHUỆ SAHARA',BADGE_MUTATED_EFF:'+15% Máu tối đa & +15% Sát thương',BADGE_SAHARA_EFF:'+15% Tốc độ di chuyển & +15% Né tránh',
     SURE_RESTART:'Khởi động lại lượt chơi hiện tại?',SURE_CLEAR:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',
-    VICTORY_ADV:'🏆 CHIẾN THẮNG CHẾ ĐỘ PHIÊU LƯU 🏆',PLAY_AGAIN:'CHƠI LẠI',
-    MAP_MUTATED_TITLE:'☣️ VÙNG ĐỘT BIẾN',MAP_MUTATED_MECH:'<b>⚠️ CƠ CHẾ BẢN ĐỒ: ĐỘT BIẾN DI TRUYỀN</b><br>Bức xạ Neon dày đặc tại khu vực này đã làm biến đổi cấu trúc sinh học của mọi sinh vật:<br>• <b>Quái vật Đột biến:</b> Tăng 50% kích thước và phạm vi va chạm.<br>• <b>Cường hóa Sinh học:</b> Tăng 25% Máu tối đa cho toàn bộ kẻ địch.<br>• <b>Chiến thuật:</b> Giữ khoảng cách xa, ưu tiên súng xuyên thấu (Railgun) hoặc tấn công diện rộng (Plasma Storm).',
-    MAP_SAHARA_TITLE:'🏜️ SA HARA VÔ TẬN',MAP_SAHARA_MECH:'<b>⚠️ CƠ CHẾ BẢN ĐỒ: HOANG MẠC KHẮC NGHIỆT</b><br>Hành trình tiến sâu vào vùng hoang mạc Sahara vô tận đầy ải khắc nghiệt:<br>• <b>Bão Cát Cuồng Nộ:</b> Thay thế thời tiết thông thường bằng bão cát mù mịt cản trở tầm nhìn.<br>• <b>Lốc Xoáy Cát:</b> Những cơn lốc khổng lồ di chuyển ngẫu nhiên, sẵn sàng xé toạc bất cứ ai lọt vào.<br>• <b>Chiến thuật:</b> Di chuyển linh hoạt, theo dõi hướng lốc xoáy và tránh bị kẹt góc.',
+    VICTORY_ADV:'CHIẾN THẮNG CHẾ ĐỘ PHIÊU LƯU',PLAY_AGAIN:'CHƠI LẠI',
+    MAP_MUTATED_TITLE:'VÙNG ĐỘT BIẾN',MAP_MUTATED_MECH:'<b>CƠ CHẾ BẢN ĐỒ: ĐỘT BIẾN DI TRUYỀN</b><br>Bức xạ Neon dày đặc tại khu vực này đã làm biến đổi cấu trúc sinh học của mọi sinh vật:<br>• <b>Quái vật Đột biến:</b> Tăng 50% kích thước và phạm vi va chạm.<br>• <b>Cường hóa Sinh học:</b> Tăng 25% Máu tối đa cho toàn bộ kẻ địch.<br>• <b>Chiến thuật:</b> Giữ khoảng cách xa, ưu tiên súng xuyên thấu (Railgun) hoặc tấn công diện rộng (Plasma Storm).',
+    MAP_SAHARA_TITLE:'SA HARA VÔ TẬN',MAP_SAHARA_MECH:'<b>CƠ CHẾ BẢN ĐỒ: HOANG MẠC KHẮC NGHIỆT</b><br>Hành trình tiến sâu vào vùng hoang mạc Sahara vô tận đầy ải khắc nghiệt:<br>• <b>Bão Cát Cuồng Nộ:</b> Thay thế thời tiết thông thường bằng bão cát mù mịt cản trở tầm nhìn.<br>• <b>Lốc Xoáy Cát:</b> Những cơn lốc khổng lồ di chuyển ngẫu nhiên, sẵn sàng xé toạc bất cứ ai lọt vào.<br>• <b>Chiến thuật:</b> Di chuyển linh hoạt, theo dõi hướng lốc xoáy và tránh bị kẹt góc.',
     TUT_OBJ:'Mục tiêu',TUT_OBJ_DESC:'Sống sót qua từng làn sóng, nâng cấp nhân vật, thu thập tài nguyên và xây dựng trụ để phòng thủ.',
     TUT_PC:'Điều khiển PC',TUT_PC_DESC:'<b>WASD/Mũi tên</b> di chuyển · <b>Chuột</b> ngắm · <b>LMB</b> bắn/tấn công · <b>SPACE</b> dash.<br><b>Q/1-4</b> đổi vũ khí · <b>E/R/F/G/T</b> dùng kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>ESC</b> Tạm dừng.',
     TUT_MOB:'Điều khiển Mobile',TUT_MOB_DESC:'Joystick trái để di chuyển, joystick phải để ngắm. Các nút bên phải dùng để Dash, dùng Kỹ năng, mở Menu, Chế tạo và Đổi vũ khí.',
@@ -3509,13 +3676,13 @@ const LANG={
     TUT_TIPS:'Pro Tips',TUT_TIPS_DESC:'Prioritize HP/Mana early, keep a panic skill ready, and dismantle old turrets to recover materials.'
   },
   vi:{
-    HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'📊 CHỈ SỐ',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'🔨 BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
+    HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'CHỈ SỐ',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
     SURE:'Bạn có chắc chắn không?',RESTART_RUN:'Khởi động lại lượt chơi hiện tại?',CLEAR_DATA:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',DELETE_ALL:'XÓA TẤT CẢ',CANCEL:'HỦY',YES:'CÓ',NO:'KHÔNG',VICTORY:'CHIẾN THẮNG!',EVACUATION_SUCCESS:'SƠ TÁN THÀNH CÔNG',SESSION_SUMMARY:'TỔNG KẾT PHIÊN',WATCH_AD_REVIVE:'XEM QUẢNG CÁO ĐỂ HỒI SINH',REWARD_REVIVE:'HỒI SINH THÀNH CÔNG!',TOTAL_BADGES:'TỔNG HUY HIỆU',
-    BADGE_MUTATED:'☣️ HUY HIỆU CHIẾN THẮNG ĐỘT BIẾN',BADGE_SAHARA:'🏜️ HUY HIỆU TINH NHUỆ SAHARA',BADGE_MUTATED_EFF:'+15% Máu tối đa & +15% Sát thương',BADGE_SAHARA_EFF:'+15% Tốc độ di chuyển & +15% Né tránh',
+    BADGE_MUTATED:'HUY HIỆU CHIẾN THẮNG ĐỘT BIẾN',BADGE_SAHARA:'HUY HIỆU TINH NHUỆ SAHARA',BADGE_MUTATED_EFF:'+15% Máu tối đa & +15% Sát thương',BADGE_SAHARA_EFF:'+15% Tốc độ di chuyển & +15% Né tránh',
     SURE_RESTART:'Khởi động lại lượt chơi hiện tại?',SURE_CLEAR:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',
-    VICTORY_ADV:'🏆 CHIẾN THẮNG CHẾ ĐỘ PHIÊU LƯU 🏆',PLAY_AGAIN:'CHƠI LẠI',
-    MAP_MUTATED_TITLE:'☣️ VÙNG ĐỘT BIẾN',MAP_MUTATED_MECH:'<b>⚠️ CƠ CHẾ BẢN ĐỒ: ĐỘT BIẾN DI TRUYỀN</b><br>Bức xạ Neon dày đặc tại khu vực này đã làm biến đổi cấu trúc sinh học của mọi sinh vật:<br>• <b>Quái vật Đột biến:</b> Tăng 50% kích thước và phạm vi va chạm.<br>• <b>Cường hóa Sinh học:</b> Tăng 25% Máu tối đa cho toàn bộ kẻ địch.<br>• <b>Chiến thuật:</b> Giữ khoảng cách xa, ưu tiên súng xuyên thấu (Railgun) hoặc tấn công diện rộng (Plasma Storm).',
-    MAP_SAHARA_TITLE:'🏜️ SA HARA VÔ TẬN',MAP_SAHARA_MECH:'<b>⚠️ CƠ CHẾ BẢN ĐỒ: HOANG MẠC KHẮC NGHIỆT</b><br>Hành trình tiến sâu vào vùng hoang mạc Sahara vô tận đầy ải khắc nghiệt:<br>• <b>Bão Cát Cuồng Nộ:</b> Thay thế thời tiết thông thường bằng bão cát mù mịt cản trở tầm nhìn.<br>• <b>Lốc Xoáy Cát:</b> Những cơn lốc khổng lồ di chuyển ngẫu nhiên, sẵn sàng xé toạc bất cứ ai lọt vào.<br>• <b>Chiến thuật:</b> Di chuyển linh hoạt, theo dõi hướng lốc xoáy và tránh bị kẹt góc.',
+    VICTORY_ADV:'CHIẾN THẮNG CHẾ ĐỘ PHIÊU LƯU',PLAY_AGAIN:'CHƠI LẠI',
+    MAP_MUTATED_TITLE:'VÙNG ĐỘT BIẾN',MAP_MUTATED_MECH:'<b>CƠ CHẾ BẢN ĐỒ: ĐỘT BIẾN DI TRUYỀN</b><br>Bức xạ Neon dày đặc tại khu vực này đã làm biến đổi cấu trúc sinh học của mọi sinh vật:<br>• <b>Quái vật Đột biến:</b> Tăng 50% kích thước và phạm vi va chạm.<br>• <b>Cường hóa Sinh học:</b> Tăng 25% Máu tối đa cho toàn bộ kẻ địch.<br>• <b>Chiến thuật:</b> Giữ khoảng cách xa, ưu tiên súng xuyên thấu (Railgun) hoặc tấn công diện rộng (Plasma Storm).',
+    MAP_SAHARA_TITLE:'SA HARA VÔ TẬN',MAP_SAHARA_MECH:'<b>CƠ CHẾ BẢN ĐỒ: HOANG MẠC KHẮC NGHIỆT</b><br>Hành trình tiến sâu vào vùng hoang mạc Sahara vô tận đầy ải khắc nghiệt:<br>• <b>Bão Cát Cuồng Nộ:</b> Thay thế thời tiết thông thường bằng bão cát mù mịt cản trở tầm nhìn.<br>• <b>Lốc Xoáy Cát:</b> Những cơn lốc khổng lồ di chuyển ngẫu nhiên, sẵn sàng xé toạc bất cứ ai lọt vào.<br>• <b>Chiến thuật:</b> Di chuyển linh hoạt, theo dõi hướng lốc xoáy và tránh bị kẹt góc.',
     TUT_OBJ:'Mục tiêu',TUT_OBJ_DESC:'Sống sót qua từng làn sóng, nâng cấp nhân vật, thu thập tài nguyên và xây dựng trụ để phòng thủ.',
     TUT_PC:'Điều khiển PC',TUT_PC_DESC:'<b>WASD/Mũi tên</b> di chuyển · <b>Chuột</b> ngắm · <b>LMB</b> bắn/tấn công · <b>SPACE</b> dash.<br><b>Q/1-4</b> đổi vũ khí · <b>E/R/F/G/T</b> dùng kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>ESC</b> Tạm dừng.',
     TUT_MOB:'Điều khiển Mobile',TUT_MOB_DESC:'Joystick trái để di chuyển, joystick phải để ngắm. Các nút bên phải dùng để Dash, dùng Kỹ năng, mở Menu, Chế tạo và Đổi vũ khí.',
@@ -3545,14 +3712,14 @@ function applyLang(){
   const stp=document.querySelector('#statPanel .panelTitle');if(stp)stp.textContent=L('STATS');
   const pt=document.querySelector('#pause .panelTitle');if(pt)pt.textContent=L('PAUSED');
   const setT=document.querySelector('#settings .panelTitle');if(setT)setT.textContent=L('SETTINGS');
-  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent='🌐 '+currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');}
+  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent=currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');}
   const mcraft=document.getElementById('mCraft');if(mcraft)mcraft.textContent=currentLang==='vi'?'CHẾ':'CRAFT';
   const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.textContent=TT('INITIATE');
   const contBtn=document.getElementById('continueBtn');if(contBtn)contBtn.textContent=TT('CONTINUE');
-  const tutBtn=document.getElementById('tutorialBtn');if(tutBtn)tutBtn.textContent='📘 '+TT('HOW TO PLAY');
+  const tutBtn=document.getElementById('tutorialBtn');if(tutBtn)tutBtn.textContent=TT('HOW TO PLAY');
   const clearBtn=document.getElementById('clearDataBtn');if(clearBtn)clearBtn.textContent=TT('RESET ALL DATA');
   const sub=document.getElementById('subtitle');if(sub)sub.textContent='';
-  const ms=document.getElementById('menuSettingsBtn');if(ms)ms.textContent=L('SETTINGS');const msh=document.getElementById('menuShopBtn');if(msh)msh.textContent='💰 '+L('SHOP');if(typeof syncPlatformButtons==='function')syncPlatformButtons();
+  const ms=document.getElementById('menuSettingsBtn');if(ms)ms.textContent=L('SETTINGS');const msh=document.getElementById('menuShopBtn');if(msh)msh.textContent=L('SHOP');if(typeof syncPlatformButtons==='function')syncPlatformButtons();
   const sh=document.querySelector('.settingHint');if(sh)sh.textContent=TT('Settings, accessibility and shop/profile progress are saved locally.');
   const sTitle=document.getElementById('splashStatsTitle');if(sTitle)sTitle.textContent=TT('SESSION SUMMARY');
   const tClose=document.getElementById('tutorialCloseBtn');if(tClose)tClose.textContent=L('CLOSE');
@@ -3809,7 +3976,7 @@ function renderMusicControls(){
       b.classList.toggle('sel',i===currentMusicIndex);
       b.classList.toggle('loading',t.status==='loading');
       b.classList.toggle('error',t.status==='fallback');
-      const suffix=t.status==='loading'?' …':(t.status==='fallback'?' ⚠':'');
+      const suffix=t.status==='loading'?' …':(t.status==='fallback'?' ERROR':'');
       b.textContent=getTrackLabel(i)+suffix;
       b.title=t.remoteUrl||t.src||'';
       b.onclick=()=>selectMusicTrack(i,true);
@@ -4124,7 +4291,7 @@ function unlockAchievement(id){if(achievements[id])return;achievements[id]=true;
   const a=ACHIEVE_LIST.find(x=>x.id===id);if(!a)return;
   SFX.achieve();
   const el=document.getElementById('achieveToast');
-  el.textContent='🏆 '+a.name+' — '+a.desc;
+  el.textContent=a.name+' — '+a.desc;
   el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
   saveJSON(STORE.achieve,achievements);}
 Object.assign(achievements,loadJSON(STORE.achieve,{}));
@@ -4170,10 +4337,10 @@ const CRAFT_RECIPES=[
   {id:'mine',icon:'💣',name:'Mine',cost:{bolt:1,feather:1},desc:'Explodes when enemies enter 60px trigger radius.'}
 ];
 function ensureMaterials(){if(!player)return null;if(!player.materials)player.materials={bolt:0,screw:0,feather:0,crystal:0,chip:0};for(const id of Object.keys(MATERIALS))if(!Number.isFinite(player.materials[id]))player.materials[id]=0;return player.materials;}
-function matCostText(cost){return Object.entries(cost).map(([id,n])=>n+' '+MATERIALS[id].icon).join(' + ');}
+function matCostText(cost){return Object.entries(cost).map(([id,n])=>n+' '+TT(MATERIALS[id].name)).join(' + ');}
 function hasMaterials(cost){const m=ensureMaterials()||{};return Object.entries(cost).every(([id,n])=>(m[id]||0)>=n);}
 function spendMaterials(cost){if(!hasMaterials(cost))return false;const m=ensureMaterials();for(const [id,n] of Object.entries(cost))m[id]-=n;return true;}
-function addMaterial(id,n=1,x=player?player.x:WORLD/2,y=player?player.y:WORLD/2){const m=ensureMaterials();if(!m||!MATERIALS[id])return;m[id]+=n;trackQuestEvent('pickup',{material:true});floatText(x,y,MATERIALS[id].icon+' +'+n,'#9ff4ff',true);}
+function addMaterial(id,n=1,x=player?player.x:WORLD/2,y=player?player.y:WORLD/2){const m=ensureMaterials();if(!m||!MATERIALS[id])return;m[id]+=n;trackQuestEvent('pickup',{material:true});floatText(x,y,TT(MATERIALS[id].name)+' +'+n,'#9ff4ff',true);}
 function spawnMaterialPickup(x,y,id){if(!MATERIALS[id])return;pickups.push({x:x+rand(-16,16),y:y+rand(-16,16),type:'material',mat:id,life:18000,pulse:0});}
 function dropMaterialsForEnemy(e){if(!e||!player)return;let drops=[];const common=()=>MAT_COMMON[randi(0,MAT_COMMON.length)],rare=()=>MAT_RARE[randi(0,MAT_RARE.length)];
   if(e.type==='boss'){const total=randi(2,4);drops.push(rare());for(let i=1;i<total;i++)drops.push(Math.random()<0.45?rare():common());}
@@ -4182,7 +4349,7 @@ function dropMaterialsForEnemy(e){if(!e||!player)return;let drops=[];const commo
   for(const id of drops)spawnMaterialPickup(e.x,e.y,id);
 }
 function renderCraftPanel(){const grid=document.getElementById('craftGrid'),inv=document.getElementById('craftInv');if(!grid)return;const m=ensureMaterials()||{};
-  if(inv)inv.textContent=Object.keys(MATERIALS).map(id=>MATERIALS[id].icon+' '+(m[id]||0)).join('   ');
+  if(inv)inv.textContent=Object.keys(MATERIALS).map(id=>TT(MATERIALS[id].name)+' '+(m[id]||0)).join('   ');
   grid.innerHTML='';const count=(turrets||[]).length;
   for(const r of CRAFT_RECIPES){const can=hasMaterials(r.cost)&&count<5;const div=document.createElement('div');div.className='recipe '+(can?'can':'cant');
     div.innerHTML=`<div class="rIco">${r.icon}</div><div class="rNm">${TT(r.name)}</div><div class="rCost">${matCostText(r.cost)}</div><div class="rDs">${TT(r.desc)}</div><button class="togBtn ${can?'on':''}" ${can?'':'disabled'}>${L('CRAFT')}</button>`;
@@ -4279,7 +4446,7 @@ function renderShop(){
     const cant=!owned&&gold<nextCost;
     const div=document.createElement('div');
     div.className='shopItem'+(owned?' owned':'')+(cant?' cant':'');
-    div.innerHTML=`<div class="sIco">${item.ico}</div><div class="sNm">${item.nm}${maxLvl>1?` (LVL ${curLvl}/${maxLvl})`:''}</div><div class="sDs">${TT(item.ds)}</div><div class="sCost">${owned?TT('MAXED'):'💰 '+nextCost}</div><div class="sMeta">${owned?TT('applied every run'):(cant?TT('need')+' '+(nextCost-gold)+' '+TT('GOLD'):TT('tap/click to upgrade'))}</div>`;
+    div.innerHTML=`<div class="sIco">${item.ico}</div><div class="sNm">${item.nm}${maxLvl>1?` (LVL ${curLvl}/${maxLvl})`:''}</div><div class="sDs">${TT(item.ds)}</div><div class="sCost">${owned?TT('MAXED'):'GOLD '+nextCost}</div><div class="sMeta">${owned?TT('applied every run'):(cant?TT('need')+' '+(nextCost-gold)+' '+TT('GOLD'):TT('tap/click to upgrade'))}</div>`;
     if(!owned){div.onclick=()=>{
       if(spendGold(nextCost)){shopOwned[item.id]=curLvl+1;if(player)item.apply(player);SFX.shop();saveProfile();window.renderShop();if(typeof updateHUD==='function'&&player)updateHUD();}else{SFX.nomana();floatText(player?player.x:WORLD/2,player?player.y-30:WORLD/2,'NOT ENOUGH GOLD','#ffd000',false);}
     };}
@@ -4333,7 +4500,7 @@ function moveCircleSweptSlide(x,y,dx,dy,r,pass){
 }
 function spawnXPOrb(x,y,val){if(orbs.length>=CAP_ORBS){const old=orbs.shift();if(old)freeOrb(old);}const o=getOrb();o.x=x+rand(-12,12);o.y=y+rand(-12,12);o.val=val;orbs.push(o);return o;}
 
-function setPhase(){isNight=(waveNum%2===1);const el=document.getElementById('phase');const dn=isNight?'🌙 '+TT('NIGHT'):'☀ '+TT('DAY');const wn=weather&&weather!=='clear'?' · '+TT(WEATHER_NAMES&&WEATHER_NAMES[weather]||weather):'';el.textContent=dn+wn;el.style.color=isNight?'#8c6fd6':'#ffd86b';}
+function setPhase(){isNight=(waveNum%2===1);const el=document.getElementById('phase');const dn=isNight?TT('NIGHT'):TT('DAY');const wn=weather&&weather!=='clear'?' · '+TT(WEATHER_NAMES&&WEATHER_NAMES[weather]||weather):'';el.textContent=dn+wn;el.style.color=isNight?'#8c6fd6':'#ffd86b';}
 
 // Weather system
 const _weatherOverlay=document.getElementById('weatherOverlay');
@@ -4431,14 +4598,14 @@ function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main
 function trackQuestEvent(type,payload){if(!questSystem)return;const advance=(q)=>{if(!q||q.completed)return;if(q.type!==type)return;if(type==='kill'){if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;else if(q.target==='elite'&&payload.elite)q.progress++;else if(q.target==='miniboss'&&payload.miniboss)q.progress++;else if(q.target==='boss'&&payload.boss)q.progress++;else if(q.target==='skill'&&payload.skill)q.progress++;}else if(type==='dash'){if(q.target==='use'&&payload.use)q.progress++;if(q.target==='hit'&&payload.hit)q.progress++;}else if(type==='skill_use'&&q.target==='any'){q.progress+=payload.count||1;}else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;else if(type==='craft'&&q.target===payload.recipe)q.progress++;else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;checkQuestComplete(q);};if(questSystem.main)advance(questSystem.main);questSystem.side.forEach(advance);updateQuestUI();}
 const __npQuestTimers=new Set();
 function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
-function checkQuestComplete(q){if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(MATERIALS[id].icon+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);if(q.main)questSystem.main=generateQuest();else questSystem.side=questSystem.side.filter(x=>x!==q);if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}updateQuestUI();},1200);__npQuestTimers.add(tid);}}
-function updateQuestUI(){const el=document.getElementById('questWidget');if(!el)return;el.innerHTML='';const items=[];if(questSystem.main)items.push(questSystem.main);items.push(...questSystem.side);for(const q of items){if(!q||q.completed)continue;const pct=Math.min(100,(q.progress/q.total)*100);const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');div.innerHTML='<div class="qTitle">'+q.title+'</div>'+(q.main?'MAIN':'SIDE')+' · '+q.progress+'/'+q.total+'<div class="qBarWrap"><div class="qBarFill" style="width:'+pct+'%"></div></div>';if(q.reward.xp>0||Object.keys(q.reward.mats).length){const rw=[];if(q.reward.xp>0)rw.push('+'+Math.round(q.reward.xp)+' XP');for(const[id,n] of Object.entries(q.reward.mats)){if(n>0)rw.push(MATERIALS[id].icon+' +'+n);}div.innerHTML+='<div class="qReward">'+rw.join(' · ')+'</div>';}el.appendChild(div);}}
+function checkQuestComplete(q){if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);if(q.main)questSystem.main=generateQuest();else questSystem.side=questSystem.side.filter(x=>x!==q);if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}updateQuestUI();},1200);__npQuestTimers.add(tid);}}
+function updateQuestUI(){const el=document.getElementById('questWidget');if(!el)return;el.innerHTML='';const items=[];if(questSystem.main)items.push(questSystem.main);items.push(...questSystem.side);for(const q of items){if(!q||q.completed)continue;const pct=Math.min(100,(q.progress/q.total)*100);const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');div.innerHTML='<div class="qTitle">'+q.title+'</div>'+(q.main?'MAIN':'SIDE')+' · '+q.progress+'/'+q.total+'<div class="qBarWrap"><div class="qBarFill" style="width:'+pct+'%"></div></div>';if(q.reward.xp>0||Object.keys(q.reward.mats).length){const rw=[];if(q.reward.xp>0)rw.push('+'+Math.round(q.reward.xp)+' XP');for(const[id,n] of Object.entries(q.reward.mats)){if(n>0)rw.push(TT(MATERIALS[id].name)+' +'+n);}div.innerHTML+='<div class="qReward">'+rw.join(' · ')+'</div>';}el.appendChild(div);}}
 function setQuestPanelOpen(open){const el=document.getElementById('questWidget'),btn=document.getElementById('questToggle');if(!el||!btn)return;el.classList.toggle('open',!!open);btn.textContent=open?'>':'<';btn.setAttribute('aria-expanded',open?'true':'false');}
 function initQuestSystem(){__npClearQuestTimers();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
 
 const ARTIFACTS_DATA = {
-  mutated: { id: 'mutated', nm: '☣️ MUTATED CORE', ds: '+15% Max HP', buff: p => { p.maxHp *= 1.15; p.hp = p.maxHp; } },
-  sahara: { id: 'sahara', nm: '🏜️ SAHARA EYE', ds: '+15% Movement Speed', buff: p => { p.speed *= 1.15; } }
+  mutated: { id: 'mutated', nm: 'MUTATED CORE', ds: '+15% Max HP', buff: p => { p.maxHp *= 1.15; p.hp = p.maxHp; } },
+  sahara: { id: 'sahara', nm: 'SAHARA EYE', ds: '+15% Movement Speed', buff: p => { p.speed *= 1.15; } }
 };
 
 function getUnlockedArtifacts(){
@@ -4668,6 +4835,21 @@ function syncMobileUI(){
 function setMobileMode(on){mobileMode=!!on;syncMobileUI();window.resize();if(!mobileMode){mobileInput.moveX=mobileInput.moveY=0;mobileInput.aimActive=false;mobileInput.fire=false;}}
 syncMobileUI();
 
+function normalizeDecorativeEmoji(root=document){
+  const selector='.mIco,.wslot>span:first-child,.skill>span:first-child,.card .ico,.shopItem .sIco,.recipe .rIco,.artIco';
+  const nodes=(root.matches&&root.matches(selector))?[root]:Array.from(root.querySelectorAll?root.querySelectorAll(selector):[]);
+  for(const el of nodes){
+    if(el.dataset&&el.dataset.emojiNormalized==='1')continue;
+    for(const n of Array.from(el.childNodes)){
+      if(n.nodeType!==Node.TEXT_NODE)continue;
+      n.nodeValue=n.nodeValue.replace(/([\u2600-\u27BF]|[\u{1F000}-\u{1FAFF}])(?!\uFE0F)/gu,'$1\uFE0F');
+    }
+    if(el.dataset)el.dataset.emojiNormalized='1';
+  }
+}
+normalizeDecorativeEmoji();
+new MutationObserver(muts=>{for(const m of muts){for(const n of m.addedNodes){if(n.nodeType===1)normalizeDecorativeEmoji(n);}}}).observe(document.body,{childList:true,subtree:true});
+
 function saveSettings(){if(__npSuppressAutoSave) return;saveJSON(STORE.settings,{gfx:GFX,shake:screenShakeEnabled,reduceMotion,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity});}
 function setFpsCap(v){
   fpsCap=[30,60,90,120].includes(v)?v:60;
@@ -4699,7 +4881,7 @@ function updateSettingsButtons(){
   const mt=document.getElementById('motionToggle');if(mt){mt.textContent=TT(reduceMotion?'MOTION REDUCED':'MOTION ON');mt.classList.toggle('on',!reduceMotion);}
   const ct=document.getElementById('colorToggle');if(ct){ct.textContent=TT('COLOR')+' '+Math.round(colorIntensity*100)+'%';ct.classList.toggle('on',colorIntensity>=1);}
   const tt=document.getElementById('textToggle');if(tt){tt.textContent=TT('TEXT')+' '+Math.round(textScale*100)+'%';tt.classList.toggle('on',textScale>1);}
-  const lb=document.getElementById('langToggle');if(lb){lb.textContent='🌐 '+currentLang.toUpperCase();lb.classList.toggle('on',currentLang==='vi');}
+  const lb=document.getElementById('langToggle');if(lb){lb.textContent=''+currentLang.toUpperCase();lb.classList.toggle('on',currentLang==='vi');}
   const vs=document.getElementById('volSlider');if(vs)vs.value=Math.round(vol*100);const ss=document.getElementById('sfxSlider');if(ss)ss.value=Math.round(sfxVol*100);updMusicBtn();renderMusicControls();updateMobileLabel();
   updateFpsCapButtons();
 }
@@ -4964,10 +5146,17 @@ addEventListener('keyup', e => {
   if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) { e.preventDefault(); return; }
   if (mobileMode) return;
 });
-window.addEventListener('mousemove', e => {
-  if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending || state !== 'playing') return;
-  mouse.x = e.clientX; mouse.y = e.clientY;
-});
+function updatePointerPosition(e){
+  if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending || mobileMode) return;
+  const samples = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+  const p = samples && samples.length ? samples[samples.length - 1] : e;
+  mouse.x = p.clientX;
+  mouse.y = p.clientY;
+}
+const pointerMoveOpts = {passive:true};
+if ('onpointerrawupdate' in window) window.addEventListener('pointerrawupdate', updatePointerPosition, pointerMoveOpts);
+window.addEventListener('pointermove', updatePointerPosition, pointerMoveOpts);
+window.addEventListener('mousemove', updatePointerPosition, pointerMoveOpts);
 window.addEventListener('mousedown', e => {
   if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) { e.preventDefault(); return; }
   if (state !== 'playing') return;
@@ -5078,7 +5267,211 @@ bindHoldButton(document.getElementById('mSkill1'),()=>{if(state==='playing')useS
 bindHoldButton(document.getElementById('mSkill2'),()=>{if(state==='playing')useSkill(1);});
 bindHoldButton(document.getElementById('mSkill3'),()=>{if(state==='playing')useSkill(2);});
 bindHoldButton(document.getElementById('mSkill4'),()=>{if(state==='playing')useSkill(3);});
-bindHoldButton(document.getElementById('mSkill5'),()=>{if(state==='playing')useSkill(4);});
+
+/* ===== BUG FIX #3: Plasma Storm Mobile - Hold to aim, drag to adjust, release to cast, X to cancel ===== */
+(function setupMobilePlasmaStorm(){
+  const btn = document.getElementById('mSkill5');
+  const cancelBtn = document.getElementById('mPlasmaCancel');
+  if(!btn || !cancelBtn) return;
+  let isAiming = false;
+  let activePointerId = null;
+  let startX = 0, startY = 0;
+
+  function getPlayerScreen(){
+    try{
+      return {x: w2sx(player.x), y: w2sy(player.y)};
+    }catch(_){
+      return {x: window.innerWidth/2, y: window.innerHeight/2};
+    }
+  }
+
+  function showCancel(){
+    if(!mobileMode || state!=='playing' || !isAiming || !plasmaTargeting){ hideCancel(); return; }
+    cancelBtn.classList.add('show');
+    cancelBtn.style.display = 'flex';
+  }
+  function hideCancel(){
+    cancelBtn.classList.remove('show');
+    cancelBtn.style.display = 'none';
+    cancelBtn.style.transform = '';
+    cancelBtn.style.filter = '';
+  }
+  hideCancel();
+
+  function enterAiming(ev){
+    if(!mobileMode){ hideCancel(); return false; }
+    if(window.__cgIsAdPlaying || window.__cgAdPending || window.__cgInputLocked || window.__cgResuming){ hideCancel(); return false; }
+    if(state!=='playing' || !player){ hideCancel(); return false; }
+    const sk = player.skills && player.skills[4];
+    if(!sk || sk.t>0){ hideCancel(); return false; }
+    if(player.mana < sk.cost){
+      if(typeof SFX!=='undefined' && SFX.nomana) SFX.nomana();
+      if(typeof floatText!=='function'){} else floatText(player.x, player.y-30,'NO MANA','#5a8cff',false);
+      hideCancel();
+      return false;
+    }
+    isAiming = true;
+    activePointerId = ev.pointerId;
+    startX = ev.clientX; startY = ev.clientY;
+    plasmaTargeting = true; // reuse existing preview rendering
+    updateAimDirection(ev.clientX, ev.clientY);
+    btn.classList.add('plasma-aiming');
+    showCancel();
+    try{ btn.setPointerCapture(ev.pointerId); }catch(_){}
+    ev.preventDefault();
+    return true;
+  }
+
+  function updateAimDirection(clientX, clientY){
+    if(!player) return;
+    const ps = getPlayerScreen();
+    const dx = clientX - ps.x;
+    const dy = clientY - ps.y;
+    const mag = Math.hypot(dx,dy);
+    if(mag > 5){
+      const a = Math.atan2(dy, dx);
+      player.angle = a;
+      mobileInput.aimX = Math.cos(a);
+      mobileInput.aimY = Math.sin(a);
+      mobileInput.aimActive = true;
+    }
+  }
+
+  function isOverCancel(clientX, clientY){
+    if(!cancelBtn) return false;
+    const rect = cancelBtn.getBoundingClientRect();
+    // Expand hitbox slightly for easier cancel
+    const pad = 12;
+    return clientX >= rect.left - pad && clientX <= rect.right + pad && clientY >= rect.top - pad && clientY <= rect.bottom + pad;
+  }
+
+  function exitAiming(canceled){
+    const pointerId = activePointerId;
+    isAiming = false;
+    activePointerId = null;
+    plasmaTargeting = false;
+    mobileInput.aimActive = false;
+    btn.classList.remove('plasma-aiming');
+    hideCancel();
+    try{ if(pointerId!==null && btn.releasePointerCapture) btn.releasePointerCapture(pointerId); }catch(_){}
+    if(canceled){
+      // No mana cost, no cooldown, no state changes
+      return;
+    }
+  }
+
+  function tryCast(){
+    if(!player) return;
+    const sk = player.skills && player.skills[4];
+    if(!sk || sk.t>0) return;
+    if(player.mana < sk.cost){
+      if(typeof SFX!=='undefined' && SFX.nomana) SFX.nomana();
+      floatText(player.x, player.y-30,'NO MANA','#5a8cff',false);
+      return;
+    }
+    // Use the same path as desktop: mana deduction + cooldown + fire
+    // Reuse useSkill(4) which does exactly that
+    try{
+      useSkill(4);
+    }catch(_){
+      // fallback manual
+      player.mana -= sk.cost;
+      sk.t = sk.cd;
+      if(typeof SFX!=='undefined' && SFX.skill) SFX.skill();
+      if(typeof firePlasmaStorm==='function') firePlasmaStorm();
+    }
+  }
+
+  btn.addEventListener('pointerdown', (ev)=>{
+    if(ev.pointerType==='mouse' && ev.button!==0) return;
+    // Only handle touch/pen and left mouse; but for mobile mode we want hold behavior
+    // Prevent default hold from triggering old bindHoldButton if any
+    if(isAiming) return;
+    enterAiming(ev);
+  }, {passive:false});
+
+  btn.addEventListener('pointermove', (ev)=>{
+    if(!isAiming || ev.pointerId!==activePointerId) return;
+    updateAimDirection(ev.clientX, ev.clientY);
+    // Visual feedback if over cancel
+    if(isOverCancel(ev.clientX, ev.clientY)){
+      cancelBtn.style.transform = 'scale(1.15)';
+      cancelBtn.style.filter = 'brightness(1.2)';
+    }else{
+      cancelBtn.style.transform = '';
+      cancelBtn.style.filter = '';
+    }
+    ev.preventDefault();
+  }, {passive:false});
+
+  const endHandler = (ev)=>{
+    if(!isAiming || ev.pointerId!==activePointerId) return;
+    const canceled = isOverCancel(ev.clientX, ev.clientY);
+    if(canceled){
+      exitAiming(true);
+    }else{
+      // Cast on release
+      // Update final direction before cast
+      updateAimDirection(ev.clientX, ev.clientY);
+      exitAiming(false);
+      tryCast();
+    }
+    ev.preventDefault();
+  };
+  btn.addEventListener('pointerup', endHandler, {passive:false});
+  btn.addEventListener('pointercancel', (ev)=>{
+    if(!isAiming || ev.pointerId!==activePointerId) return;
+    exitAiming(true);
+    ev.preventDefault();
+  }, {passive:false});
+  btn.addEventListener('lostpointercapture', ()=>{
+    // If lost without explicit up, treat as cancel to avoid stuck aiming
+    if(isAiming){
+      // Only cancel if we didn't already cast; to be safe, cancel with no cost
+      // The actual cast happens on pointerup, so lost capture means cancel
+      exitAiming(true);
+    }
+  });
+
+  // Also allow cancel button itself to be the drop target - if user lifts over cancel, it's already handled by isOverCancel
+  // But also make cancel button directly clickable to cancel
+  cancelBtn.addEventListener('pointerdown', (ev)=>{
+    ev.preventDefault();
+    ev.stopPropagation();
+  });
+  cancelBtn.addEventListener('pointerup', (ev)=>{
+    if(isAiming){
+      exitAiming(true);
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+  });
+
+  // Cleanup when game pauses or dies
+  document.addEventListener('pointerup', (ev)=>{
+    // If user releases anywhere else while aiming and not over button, still cast (already handled)
+  });
+
+  // Extend resetInput to clear our state
+  const prevResetInput = window.resetInput || resetInput;
+  function wrappedResetInput(){
+    if(typeof prevResetInput==='function') try{ prevResetInput(); }catch(_){}
+    isAiming = false;
+    activePointerId = null;
+    plasmaTargeting = false;
+    mobileInput.aimActive = false;
+    if(btn) btn.classList.remove('plasma-aiming');
+    hideCancel();
+  }
+  // Override global resetInput and window.resetInput
+  try{
+    resetInput = wrappedResetInput;
+    window.resetInput = wrappedResetInput;
+  }catch(_){}
+
+})();
+/* ===== END BUG FIX #3 ===== */
+
 bindHoldButton(document.getElementById('mWeapon'),()=>{if(state==='playing')toggleWeapon();});
 bindHoldButton(document.getElementById('mCraft'),()=>{if(state==='playing')window.openCraftPanel();});
 bindHoldButton(document.getElementById('mMenu'),()=>{if(state==='playing')window.pauseGame();});
@@ -5762,7 +6155,7 @@ function rerollCost(){return Math.min(REROLL_BASE_COST*Math.pow(1.8,rerollCount)
 function updRerollBtn(){
   const rb=document.getElementById('rerollBtn');if(!rb)return;
   const cost=rerollCost();
-  const rc=document.getElementById('rerollCost');if(rc)rc.textContent='💰 '+cost;
+  const rc=document.getElementById('rerollCost');if(rc)rc.textContent='GOLD '+cost;
   const canAfford=gold>=cost;
   rb.classList.toggle('cant',!canAfford);
 }
@@ -5794,7 +6187,7 @@ function doReroll(){
   }
   updRerollBtn();
   SFX.shop();
-  floatText(player.x,player.y-30,'REROLLED · 💰-'+cost,'#ffd000',false);
+  floatText(player.x,player.y-30,'REROLLED · GOLD -'+cost,'#ffd000',false);
 }
 const NEAREST_ENEMY_RADIUS=1200;
 function startSmoothPushOut(){
@@ -6146,7 +6539,7 @@ function update(dt){
       if(GFX>=1&&Math.random()<0.10*dt&&particles.length<capP()){const fp=getParticle();fp.x=e.x+rand(-e.r,e.r);fp.y=e.y+rand(-e.r,e.r);fp.vx=rand(-.3,.3);fp.vy=rand(-.3,.3);fp.life=18;fp.maxLife=18;fp.color='#8dfcff';fp.r=rand(1,2.2);fp.spark=true;particles.push(fp);}
       continue;
     }
-    e.wob+=0.1*dt;e.pulse+=dt*0.15;e.spin+=dt*0.04;if(e.flash>0)e.flash-=dt;if(e.guard>0)e.guard-=dt*16.67;e.skillT-=dt*16.67;
+    e.wob+=0.1*dt;e.pulse+=dt*0.15;if(e.type==='boss'||e.type==='miniboss'){e.spin+=dt*0.04;}else{const _targetA=Math.atan2(player.y-e.y,player.x-e.x);let _diff=_targetA-e.spin;while(_diff>Math.PI)_diff-=6.283185307179586;while(_diff<-Math.PI)_diff+=6.283185307179586;e.spin+=_diff*0.12*dt;}if(e.flash>0)e.flash-=dt;if(e.guard>0)e.guard-=dt*16.67;e.skillT-=dt*16.67;
     // CRYO ROUNDS upgrade: chilled enemies move slower (applies to ALL weapons & skills via hurtEnemy).
     if(e.chillT>0)e.chillT-=dt*16.67;
     const weatherEnemyMul=(weather==='snow'?0.96:(weather==='blizzard'?0.88:(weather==='storm'||weather==='thunderstorm'?0.94:1)));const eSpdMul=eSpdMulBase*(e.chillT>0?(e.chillFactor||0.6):1)*weatherEnemyMul;
@@ -6329,7 +6722,7 @@ function startBossWave(){const thisRun=runId;const dg=document.getElementById('d
   // Cycle through boss variants based on kill count.
   const bossIdx=stats.bossKills||0;
   const variant=BOSS_VARIANTS[bossIdx%BOSS_VARIANTS.length];
-  setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id);document.getElementById('bossBar').classList.add('show');document.getElementById('bossName').textContent='⚠ '+variant.name+' · WAVE '+waveNum+' ⚠';}},1400);}
+  setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id);document.getElementById('bossBar').classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);}
 
 // Boss variant registry — each is a laser-weapon boss with unique behavior.
 // Color is the visual indicator for sprite distinction.
@@ -6672,13 +7065,13 @@ function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.
   if(!firstStrike){firstStrike=true;showBanner('FIRST STRIKE','#ff2b2b');unlockAchievement('first_strike');}
   addStreak();
   dropMaterialsForEnemy(e);
-  if(player.luckyCharm&&Math.random()<0.12&&e.type!=='boss'){const luckyMat=MAT_COMMON[randi(0,MAT_COMMON.length)];spawnMaterialPickup(e.x,e.y,luckyMat);floatText(e.x,e.y-24,'🍀 LUCKY '+MATERIALS[luckyMat].icon,'#16c98a',false);}
+  if(player.luckyCharm&&Math.random()<0.12&&e.type!=='boss'){const luckyMat=MAT_COMMON[randi(0,MAT_COMMON.length)];spawnMaterialPickup(e.x,e.y,luckyMat);floatText(e.x,e.y-24,'LUCKY '+MATERIALS[luckyMat].name,'#16c98a',false);}
   if(player.passives&&player.passives.grind_dmg&&stats.kills>0&&stats.kills%10===0){player.dmg+=0.1;floatText(player.x,player.y-42,'+0.1 DMG','#ffd000',false);}
   // Chain lightning — deferred kills to prevent recursion (spatial grid)
   if(player.chainRange>0&&_killDepth<3){_killDepth++;const gridNear=gridQuery(e.x,e.y,player.chainRange+70);const nearby=[];for(const ne of gridNear){if(ne!==e&&!(ne.dive&&ne.under)&&ne.hp>0&&dist2(ne.x,ne.y,e.x,e.y)<player.chainRange**2)nearby.push(ne);}
     const chainKills=[];for(let ci=0;ci<min(3,nearby.length);ci++){const ce=nearby[ci];const cd=player.dmg*player.chainDmg;
       ce.hp-=cd;ce.flash=6;sparkLine(e.x,e.y,ce.x,ce.y,'#88ddff',6);
-      floatText(ce.x,ce.y-ce.r,'⚡'+Math.round(cd),'#88ddff',false);
+      floatText(ce.x,ce.y-ce.r,String(Math.round(cd)),'#88ddff',false);
       if(ce.dead||ce.hp<=0)chainKills.push(ce);}
     for(const ck of chainKills){const ci2=enemies.indexOf(ck);if(ci2>=0)killEnemy(ci2);}
     _killDepth--;}
@@ -6687,8 +7080,8 @@ function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.
   if(e.type==='boss'){
     const D=DIFF[difficulty]||DIFF[1];const base=20+Math.min(60,waveNum*4)+Math.min(40,stats.bossKills*3);goldDrop=Math.round(base*D.boss);goldDrop=Math.min(goldDrop,200);
   }
-  if(player.luckyCharm&&goldDrop>0&&Math.random()<0.08){goldDrop=Math.round(goldDrop*1.25);goldDrop=Math.min(goldDrop,200);floatText(e.x,e.y-e.r-20,'🍀 LUCKY!','#16c98a',true);}
-  if(e.type==='boss'){addGold(goldDrop);if(goldDrop>0)floatText(e.x,e.y-e.r-10,'💰+'+goldDrop,'#ffd000',false);}
+  if(player.luckyCharm&&goldDrop>0&&Math.random()<0.08){goldDrop=Math.round(goldDrop*1.25);goldDrop=Math.min(goldDrop,200);floatText(e.x,e.y-e.r-20,'LUCKY!','#16c98a',true);}
+  if(e.type==='boss'){addGold(goldDrop);if(goldDrop>0)floatText(e.x,e.y-e.r-10,'GOLD +'+goldDrop,'#ffd000',false);}
 
   if(e.type==='boss'){stats.bossKills++;score+=500;SFX.bossdie();unlockAchievement('boss1');
     // BUG #002 FIX: happyTime on boss kill
@@ -6758,9 +7151,9 @@ function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,le
   clearRunSave();
   document.getElementById('bossBar').classList.remove('show');
   flashScreen('#ff0000',0.4,0.01);
-  setTimeout(()=>{if(state==='dead')showDeathOverlay(newRecord);}, Math.max(80,d-260));
+  showDeathOverlay(newRecord);
   updateHighscoreDisplay(newRecord?' ★ '+TT('NEW RECORD')+'!':'');
-  setTimeout(()=>{if(state==='dead'&&typeof triggerGameOverAdUI==='function') triggerGameOverAdUI();}, Math.max(120,d-220));
+  if(state==='dead'&&typeof triggerGameOverAdUI==='function') triggerGameOverAdUI();
 }
 
 
@@ -7508,7 +7901,7 @@ function updateHUD(){
   if(gameMode==='adventure'){
     const rem=Math.max(0,360-s);
     _hud.timer.textContent=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
-    _hud.wave.textContent=(selectedAdventureMap==='mutated'?'☣️ MUTATED ZONE':'🏜️ ENDLESS SAHARA')+(bossActive?' · BOSS':'');
+    _hud.wave.textContent=(selectedAdventureMap==='mutated'?'MUTATED ZONE':'ENDLESS SAHARA')+(bossActive?' · BOSS':'');
     if(waveTimerEl)waveTimerEl.textContent=L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):rem+'s');
   }else{
     _hud.timer.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
@@ -7529,8 +7922,8 @@ function updateHUD(){
   _hud.mpFill.style.width=clamp(player.mana/player.maxMana*100,0,100)+'%';
   _hud.xpFill.style.width=(player.xp/player.xpNext*100)+'%';
   _hud.lvl.textContent='LVL '+player.level;
-  _hud.goldEl.textContent='💰 '+gold;
-  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>MATERIALS[id].icon+' '+m[id]);_hud.matEl.textContent=shown.length?shown.join('  '):'';}
+  _hud.goldEl.textContent='GOLD '+gold;
+  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);_hud.matEl.textContent=shown.length?shown.join('  '):'';}
   // Weapon cooldown display
   if(_hud.wcdEl){
     if(player.weapon==='gun')_hud.wcdEl.textContent=player.fireTimer>0?'RELOAD':L('READY');
@@ -9184,7 +9577,7 @@ function triggerGameOverAdUI() {
     const canGold=!alreadyRevived && gold>=80;
     goldBtn.style.display='inline-block';
     goldBtn.disabled=!canGold;
-    goldBtn.textContent=canGold?(currentLang==='vi'?'💰 HỒI SINH (80 VÀNG)':'💰 REVIVE (80 GOLD)'):(currentLang==='vi'?'💰 CẦN 80 VÀNG':'💰 NEED 80 GOLD');
+    goldBtn.textContent=canGold?(currentLang==='vi'?'HỒI SINH (80 VÀNG)':'REVIVE (80 GOLD)'):(currentLang==='vi'?'CẦN 80 VÀNG':'NEED 80 GOLD');
   }
 
   if(window.CG_ADS_ENABLED === false){
@@ -9217,12 +9610,12 @@ function triggerGameOverAdUI() {
   sec.style.cssText = 'display:flex!important;visibility:visible!important;opacity:1!important;z-index:1000!important;pointer-events:auto!important;flex-direction:column;align-items:center;margin:18px 0 10px;width:100%;';
 
   if (isAdblocked) {
-    if (btnTxt) btnTxt.textContent = currentLang === 'vi' ? '⚠️ KHÓA HỒI SINH (TẮT ADBLOCK)' : '⚠️ REVIVE LOCKED (DISABLE ADBLOCK)';
+    if (btnTxt) btnTxt.textContent = currentLang === 'vi' ? 'KHÓA HỒI SINH (TẮT ADBLOCK)' : 'REVIVE LOCKED (DISABLE ADBLOCK)';
     if (btn) btn.style.cssText = 'display:flex;opacity:0.6;cursor:not-allowed;pointer-events:auto;';
     if (wrap) wrap.style.display = 'none';
     if (txt) {txt.style.display='block';txt.style.color='#ff5555';txt.textContent=currentLang==='vi'?'Vui lòng tắt Adblocker để dùng tính năng này.':'Please disable Adblocker to use this feature.';}
   } else {
-    if (btnTxt) btnTxt.textContent = currentLang === 'vi' ? '🎬 XEM QUẢNG CÁO ĐỂ HỒI SINH' : '🎬 WATCH AD TO REVIVE';
+    if (btnTxt) btnTxt.textContent = currentLang === 'vi' ? 'XEM QUẢNG CÁO ĐỂ HỒI SINH' : 'WATCH AD TO REVIVE';
     if (btn) btn.style.cssText = 'display:flex;opacity:1;cursor:pointer;pointer-events:auto;';
     if (wrap) wrap.style.display = 'none';
     if (txt) {txt.style.display='block';txt.style.color='#b8b8b8';txt.textContent=currentLang==='vi'?'Tùy chọn · Bạn cũng có thể thử lại hoặc dùng vàng.':'Optional · You can also retry or use gold.';}
@@ -9325,8 +9718,8 @@ window.requestMidgameAd=function(onComplete){
 const SHOP_REWARD_AD_MIN_GAP_MS=120000;
 let __cgShopRewardNextTs=loadNumber('np_shop_reward_next_ts',0);
 let __cgShopRewardTicker=0;
-function updateShopRewardAdButton(){const btn=document.getElementById('shopRewardAdBtn');if(!btn)return;if(window.CG_ADS_ENABLED === false){btn.style.display='none';btn.disabled=true;return;}const isLocal=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/i.test(location.hostname||'');const canShow=isLocal||(window.__PLATFORM__==='crazygames'&&__cgSDKInitialized&&!__cgHasAdblock);btn.style.display=canShow?'inline-block':'none';if(!canShow){btn.disabled=true;btn.textContent=currentLang==='vi'?'QC KHÔNG KHẢ DỤNG':'AD UNAVAILABLE';return;}const rem=Math.max(0,__cgShopRewardNextTs-Date.now());const ready=rem<=0&&!window.__cgAdPending&&!window.__cgIsAdPlaying;btn.disabled=!ready;if(ready)btn.textContent=currentLang==='vi'?'🎬 XEM QC · +25-50 VÀNG':'🎬 WATCH AD · +25-50 GOLD';else btn.textContent=(currentLang==='vi'?'⏳ QC VÀNG: ':'⏳ GOLD AD: ')+Math.ceil(rem/1000)+'s';}
-function grantShopRewardGold(){if(Date.now()<__cgShopRewardNextTs)return;const amount=randi(25,51);gold=(gold||0)+amount;if(stats)stats.goldEarned=(stats.goldEarned||0)+amount;saveProfileSoon&&saveProfileSoon();__cgShopRewardNextTs=Date.now()+randi(SHOP_REWARD_AD_MIN_GAP_MS,300001);try{__cgSetUserData('np_shop_reward_next_ts',String(__cgShopRewardNextTs));}catch(_){ }if(typeof player!=='undefined'&&player)floatText(player.x,player.y-44,'🎬 +'+amount+' GOLD','#ffd000',true);SFX.coin();window.renderShop&&window.renderShop();if(typeof player!=='undefined'&&player&&typeof updateHUD==='function')updateHUD();updateShopRewardAdButton();}
+function updateShopRewardAdButton(){const btn=document.getElementById('shopRewardAdBtn');if(!btn)return;if(window.CG_ADS_ENABLED === false){btn.style.display='none';btn.disabled=true;return;}const isLocal=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/i.test(location.hostname||'');const canShow=isLocal||(window.__PLATFORM__==='crazygames'&&__cgSDKInitialized&&!__cgHasAdblock);btn.style.display=canShow?'inline-block':'none';if(!canShow){btn.disabled=true;btn.textContent=currentLang==='vi'?'QC KHÔNG KHẢ DỤNG':'AD UNAVAILABLE';return;}const rem=Math.max(0,__cgShopRewardNextTs-Date.now());const ready=rem<=0&&!window.__cgAdPending&&!window.__cgIsAdPlaying;btn.disabled=!ready;if(ready)btn.textContent=currentLang==='vi'?'XEM QC · +25-50 VÀNG':'WATCH AD · +25-50 GOLD';else btn.textContent=(currentLang==='vi'?'QC VÀNG: ':'GOLD AD: ')+Math.ceil(rem/1000)+'s';}
+function grantShopRewardGold(){if(Date.now()<__cgShopRewardNextTs)return;const amount=randi(25,51);gold=(gold||0)+amount;if(stats)stats.goldEarned=(stats.goldEarned||0)+amount;saveProfileSoon&&saveProfileSoon();__cgShopRewardNextTs=Date.now()+randi(SHOP_REWARD_AD_MIN_GAP_MS,300001);try{__cgSetUserData('np_shop_reward_next_ts',String(__cgShopRewardNextTs));}catch(_){ }if(typeof player!=='undefined'&&player)floatText(player.x,player.y-44,'+'+amount+' GOLD','#ffd000',true);SFX.coin();window.renderShop&&window.renderShop();if(typeof player!=='undefined'&&player&&typeof updateHUD==='function')updateHUD();updateShopRewardAdButton();}
 function requestShopRewardAd(){if(window.CG_ADS_ENABLED === false)return updateShopRewardAdButton();if(Date.now()<__cgShopRewardNextTs)return updateShopRewardAdButton();const isLocal=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/i.test(location.hostname||'');if(window.__PLATFORM__!=='crazygames'){if(isLocal){grantShopRewardGold();}return;}if(!__cgSDKInitialized||__cgHasAdblock){if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();return;}__cgRequestAdSafe('rewarded',grantShopRewardGold,()=>{if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();updateShopRewardAdButton();});}
 const __shopRewardBtn=document.getElementById('shopRewardAdBtn');if(__shopRewardBtn)__shopRewardBtn.onclick=(e)=>{e.preventDefault();requestShopRewardAd();};window.__shopRewardInterval=setInterval(()=>{try{updateShopRewardAdButton();}catch(_){ }},1000);updateShopRewardAdButton();
 
@@ -9458,5 +9851,5 @@ mirrorWindowFunctions(['pauseGame','resumeGame','backToMenu','openShopFromGame',
   if (typeof hideRewardAdUI === 'function') window.hideRewardAdUI = hideRewardAdUI;
   if (typeof triggerGameOverAdUI === 'function') window.triggerGameOverAdUI = triggerGameOverAdUI;
 })();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a14d1121acf4860a',t:'MTc4Mjk4OTE4OQ=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a152f805a969dd4e',t:'MTc4MzA1MTA3NQ=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script defer src="https://static.cloudflareinsights.com/beacon.min.js/v4513226cdae34746b4dedf0b4dfa099e1781791509496" integrity="sha512-ZE9pZaUXND66v380QUtch/5sE9tPFh2zg45pR2PB0CVkCtOREv2AJKkSidISWkysEuQ0EH8faUU5du78bx87UQ==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a154a7573fda8533',t:'MTc4MzA2ODc0Mg=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a154a7573fda8533',t:'MTc4MzA2ODc0Mg=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a187cc782b2908a2',t:'MTc4MzYwNTAzNg=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a18bfd488d6af1c6',t:'MTc4MzY0ODk3OQ=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
