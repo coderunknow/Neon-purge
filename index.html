@@ -213,7 +213,7 @@ body[data-state="dead"] #deathOverlay.show{display:flex;}
 
   #overlay,#pause,#settings,#shopPanel,#craftPanel,#statPanel{position:fixed;inset:0;width:100dvw;height:100dvh;z-index:20;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(2,1,10,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow-y:auto;max-height:100dvh;-webkit-overflow-scrolling:touch;}
   #overlay.show,#pause.show,#settings.show,#shopPanel.show,#craftPanel.show,#statPanel.show{display:flex;animation:fadeIn .25s ease;}
-  #settings{z-index:35;}
+  #settings{z-index:35;justify-content:flex-start;padding-top:calc(var(--safe-top) + 40px);padding-bottom:calc(var(--safe-bottom) + 40px);}
   #shopPanel,#craftPanel,#statPanel{z-index:22;overflow-y:auto;display:none;align-items:center;justify-content:flex-start;flex-direction:column;padding:calc(var(--safe-top) + 40px) 0 calc(var(--safe-bottom) + 90px);max-height:100dvh;}
   #craftPanel{z-index:36;}#statPanel{z-index:37;}
   .craftGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(clamp(160px,25vmin,220px),1fr));gap:clamp(8px,1.5vmin,16px);max-width:860px;width:92%;margin:10px 0 20px;padding:0 var(--sp-sm);}
@@ -898,7 +898,7 @@ body.mobile-mode #statPanel.show {
   box-shadow: 0 0 30px rgba(0,0,0,.6) !important;
   justify-content: flex-start !important;
   align-items: center !important;
-  z-index: 22 !important;
+  z-index: 40 !important;
 }
 
 
@@ -1483,8 +1483,9 @@ body[data-layout="ultra-compact"] #splash, body[data-layout="ultra-compact"] #sp
   }
   @media (max-height:520px) and (orientation:landscape){
     body.mobile-mode #settings.show{
-      top:50%!important;
-      max-height:92vh!important;
+      top:0!important;
+      justify-content:flex-start!important;
+      max-height:100dvh!important;
       padding-top:8px!important;
       padding-bottom:calc(max(var(--safe-bottom),10px) + 48px)!important;
     }
