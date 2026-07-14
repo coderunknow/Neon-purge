@@ -1371,7 +1371,6 @@ body[data-layout="ultra-compact"] #modeSelect .menuBtn {
   letter-spacing: 1px !important;
 }
 body[data-layout="ultra-compact"] .splashActionRow { gap: var(--sp-xs) !important; margin: var(--sp-xs) 0 !important; }
-body[data-layout="ultra-compact"] .splashActionRow .btn {
   padding: var(--sp-xs) var(--sp-md) !important;
   font-size: var(--f-btn) !important;
   min-width: 0 !important;
@@ -2017,7 +2016,6 @@ body.mobile-mode #npSkillTooltip{bottom:calc(var(--safe-bottom) + 90px);font-siz
   #diffCards .dbtn {
     padding: 14px 24px !important; flex: 1 1 140px !important; max-width: 200px !important;
   }
-  .splashActionRow .btn {
     padding: 16px 40px !important; font-size: 17px !important; flex: 1 1 200px !important;
   }
   .advMapCard { width: min(260px, 40vw) !important; }
@@ -2029,7 +2027,6 @@ body.mobile-mode #npSkillTooltip{bottom:calc(var(--safe-bottom) + 90px);font-siz
   #diff { width: min(92vw, 700px) !important; padding: 12px 10px 10px !important; gap: 8px !important; }
   #diffCards .dbtn { padding: 10px 16px !important; flex: 1 1 110px !important; }
   .splashActionRow { gap: 8px !important; }
-  .splashActionRow .btn { padding: 12px 28px !important; font-size: 15px !important; }
   #splash > .menuBtn { padding: 8px 18px !important; font-size: 12px !important; margin-top: 5px !important; min-width: 0 !important; }
   .advMapCard { width: min(180px, 38vw) !important; padding: 6px !important; }
   .advMapArt { height: 48px !important; }
@@ -2213,6 +2210,8 @@ body[data-layout] .splashActionRow {
   max-width: min(780px, 94vw) !important;
   margin: var(--sp-xs) 0 !important;
 }
+
+/* ── 5b. ACTION ROW BUTTONS (INITIATE / CONTINUE) ── */
 body[data-layout] .splashActionRow .btn {
   flex: 1 1 clamp(120px, 20vmin, 280px) !important;
   max-width: 320px !important;
@@ -9865,4 +9864,4 @@ try {
   // Without these, the patches outside this IIFE throw ReferenceError and boot stops.
   if (typeof hideRewardAdUI === 'function') window.hideRewardAdUI = hideRewardAdUI;
   if (typeof triggerGameOverAdUI === 'function') window.triggerGameOverAdUI = triggerGameOverAdUI;
-})();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a1b0a730ab5b2442',t:'MTc4NDAzMzQyNg=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body></html>
+})();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a1b0fea74f7364c8',t:'MTc4NDAzNzAwOA=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body></html>
