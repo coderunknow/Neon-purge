@@ -1,0 +1,29 @@
+name: Feature request
+about: Suggest gameplay, UX, or technical improvements
+labels: [enhancement]
+body:
+  - type: input
+    id: problem
+    attributes:
+      label: Problem to solve
+      placeholder: What player/developer problem are you solving?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      placeholder: Describe your idea and how it should work
+    validations:
+      required: true
+  - type: textarea
+    id: value
+    attributes:
+      label: Why this matters
+      placeholder: Impact on players, contributors, or growth
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
