@@ -3790,11 +3790,6 @@ const MUSIC_OFFLINE_URLS=[
   'Assets/Nebula Night Drive - Heavens Above Sao Paulo.m4a',
   'Assets/Nebula Night Drive - Underground Ascendance.m4a'
 ];
-const MUSIC_FALLBACK_URLS=[
-  'Assets/Favela cyberware - sonauto.mp3',
-  'Assets/Nebula Night Drive - Heavens Above Sao Paulo - Treblo.mp3',
-  'Assets/Nebula Night Drive - Underground Ascendance - Treblo.mp3'
-];
 const MUSIC_URL=MUSIC_OFFLINE_URLS[0];
 const MUSIC_REMOTE_URLS=[MUSIC_OFFLINE_URLS[1],MUSIC_OFFLINE_URLS[2]];
 const MUSIC_MODES={MANUAL:'manual',REPEAT_ONE:'repeat-one',PLAYLIST:'playlist'};
@@ -3804,9 +3799,9 @@ const MUSIC_MODE_LABELS={
   playlist:{en:'PLAYLIST',vi:'LUÂN PHIÊN'}
 };
 const BGM_PLAYLIST=[
-  {id:'track1',title:'Favela Cyberware',titleEn:'Favela Cyberware',src:MUSIC_OFFLINE_URLS[0],fallbackSrc:MUSIC_FALLBACK_URLS[0],system:false,ready:true,status:'ready'},
-  {id:'track2',title:'Heavens Above São Paulo',titleEn:'Heavens Above São Paulo',src:MUSIC_OFFLINE_URLS[1],fallbackSrc:MUSIC_FALLBACK_URLS[1],system:false,ready:true,status:'ready'},
-  {id:'track3',title:'Underground Ascendance',titleEn:'Underground Ascendance',src:MUSIC_OFFLINE_URLS[2],fallbackSrc:MUSIC_FALLBACK_URLS[2],system:false,ready:true,status:'ready'}
+  {id:'track1',title:'Favela Cyberware',titleEn:'Favela Cyberware',src:MUSIC_OFFLINE_URLS[0],system:false,ready:true,status:'ready'},
+  {id:'track2',title:'Heavens Above São Paulo',titleEn:'Heavens Above São Paulo',src:MUSIC_OFFLINE_URLS[1],system:false,ready:true,status:'ready'},
+  {id:'track3',title:'Underground Ascendance',titleEn:'Underground Ascendance',src:MUSIC_OFFLINE_URLS[2],system:false,ready:true,status:'ready'}
 ];
 let musicMode=Object.values(MUSIC_MODES).includes(savedSettings.musicMode)?savedSettings.musicMode:MUSIC_MODES.PLAYLIST;
 let currentMusicIndex=Number.isInteger(savedSettings.musicIndex)?Math.max(0,Math.min(BGM_PLAYLIST.length-1,savedSettings.musicIndex)):0;
@@ -3857,16 +3852,11 @@ function configureMusicElement(){
   musicEl.volume=vol;
   musicEl.loop=musicMode===MUSIC_MODES.REPEAT_ONE;
   musicEl.onended=handleMusicEnded;
-  // Audio error recovery: prefer bundled .m4a, fall back to same-name .mp3 once, then skip track.
+  // Audio error recovery: skip to the next track on load failure.
+  // (The old same-name .mp3 fallback pointed at files that were never bundled,
+  // so every recovery attempt burned a guaranteed 404 before skipping.)
   musicEl.onerror=function(){
     if(!BGM_PLAYLIST||!BGM_PLAYLIST.length)return;
-    const t=BGM_PLAYLIST[currentMusicIndex]||BGM_PLAYLIST[0];
-    if(t&&t.fallbackSrc&&musicEl._lastSrcKey!==t.fallbackSrc){
-      t.src=t.fallbackSrc;t.fallbackSrc='';t.status='fallback';musicEl._lastSrcKey=null;setMusicSource(currentMusicIndex);
-      if(musicWanted&&state==='playing'&&!window.__cgIsAdPlaying&&!window.__cgAdPending)musicEl.play().catch(()=>{});
-      try{renderMusicControls&&renderMusicControls();}catch(_){}
-      return;
-    }
     if(BGM_PLAYLIST.length<2||musicEl._npErrRecovering)return;
     musicEl._npErrRecovering=true;
     setTimeout(()=>{
