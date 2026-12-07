@@ -30,7 +30,8 @@ NEON PURGE is built to deliver a stylish cyber-neon combat loop that runs direct
 ### Option A: Run with Python
 
 ```bash
-cd /home/runner/work/Neon-purge/Neon-purge
+git clone https://github.com/coderunknow/Neon-purge.git
+cd Neon-purge
 python3 -m http.server 8080
 ```
 
@@ -38,7 +39,7 @@ Open: `http://localhost:8080`
 
 ### Option B: Open directly
 
-Open `/home/runner/work/Neon-purge/Neon-purge/index.html` in a browser.
+Open `index.html` (repo root) in a browser.
 
 ## Core Gameplay
 
