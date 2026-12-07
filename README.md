@@ -1,8 +1,8 @@
 # NEON PURGE — Fast-Paced Neon Arena Shooter
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
-[![Build](https://img.shields.io/badge/build-passing-brightgreen)](#quick-start)
-[![Tests](https://img.shields.io/badge/tests-manual%20smoke%20checks-blue)](#quality-checks)
+[![CI](https://github.com/coderunknow/Neon-purge/actions/workflows/ci.yml/badge.svg)](https://github.com/coderunknow/Neon-purge/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-smoke%20checks-blue)](#quality-checks)
 
 NEON PURGE is a browser-based top-down arena shooter focused on **fast runs, high readability combat, and replayable power builds**.
 
@@ -30,7 +30,8 @@ NEON PURGE is built to deliver a stylish cyber-neon combat loop that runs direct
 ### Option A: Run with Python
 
 ```bash
-cd /home/runner/work/Neon-purge/Neon-purge
+git clone https://github.com/coderunknow/Neon-purge.git
+cd Neon-purge
 python3 -m http.server 8080
 ```
 
@@ -38,7 +39,7 @@ Open: `http://localhost:8080`
 
 ### Option B: Open directly
 
-Open `/home/runner/work/Neon-purge/Neon-purge/index.html` in a browser.
+Open `index.html` (repo root) in a browser.
 
 ## Core Gameplay
 
@@ -49,6 +50,7 @@ Open `/home/runner/work/Neon-purge/Neon-purge/index.html` in a browser.
 
 ## Quality Checks
 
+- Automated: `node tests/smoke.mjs` (no dependencies, Node 18+) — validates script syntax, asset references, DOM id wiring, inline handlers, and banned leftovers. CI runs this on every push/PR (`.github/workflows/ci.yml`)
 - Manual smoke check: launch game, start run, move/attack, use pause/shop/craft/stats UI
 - Cross-check both desktop and mobile layouts if available
 

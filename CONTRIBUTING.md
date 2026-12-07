@@ -4,8 +4,8 @@ Thanks for helping improve NEON PURGE.
 
 ## Local setup
 
-1. `cd /home/runner/work/Neon-purge/Neon-purge`
-2. `python3 -m http.server 8080`
+1. Clone the repo and enter it: `git clone https://github.com/coderunknow/Neon-purge.git && cd Neon-purge`
+2. Serve the game: `python3 -m http.server 8080`
 3. Open `http://localhost:8080`
 
 ## Contribution flow
@@ -25,6 +25,7 @@ Thanks for helping improve NEON PURGE.
 ## Pull request checklist
 
 - [ ] I tested my changes locally
+- [ ] `node tests/smoke.mjs` passes (CI runs it too)
 - [ ] I documented behavior changes (if any)
 - [ ] I kept unrelated changes out of this PR
 - [ ] I included screenshots/GIF for UI/gameplay changes

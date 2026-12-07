@@ -1,0 +1,21 @@
+# Distribution artifacts — attach these to GitHub Releases instead of committing
+# them (see docs/RELEASE_CHECKLIST.md). Committing them duplicates Assets/ and
+# index.html and doubles clone size.
+index.zip
+*.zip
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# Editor / IDE directories
+.idea/
+.vscode/
+*.code-workspace
+
+# Local tooling output (tests write temp files here)
+.tmp/
+node_modules/
