@@ -25,6 +25,7 @@ Thanks for helping improve NEON PURGE.
 ## Pull request checklist
 
 - [ ] I tested my changes locally
+- [ ] `node tests/smoke.mjs` passes (CI runs it too)
 - [ ] I documented behavior changes (if any)
 - [ ] I kept unrelated changes out of this PR
 - [ ] I included screenshots/GIF for UI/gameplay changes
