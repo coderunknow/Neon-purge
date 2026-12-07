@@ -4157,7 +4157,13 @@ let cutscene,slowmo=1,zoom=1,isNight=true;
     set: function(_0xv) {
       if (!Number.isFinite(_0xv)) return; // S-CRIT-4 FIX: reject NaN/Infinity
       // S-CRIT-4 FIX: lower per-write threshold + sliding-window rate limit.
-      if (_0xv - _0x1a2b > 5000) _0xv = _0x1a2b;
+      // BUGFIX: clamp (not reject) oversized writes. Rejecting destroyed any
+      // legitimate single reward above the threshold (boss jackpot / event
+      // bonus) while addGold still counted it into stats.goldEarned, so the
+      // stats screen showed gold the player never received. Clamping keeps
+      // the tamper rate limit intact (max +5000 per write) without silently
+      // eating legitimate income.
+      if (_0xv - _0x1a2b > 5000) _0xv = _0x1a2b + 5000;
       _0xv = _0xgoldRateLimited(_0x1a2b, Math.min(_0xv, 999999));
       _0x1a2b = _0xv; _0x7a8b = _0xa(_0xv);
     },
@@ -4168,7 +4174,9 @@ let cutscene,slowmo=1,zoom=1,isNight=true;
     get: function() { return _0xaudit('s', _0x3c4d, _0x9c0d); },
     set: function(_0xv) {
       if (!Number.isFinite(_0xv)) return;
-      if (_0xv - _0x3c4d > 10000) _0xv = _0x3c4d; // S-CRIT-4 FIX: tightened from 100000
+      // BUGFIX: clamp instead of reject so a legitimate large score award is
+      // not silently zeroed (same rationale as gold above).
+      if (_0xv - _0x3c4d > 10000) _0xv = _0x3c4d + 10000; // S-CRIT-4 FIX: tightened from 100000
       _0xv = Math.min(_0xv, 99999999);
       _0x3c4d = _0xv; _0x9c0d = _0xa(_0xv);
     },
@@ -4415,7 +4423,7 @@ let _profileSaveTimer=0;
 let __npSuppressAutoSave=false; // block unload/pagehide re-saving during hard reset
 function saveProfile(){if(__npSuppressAutoSave) return;saveJSON(STORE.shop,shopOwned);__cgSetUserData(STORE.gold,String(Math.max(0,Math.floor(gold))));__cgSetUserData(STORE.highscore,String(highScore));saveJSON(STORE.achieve,achievements);}
 function saveProfileSoon(){clearTimeout(_profileSaveTimer);if(__npSuppressAutoSave) return;_profileSaveTimer=setTimeout(saveProfile,220);}
-function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;gold+=amount;if(stats)stats.goldEarned+=amount;saveProfileSoon();}
+function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats)stats.goldEarned+=granted;saveProfileSoon();}
 function spendGold(amount){amount=Math.max(0,Math.round(amount||0));if(gold<amount)return false;gold-=amount;saveProfileSoon();return true;}
 // L-HIGH-5 FIX: clamp lvl by item.maxLvl so a tampered save (e.g. {hp_boost:99})
 // can't inflate stats beyond the intended ceiling. Also guard against NaN/negative lvl.
