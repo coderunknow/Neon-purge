@@ -8059,7 +8059,7 @@ function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isF
   }
   // FPS cap throttles ONLY render calls — game logic runs full speed regardless.
   // Logic and render use separate baselines: `last` is the logic timestamp
-  // (used to compute dt, clamped to 80ms so a stall cannot teleport entities),
+  // (used to compute dt, clamped to 50ms so a stall cannot teleport entities),
   // `lastRenderTs` is the render timestamp (used to throttle draw calls). Both
   // are real-time, so a long stall cannot cause a catch-up burst of renders —
   // rAF only fires once per frame and we only render when shouldRender is true.
