@@ -1,0 +1,29 @@
+# Distribution / release artifacts — never commit generated ZIPs or build
+# outputs. Attach release zips to the GitHub Release instead (see
+# docs/RELEASE_CHECKLIST.md). Committing them duplicates index.html + Assets/
+# and doubles clone size.
+index.zip
+*.zip
+dist/
+build/
+*.tar.gz
+
+# Lockfile: committed so `npm ci` is reproducible for tests/CI.
+# (Do NOT add package-lock.json here.)
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# Editor / IDE directories
+.idea/
+.vscode/
+*.code-workspace
+
+# Local tooling output (tests write temp files here)
+.tmp/
+node_modules/
+npm-debug.log*

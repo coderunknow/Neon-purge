@@ -1,0 +1,26 @@
+{
+  "name": "neon-purge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NEON PURGE — fast-paced neon arena shooter (single-file HTML5 runtime)",
+  "scripts": {
+    "test": "node test/neon-purge.js",
+    "smoke": "node tests/smoke.mjs",
+    "build": "node scripts/build.js",
+    "e2e": "playwright test",
+    "lint": "node scripts/lint.js",
+    "ci": "npm run smoke && npm test && npm run build && npm run e2e"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/coderunknow/Neon-purge.git"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "jsdom": "^25.0.0",
+    "playwright": "^1.53.0"
+  }
+}
