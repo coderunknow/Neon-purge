@@ -6272,6 +6272,7 @@ function startUFOEvacuation(){
 
 function update(dt){
   if (window.__cgIsAdPlaying || window.__cgAdPending) return;
+  if(!player)return; // defensive null guard — no player means nothing to update
   if (window.__advUFOState) {
     window.__advUFOState.t += dt * 16.67;
     if (window.__advUFOState.phase === 'approaching') {

@@ -1041,6 +1041,21 @@ test('newGame clears _profileSaveTimer to prevent cross-run leak', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 35. update() null guard — returns early without player
+//     (P0 FIX: update() now returns early if player is null, preventing
+//      crash in UFO evacuation block and subsequent player-dependent code)
+// ---------------------------------------------------------------------------
+test('update has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const updStart = html.indexOf('function update(dt)');
+  const updBody = html.substring(updStart);
+  assert(updStart >= 0, 'update(dt) function found in source');
+  assert(updBody.includes('if(!player)return;'), 'update() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');
