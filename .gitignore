@@ -27,3 +27,8 @@ desktop.ini
 .tmp/
 node_modules/
 npm-debug.log*
+
+# Playwright / browser test output
+test-results/
+playwright-report/
+playwright/.cache

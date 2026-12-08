@@ -1,0 +1,42 @@
+# NEON PURGE — Testing
+
+## Automated suites
+
+| Suite | Command | What it covers | Environment |
+|-------|---------|----------------|-------------|
+| Structural smoke checks | `npm run smoke` | index.html shell, script compilation, asset references, DOM id wiring, inline handlers, banned leftovers | Node 20+ (no browser) |
+| Unit/integration suite | `npm test` | Boot, classic/adventure runs, pause/resume, run save + continue, corrupt/quota storage, HUD panel dedup, keyboard + mobile joystick, honest FPS | jsdom + Node (headless DOM) |
+| Playwright E2E | `npm run e2e` | Real-browser rendering: menu, run start, pause/resume, panels, persistence, joystick input, viewports, console errors | Chromium/Firefox/WebKit (desktop), Chrome/Safari mobile, iPad tablet |
+
+Run everything: `npm ci && npm run smoke && npm test && npm run build && npm run e2e`
+
+## Browser / device matrix (v1.0.0)
+
+All matrix entries below were executed with **browser emulation via Playwright** unless marked **physical**.
+
+| Configuration | Engine | Viewport | Input | Status |
+|---------------|--------|----------|-------|--------|
+| Desktop Chrome | Chromium | 1280×720 | keyboard/mouse | E2E (CI) |
+| Desktop Firefox | Firefox | 1280×720 | keyboard/mouse | E2E (CI) |
+| Desktop Safari | WebKit | 1280×720 | keyboard/mouse | E2E (CI) |
+| Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E (CI) |
+| Mobile Safari | WebKit | 390×844 | touch (emulated) | E2E (CI) |
+| Tablet (iPad Air) | WebKit | 820×1180 | touch (emulated) | E2E (CI) |
+| Physical phone | — | — | touch | NOT RUN — no physical device available |
+| Physical tablet | — | — | touch | NOT RUN — no physical device available |
+
+"NOT RUN" entries are browser-emulation placeholders; they are **not** physical-device results and must not be cited as physical testing.
+
+## Physical devices
+
+No physical iOS/Android devices are available in this environment, so physical-device testing was not performed for v1.0.0. Mobile behavior was verified through Playwright device emulation (touch pointer events, viewport-based CSS, joystick input) and through the jsdom mobile test (logic only — no paint/layout).
+
+When physical devices become available, verify:
+- Joystick move/aim/release and multitouch cancellation on real touch screens
+- Viewport resize when the browser chrome shows/hides (address bar)
+- Canvas/HUD clipping on notched or round-cutout displays
+- Audio autoplay after first user gesture
+
+## CI
+
+`.github/workflows/ci.yml` runs the smoke checks, the jsdom suite, the production build, version consistency, `npm audit`, and Playwright E2E (Chromium) on every push/PR. `.github/workflows/pages.yml` additionally verifies the build before deploying to GitHub Pages.

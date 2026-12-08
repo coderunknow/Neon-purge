@@ -1,0 +1,50 @@
+name: Deploy to GitHub Pages
+
+# Deploys the production build to GitHub Pages on every push to main.
+# Manual repo settings required (see docs/RELEASE_CHECKLIST.md):
+#   Settings → Pages → Build and deployment → Source: "GitHub Actions"
+#   Settings → Actions → General → Workflow permissions: read/write
+#
+# The build is verified (smoke + unit tests + build validation) before the
+# artifact is uploaded; an unverified build is never deployed.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies (reproducible, from committed lockfile)
+        run: npm ci
+      - name: Structural smoke checks
+        run: npm run smoke
+      - name: Automated test suite (jsdom + Node)
+        run: npm test
+      - name: Production build + asset validation
+        run: npm run build
+      - name: Upload production build artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
+        id: deployment

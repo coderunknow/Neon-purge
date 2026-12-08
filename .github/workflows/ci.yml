@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    name: Lint, smoke checks, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies (reproducible, from committed lockfile)
+        run: npm ci
+      - name: Structural smoke checks
+        run: npm run smoke
+      - name: Automated test suite (jsdom + Node, 12 checks)
+        run: npm test
+      - name: Production build + asset validation
+        run: npm run build
+      - name: Version consistency check
+        run: node -e "const pkg=require('./package.json');const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const m=html.match(/const GAME_VERSION='([^']+)'/);if(!m||m[1]!==pkg.version){console.error('version mismatch: package.json='+pkg.version+(m?', index.html='+m[1]:', missing'));process.exit(1)}console.log('version consistent:',pkg.version);"
+      - name: Dependency security audit
+        run: npm audit --audit=moderate
+
+  e2e:
+    name: Playwright E2E (Chromium)
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies (reproducible, from committed lockfile)
+        run: npm ci
+      - name: Install Playwright Chromium browser
+        run: npx playwright install --with-deps chromium
+      - name: Production build
+        run: npm run build
+      - name: Playwright E2E tests against the production build
+        run: npm run e2e

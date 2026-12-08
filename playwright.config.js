@@ -1,0 +1,43 @@
+// NEON PURGE — Playwright E2E configuration
+// Runs against the production build (dist/) served locally.
+//
+// Local:  npm run build  &&  npm run e2e
+// CI:     npm ci  ->  npx playwright install --with-deps chromium  ->  npm run build  ->  npm run e2e
+//
+// Browsers: Chromium, Firefox, WebKit on desktop; Chrome/Safari mobile;
+// Pixel 5 and iPad Air for phone/tablet viewports.
+//
+// NOTE: Playwright must download browser binaries (cdn.playwright.dev). This
+// works on GitHub Actions runners. In sandboxed/offline environments the
+// download is blocked and E2E cannot run locally — see docs/TESTING.md.
+
+const { defineConfig, devices } = require('@playwright/test');
+
+module.exports = defineConfig({
+  testDir: './tests/e2e',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  workers: process.env.CI ? 1 : undefined,
+  reporter: process.env.CI ? 'github' : 'list',
+  use: {
+    baseURL: 'http://localhost:9080',
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
+  },
+  webServer: {
+    command: 'python3 -m http.server 9080 --directory dist',
+    port: 9080,
+    reuseExistingServer: !process.env.CI,
+    timeout: 120000,
+  },
+  projects: [
+    { name: 'chromium', use: devices['Desktop Chrome'] },
+    { name: 'firefox', use: devices['Desktop Firefox'] },
+    { name: 'webkit', use: devices['Desktop Safari'] },
+    { name: 'mobile-chrome', use: devices['Pixel 5'] },
+    { name: 'mobile-safari', use: devices['iPhone 12'] },
+    { name: 'tablet-ipad', use: devices['iPad Air'] },
+  ],
+});
