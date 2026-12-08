@@ -2,7 +2,7 @@
 // Runs against the production build (dist/) served locally.
 //
 // Local:  npm run build  &&  npm run e2e
-// CI:     npm ci  ->  npx playwright install --with-deps chromium  ->  npm run build  ->  npm run e2e
+// CI:     npm ci  ->  npx playwright install --with-deps chromium firefox webkit  ->  npm run build  ->  npm run e2e
 //
 // Browsers: Chromium, Firefox, WebKit on desktop; Chrome/Safari mobile;
 // Pixel 5 and iPad Air for phone/tablet viewports.
@@ -25,12 +25,14 @@ module.exports = defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
+    ignoreHTTPSErrors: true,
   },
   webServer: {
     command: 'python3 -m http.server 9080 --directory dist',
     port: 9080,
     reuseExistingServer: !process.env.CI,
     timeout: 120000,
+    launchTimeout: 30000,
   },
   projects: [
     { name: 'chromium', use: devices['Desktop Chrome'] },
