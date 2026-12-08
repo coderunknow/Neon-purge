@@ -6665,7 +6665,7 @@ function update(dt){
       // P-HIGH-2 FIX: pool particle instead of allocating literal each tick.
       if(Math.random()<0.1&&particles.length<capP()){const p=getParticle();p.x=e.x;p.y=e.y;p.vx=(player.x-e.x)*0.05;p.vy=(player.y-e.y)*0.05;p.life=18;p.maxLife=18;p.color='#e0418a';p.r=2;p.spark=false;particles.push(p);player.hp=Math.min(player.maxHp,player.hp+0.12*dt);}
       if(e.dead||e.hp<=0){killEnemy(i);continue;}}
-    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg);const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;if(state!=='playing')return;}
+    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg);const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;if(state!=='playing')continue;}
     if(turrets&&turrets.length&&!(e.dive&&e.under)){e.turAtk=(e.turAtk||0)-dt*16.67;for(const t of turrets){if(dist2(e.x,e.y,t.x,t.y)<(e.r+16)**2){if(e.turAtk<=0){t.hp-=e.dmg;e.turAtk=450;burst(t.x,t.y,'#ff2b2b',4,3,12);}const ka=atan2(e.y-t.y,e.x-t.x);e.kx+=cos(ka)*2;e.ky+=sin(ka)*2;break;}}}}
 
   rebuildEnemyGrid();
