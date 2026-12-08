@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   lint-and-test:
@@ -21,7 +22,7 @@ jobs:
         run: node scripts/lint.js
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (jsdom + Node, 12 checks)
+      - name: Automated test suite (jsdom + Node, 14 checks)
         run: npm test
       - name: Production build + asset validation
         run: npm run build
@@ -31,7 +32,7 @@ jobs:
         run: npm audit --audit=moderate
 
   e2e:
-    name: Playwright E2E (Chromium + Firefox + WebKit)
+    name: Playwright E2E (all 6 projects)
     needs: lint-and-test
     runs-on: ubuntu-latest
     steps:
@@ -46,7 +47,7 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Production build
         run: npm run build
-      - name: Playwright E2E tests against the production build (all 6 projects)
+      - name: Playwright E2E tests against the production build
         run: npx playwright test
         env:
           CI: true

@@ -111,7 +111,7 @@ test.describe('persistence', () => {
 });
 
 test.describe('mobile + tablet input', () => {
-  test.use({ storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: [{ name: 'np_settings_v3', value: JSON.stringify({ mobileMode: true }) }] }] } });
+  test.use({ storageState: { cookies: [], origins: [{ origin: 'http://localhost:9080', localStorage: [{ name: 'np_settings_v3', value: JSON.stringify({ mobileMode: true }) }] }] } });
 
   test('resizes canvas and reports joystick move/aim/release (Pixel 5)', async ({ page }) => {
     const errors = collectErrors(page);

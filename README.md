@@ -68,7 +68,7 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 - `npm run smoke` — dependency-free structural checks (script compilation,
   asset references, DOM id wiring, inline handlers, banned leftovers). CI runs
   this on every push/PR (`.github/workflows/ci.yml`)
-- `npm test` — jsdom + Node suite (12 checks) running the real `index.html`:
+- `npm test` — jsdom + Node suite (14 checks) running the real `index.html`:
   boot, classic/adventure runs, pause/resume, run save + continue, corrupt and
   quota-failing storage, HUD panel deduplication, keyboard + mobile joystick,
   honest FPS measurement

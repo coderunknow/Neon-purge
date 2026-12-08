@@ -8611,7 +8611,7 @@ function reapplyUpgradesFromCounter(){
 }
 function __cgMigrateLocalStorageToData(){
   if(!__cgDataAvailable())return;
-  const keys=[...Object.values(STORE),__npRunSaveKey,'np_next_revive_ad_ts','np_shop_reward_next_ts','np_adv_badges'];
+  const keys=[...Object.values(STORE),__npRunSaveKey,'np_next_revive_ad_ts','np_shop_reward_next_ts','np_adv_badges','np_artifacts'];
   const data=__cgGetDataModule();
   if(!data||typeof data.getItem!=='function'||typeof data.setItem!=='function')return;
   for(const key of keys){

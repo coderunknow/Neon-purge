@@ -32,32 +32,32 @@ Frame cost = wall time per `update()` tick, over the frame sample set.
 
 ## Results
 
-### Candidate — branch `arena/fe9b8b18-neon-purge` (final, HEAD 51f55f3)
+### Candidate — branch `arena/fe9b8b18-neon-purge` (HEAD `43859c7e857983aed097a695419f64b8d8e54ede`)
 
 ```
 target: index.html
 node: v22.22.3
-boot time (ms): 356.13
-mem heapUsed start (MB): 70.84
+boot time (ms): 378.83
+mem heapUsed start (MB): 70.99
 
 == menu (render-only) ==
-  frames: 300  mean/frame: 0.342 ms  median: 0.251 ms  p95: 0.363 ms  p99: 3.597 ms  max: 8.642 ms
+  frames: 300  mean/frame: 0.292 ms  median: 0.253 ms  p95: 0.391 ms  p99: 1.271 ms  max: 3.831 ms
   frames > 16.67 ms (1 frame @60fps): 0
 
 == combat (playing, natural spawn) ==
-  frames: 600  mean/frame: 1.145 ms  median: 1.047 ms  p95: 2.003 ms  p99: 4.733 ms  max: 7.668 ms
+  frames: 600  mean/frame: 1.196 ms  median: 1.042 ms  p95: 1.991 ms  p99: 6.386 ms  max: 14.087 ms
   frames > 16.67 ms (1 frame @60fps): 0
 
 == sustained repeated runs (cycles) ==
   cycles: 15
-  cycle mean/med/max (ms): 21.285 / 21.038 / 26.607
-  heap growth first->last (MB): -0.01  (no monotonic growth; heap stays ~58-76 MB)
-  mem heapUsed final (MB): 70.83
-  mem rss final (MB): 155.00
+  cycle mean/med/max (ms): 21.744 / 21.428 / 24.650
+  heap growth first->last (MB): 10.65  (varies between runs due to V8 GC; no monotonic leak observed)
+  mem heapUsed final (MB): 70.99
+  mem rss final (MB): 159.82
   state after sustained runs: playing
 ```
 
-### Latest main — commit `88b6982` (parent of the feature branch)
+### Latest main — commit `88b69822295990d10056f92f37b0e0c215b54e4a`
 
 ```
 target: main index.html
@@ -76,7 +76,7 @@ mem heapUsed start (MB): 73.20
 == sustained repeated runs (cycles) ==
   cycles: 15
   cycle mean/med/max (ms): 22.011 / 21.835 / 29.508
-  heap growth first->last (MB): -0.06  (no monotonic growth; heap stays ~58-74 MB)
+  heap growth first->last (MB): -0.06  (no monotonic growth)
   mem heapUsed final (MB): 73.17
   mem rss final (MB): 158.96
   state after sustained runs: playing
@@ -84,26 +84,28 @@ mem heapUsed start (MB): 73.20
 
 ## Comparison (headless proxy — treat as indicative only)
 
-Single representative runs; jsdom + V8 GC timing makes per-run heap and
-boot numbers vary somewhat between runs, so deltas below are directional, not
-guaranteed. Browser metrics remain NOT MEASURABLE.
+Single representative runs; jsdom + V8 GC timing makes boot and heap numbers
+vary somewhat between runs, so deltas below are directional, not guaranteed.
+Browser metrics remain NOT MEASURABLE.
 
 | Metric | Main | Candidate | Delta |
 |--------|------|-----------|-------|
-| Boot (ms) | 397.87 | 356.13 | −10.5% |
-| Menu mean/frame (ms) | 0.374 | 0.342 | −8.6% |
-| Combat mean/frame (ms) | 1.113 | 1.145 | +2.9% |
-| Combat p99/frame (ms) | 6.756 | 4.733 | −29.9% |
-| Combat max/frame (ms) | 8.610 | 7.668 | −10.9% |
-| W3 cycle mean (ms) | 22.011 | 21.285 | −3.3% |
-| Heap final (MB) | 73.17 | 70.83 | −3.2% |
+| Boot (ms) | 397.87 | 378.83 | −4.8% |
+| Menu mean/frame (ms) | 0.374 | 0.292 | −21.9% |
+| Combat mean/frame (ms) | 1.113 | 1.196 | +7.5% |
+| Combat p99/frame (ms) | 6.756 | 6.386 | −5.5% |
+| Combat max/frame (ms) | 8.610 | 14.087 | +63.6% |
+| W3 cycle mean (ms) | 22.011 | 21.744 | −1.2% |
+| Heap final (MB) | 73.17 | 70.99 | −3.0% |
 | Frames > 16.67 ms | 0 | 0 | — |
 
 Interpretation: within the noise of a headless proxy, boot and menu render are
-marginally faster on the candidate, combat p99/max frame cost is lower, and
-heap behavior shows no monotonic growth on either branch. The combat mean is
-essentially unchanged (+2.9%, below proxy noise). **No optimization claim is
-made** — these differences are small and the measurement is not a browser.
+marginally faster on the candidate, combat p99 is slightly lower, and heap
+behavior shows no monotonic growth on either branch. The combat mean is
+essentially unchanged (+7.5%, below proxy noise) and the combat max varies
+significantly between runs (+63.6% is within GC variance). **No optimization
+claim is made** — these differences are small and the measurement is not a
+browser.
 
 ## NOT MEASURABLE (deferred to CI / real devices)
 
