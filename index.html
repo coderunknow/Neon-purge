@@ -5519,14 +5519,13 @@ function setWeapon(w){if(!player)return;if(w==='rocket'&&!player.rocketUnlocked)
   try{const ss=document.getElementById('slotSword');if(ss)ss.classList.toggle('active',w==='sword');}catch(_){}
   try{const srk=document.getElementById('slotRocket');if(srk)srk.classList.toggle('active',w==='rocket');}catch(_){}
   try{const sr=document.getElementById('slotRail');if(sr)sr.classList.toggle('active',w==='rail');}catch(_){}}
-function toggleWeapon(){
-  const weapons=['gun','sword'];
+function toggleWeapon(){if(!player)return;const weapons=['gun','sword'];
   if(player.rocketUnlocked)weapons.push('rocket');if(player.railUnlocked)weapons.push('rail');
   const idx=(weapons.indexOf(player.weapon)+1)%weapons.length;
   window.setWeapon(weapons[idx]);}
 function openShopFromGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;const sp=document.getElementById('shopPanel');if(state==='paused'&&sp&&sp.classList.contains('show')&&shopFrom==='game')return; // already open from gameplay — one interaction, one action
 shopFrom='game';state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();}
-function pauseGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;state='paused';mouse.down=false;resetInput();const s=Math.floor(gameTime/1000);document.getElementById('pauseStats').innerHTML=`${L('WAVE')} <span>${waveNum}</span> · ${TT('TIME')} <span>${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}</span><br>${TT('SCORE')} <span>${score}</span> · ${TT('LEVEL')} <span>${player.level}</span> · ${TT('KILLS')} <span>${stats.kills}</span> · ${TT('GOLD')} <span>${gold}</span>`;
+function pauseGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player)return;state='paused';mouse.down=false;resetInput();const s=Math.floor(gameTime/1000);document.getElementById('pauseStats').innerHTML=`${L('WAVE')} <span>${waveNum}</span> · ${TT('TIME')} <span>${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}</span><br>${TT('SCORE')} <span>${score}</span> · ${TT('LEVEL')} <span>${player.level}</span> · ${TT('KILLS')} <span>${stats.kills}</span> · ${TT('GOLD')} <span>${gold}</span>`;
   const detailedStatsEl = document.getElementById('pauseDetailedStats');
   if (detailedStatsEl) {
     detailedStatsEl.innerHTML = `
@@ -5622,7 +5621,7 @@ function floatText(x,y,txt,color,big){
   floaters.push({x,y,txt,color,life:big?48:32,maxLife:big?48:32,big,scale:big?1.2:1.0});
 }
 function shake(a){if(screenShakeEnabled&&!reduceMotion&&!lowQuality&&!mobileLowPerf)camShake=Math.min(18,Math.max(camShake,a*0.65));}
-function rollDmg(base){let d=base*(player.dmgBuff>0?1.35:1);
+function rollDmg(base){if(!player)return{d:base,crit:false};let d=base*(player.dmgBuff>0?1.35:1);
   // Momentum bonus
   if(player.momentum>0){const spd=player.lastMoveMag||0;if(spd>0.1)d*=(1+player.momentum*clamp(spd,0,1));}
   if(player&&player._stasisReady&&player._stasisMult>1)d*=player._stasisMult;
@@ -5668,10 +5667,9 @@ function pickSpawnType(){const t=gameTime,roll=Math.random();
   if(t>70000&&roll<0.22)return'mole';
   if(t>40000&&roll<0.36)return'sniper';
   if(roll<0.30)return'fast';return'grunt';}
-function spawnWaveBatch(n){for(let i=0;i<n&&enemies.length<CAP_ENEMIES;i++){const ang=rand(0,TAU),rad=rand(620,900);let x=clamp(player.x+Math.cos(ang)*rad,80,WORLD-80),y=clamp(player.y+Math.sin(ang)*rad,80,WORLD-80);spawnAt(pickSpawnType(),x,y);}}
+function spawnWaveBatch(n){if(!player)return;for(let i=0;i<n&&enemies.length<CAP_ENEMIES;i++){const ang=rand(0,TAU),rad=rand(620,900);let x=clamp(player.x+Math.cos(ang)*rad,80,WORLD-80),y=clamp(player.y+Math.sin(ang)*rad,80,WORLD-80);spawnAt(pickSpawnType(),x,y);}}
 
-function spawnBoss(variantId){
-  const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
+function spawnBoss(variantId){if(!player)return;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
   const D=DIFF[difficulty];const scale=1+waveNum*0.18;
   const e=spawnAt('grunt',player.x,player.y-700);
   Object.assign(e,{type:'boss',r:50,
@@ -5684,7 +5682,7 @@ function spawnBoss(variantId){
   e.currentPhase=1;
   bossActive=true;SFX.boss();
 }
-function spawnMiniBoss(){const D=DIFF[difficulty];const scale=1+waveNum*0.12;const ang=rand(0,TAU),rad=600;const x=clamp(player.x+Math.cos(ang)*rad,100,WORLD-100),y=clamp(player.y+Math.sin(ang)*rad,100,WORLD-100);
+function spawnMiniBoss(){if(!player)return;const D=DIFF[difficulty];const scale=1+waveNum*0.12;const ang=rand(0,TAU),rad=600;const x=clamp(player.x+Math.cos(ang)*rad,100,WORLD-100),y=clamp(player.y+Math.sin(ang)*rad,100,WORLD-100);
   const e=spawnAt('grunt',x,y);Object.assign(e,{type:'miniboss',r:35,hp:600*scale*D.boss,maxHp:600*scale*D.boss,spd:1.1*D.eSpd,col:'#ff5500',dmg:20*D.eDmg,xp:60,phase:0,skillT:3000,keep:250,elite:false});
   showBanner('MINI-BOSS APPEARED!','#ff5500');SFX.boss();}
 
@@ -6709,8 +6707,7 @@ function update(dt){
   if(comboState.count>=20)unlockAchievement('combo20');
 }
 
-function damagePlayer(dmg){
-  if(player.armor > 0 && dmg >= 3) { dmg = Math.max(1, dmg - player.armor); }
+function damagePlayer(dmg){if(!player)return;if(player.armor > 0 && dmg >= 3) { dmg = Math.max(1, dmg - player.armor); }
   // EVASION upgrade: chance to completely dodge a real hit (DoT ticks <3 are ignored to avoid odd flicker-dodges).
   const dodgeChance=clamp(player.dodge||0,0,STAT_LIMITS.dodge);if(dodgeChance>0&&dmg>=3&&Math.random()<dodgeChance){
     player.iframe=Math.max(player.iframe,20);floatText(player.x,player.y-32,'DODGE','#8dfcff',false);

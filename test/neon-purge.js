@@ -1056,6 +1056,104 @@ test('update has null guard for player', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 36. rollDmg null guard — returns default damage without player
+//     (P0 FIX: rollDmg() now returns early if player is null)
+// ---------------------------------------------------------------------------
+test('rollDmg has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const rdStart = html.indexOf('function rollDmg(base)');
+  const rdBody = html.substring(rdStart);
+  assert(rdStart >= 0, 'rollDmg(base) function found in source');
+  assert(rdBody.includes('if(!player)return'), 'rollDmg() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 37. spawnWaveBatch null guard — returns early without player
+//     (P0 FIX: spawnWaveBatch() now returns early if player is null)
+// ---------------------------------------------------------------------------
+test('spawnWaveBatch has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const swbStart = html.indexOf('function spawnWaveBatch(n)');
+  const swbBody = html.substring(swbStart);
+  assert(swbStart >= 0, 'spawnWaveBatch(n) function found in source');
+  assert(swbBody.includes('if(!player)return'), 'spawnWaveBatch() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 38. spawnBoss null guard — returns early without player
+//     (P0 FIX: spawnBoss() now returns early if player is null)
+// ---------------------------------------------------------------------------
+test('spawnBoss has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const sbStart = html.indexOf('function spawnBoss(variantId)');
+  const sbBody = html.substring(sbStart);
+  assert(sbStart >= 0, 'spawnBoss(variantId) function found in source');
+  assert(sbBody.includes('if(!player)return'), 'spawnBoss() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 39. spawnMiniBoss null guard — returns early without player
+//     (P0 FIX: spawnMiniBoss() now returns early if player is null)
+// ---------------------------------------------------------------------------
+test('spawnMiniBoss has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const smbStart = html.indexOf('function spawnMiniBoss()');
+  const smbBody = html.substring(smbStart);
+  assert(smbStart >= 0, 'spawnMiniBoss() function found in source');
+  assert(smbBody.includes('if(!player)return'), 'spawnMiniBoss() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 40. damagePlayer null guard — returns early without player
+//     (P0 FIX: damagePlayer() now returns early if player is null)
+// ---------------------------------------------------------------------------
+test('damagePlayer has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const dpStart = html.indexOf('function damagePlayer(dmg)');
+  const dpBody = html.substring(dpStart);
+  assert(dpStart >= 0, 'damagePlayer(dmg) function found in source');
+  assert(dpBody.includes('if(!player)return'), 'damagePlayer() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 41. toggleWeapon null guard — returns early without player
+//     (P0 FIX: toggleWeapon() now returns early if player is null)
+// ---------------------------------------------------------------------------
+test('toggleWeapon has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const twStart = html.indexOf('function toggleWeapon()');
+  const twBody = html.substring(twStart);
+  assert(twStart >= 0, 'toggleWeapon() function found in source');
+  assert(twBody.includes('if(!player)return'), 'toggleWeapon() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 42. pauseGame null guard — returns early without player
+//     (P0 FIX: pauseGame() now returns early if player is null)
+// ---------------------------------------------------------------------------
+test('pauseGame has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const pgStart = html.indexOf('function pauseGame()');
+  const pgBody = html.substring(pgStart);
+  assert(pgStart >= 0, 'pauseGame() function found in source');
+  assert(pgBody.includes('if(!player)return'), 'pauseGame() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');
