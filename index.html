@@ -5249,19 +5249,12 @@ const pSettingsBtn=document.getElementById('pSettingsBtn');if(pSettingsBtn)pSett
 const pStatsBtn=document.getElementById('pStatsBtn');if(pStatsBtn)pStatsBtn.onclick=()=>window.openStatPanel();
 // HUD quick buttons during gameplay. Bound once: click handles keyboard
 // activation (Enter/Space on focused button) and normal mouse clicks; pointerup
-// covers touch without the 300ms tap delay. A shared fired flag prevents
-// double-activation when both events fire for a single physical tap.
+// covers touch without the 300ms tap delay. Each openFn is idempotent
+// (re-entrancy guards in openShopFromGame/openCraftPanel/openStatPanel), so
+// double-fire from pointerup+click on the same tap is harmless.
 function bindHudPanelBtn(el, openFn){
   if(!el||!openFn)return;
-  let fired=false;
-  const activate=(e)=>{
-    if(fired){e.preventDefault();e.stopPropagation();return;}
-    fired=true;
-    setTimeout(()=>fired=false,150);
-    e.preventDefault();
-    e.stopPropagation();
-    openFn();
-  };
+  const activate=(e)=>{e.preventDefault();e.stopPropagation();openFn();};
   el.addEventListener('pointerup',activate,{passive:false});
   el.addEventListener('click',activate,{passive:false});
 }
