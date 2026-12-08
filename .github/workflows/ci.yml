@@ -17,6 +17,8 @@ jobs:
           cache: 'npm'
       - name: Install dependencies (reproducible, from committed lockfile)
         run: npm ci
+      - name: Static lint (index.html structural checks)
+        run: node scripts/lint.js
       - name: Structural smoke checks
         run: npm run smoke
       - name: Automated test suite (jsdom + Node, 12 checks)
@@ -29,7 +31,7 @@ jobs:
         run: npm audit --audit=moderate
 
   e2e:
-    name: Playwright E2E (Chromium)
+    name: Playwright E2E (Chromium + Firefox + WebKit)
     needs: lint-and-test
     runs-on: ubuntu-latest
     steps:
@@ -40,9 +42,11 @@ jobs:
           cache: 'npm'
       - name: Install dependencies (reproducible, from committed lockfile)
         run: npm ci
-      - name: Install Playwright Chromium browser
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers (Chromium, Firefox, WebKit)
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Production build
         run: npm run build
-      - name: Playwright E2E tests against the production build
-        run: npm run e2e
+      - name: Playwright E2E tests against the production build (all 6 projects)
+        run: npx playwright test
+        env:
+          CI: true

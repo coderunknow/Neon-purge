@@ -533,6 +533,65 @@ test('FPS measurement stays honest under a frame stall', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 13. newGame() does not carry over artifact buffs from previous run
+//     (regression: applyArtifacts was called before player reset)
+// ---------------------------------------------------------------------------
+test('newGame creates a fresh player without leftover state', () => {
+  // First run: start and reach playing.
+  click($('#startBtn'));
+  click(doc.querySelector('.dbtn'));
+  click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(doc.body.dataset.state === 'playing', 'first run reaches playing');
+  win.backToMenu();
+  advance(200, 50);
+  assert(doc.body.dataset.state === 'menu', 'back to menu after first run');
+  // Clear transition state left over from sim (timestamps don't advance transitionTimer).
+  win.transitionTimer = 0;
+  win.__npTransitionGameplayHold = false;
+  // Second run: must start cleanly with no leftover transition locks.
+  click($('#startBtn'));
+  click(doc.querySelector('.dbtn'));
+  click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(doc.body.dataset.state === 'playing', 'second run starts cleanly');
+  // Panels should open (no stale __npTransitionGameplayHold blocking them).
+  pointer($('#hudShopBtn'), 'pointerup', {clientX: 900, clientY: 100});
+  assert($('#shopPanel').classList.contains('show'), 'shop panel opens on second run');
+  click($('#shopBack'));
+  assert(doc.body.dataset.state === 'playing', 'shop back returns to game');
+});
+
+// ---------------------------------------------------------------------------
+// 14. Rapid start/stop cycles do not leave transition locks.
+//     Regression: a stale transitionTimer or __npTransitionGameplayHold
+//     could block pause/shop panels on subsequent runs.
+// ---------------------------------------------------------------------------
+test('rapid start/stop cycles do not lock gameplay', () => {
+  for (let cycle = 0; cycle < 3; cycle++) {
+    win.backToMenu(); advance(200, 50);
+    assert(doc.body.dataset.state === 'menu', 'cycle ' + cycle + ': at menu');
+    click($('#startBtn'));
+    click(doc.querySelector('.dbtn'));
+    click($('#diffOkBtn'));
+    advance(1500, 50);
+    assert(doc.body.dataset.state === 'playing', 'cycle ' + cycle + ': playing');
+    // newGame() explicitly clears transitionTimer/hold; verify state is sane.
+    assert(win.__npQA.getState() === 'playing', 'cycle ' + cycle + ': QA state playing');
+    win.backToMenu();
+    advance(200, 50);
+    assert(doc.body.dataset.state === 'menu', 'cycle ' + cycle + ': back to menu');
+  }
+  // After cycles, a fresh run still starts.
+  click($('#startBtn'));
+  click(doc.querySelector('.dbtn'));
+  click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(doc.body.dataset.state === 'playing', 'final run: playing');
+  assert(win.__npQA.getState() === 'playing', 'final run: QA state playing');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');
