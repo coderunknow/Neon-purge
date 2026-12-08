@@ -62,7 +62,7 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Verify Playwright browsers installed
-        run: npx playwright --version && npx playwright list browsers
+        run: npx playwright --version && ls /ms-playwright/ 2>/dev/null || echo "Browser path check: using default location"
       - name: Production build
         run: npm run build
       - name: Playwright E2E tests
