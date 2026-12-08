@@ -3790,11 +3790,6 @@ const MUSIC_OFFLINE_URLS=[
   'Assets/Nebula Night Drive - Heavens Above Sao Paulo.m4a',
   'Assets/Nebula Night Drive - Underground Ascendance.m4a'
 ];
-const MUSIC_FALLBACK_URLS=[
-  'Assets/Favela cyberware - sonauto.mp3',
-  'Assets/Nebula Night Drive - Heavens Above Sao Paulo - Treblo.mp3',
-  'Assets/Nebula Night Drive - Underground Ascendance - Treblo.mp3'
-];
 const MUSIC_URL=MUSIC_OFFLINE_URLS[0];
 const MUSIC_REMOTE_URLS=[MUSIC_OFFLINE_URLS[1],MUSIC_OFFLINE_URLS[2]];
 const MUSIC_MODES={MANUAL:'manual',REPEAT_ONE:'repeat-one',PLAYLIST:'playlist'};
@@ -3804,9 +3799,9 @@ const MUSIC_MODE_LABELS={
   playlist:{en:'PLAYLIST',vi:'LUÂN PHIÊN'}
 };
 const BGM_PLAYLIST=[
-  {id:'track1',title:'Favela Cyberware',titleEn:'Favela Cyberware',src:MUSIC_OFFLINE_URLS[0],fallbackSrc:MUSIC_FALLBACK_URLS[0],system:false,ready:true,status:'ready'},
-  {id:'track2',title:'Heavens Above São Paulo',titleEn:'Heavens Above São Paulo',src:MUSIC_OFFLINE_URLS[1],fallbackSrc:MUSIC_FALLBACK_URLS[1],system:false,ready:true,status:'ready'},
-  {id:'track3',title:'Underground Ascendance',titleEn:'Underground Ascendance',src:MUSIC_OFFLINE_URLS[2],fallbackSrc:MUSIC_FALLBACK_URLS[2],system:false,ready:true,status:'ready'}
+  {id:'track1',title:'Favela Cyberware',titleEn:'Favela Cyberware',src:MUSIC_OFFLINE_URLS[0],system:false,ready:true,status:'ready'},
+  {id:'track2',title:'Heavens Above São Paulo',titleEn:'Heavens Above São Paulo',src:MUSIC_OFFLINE_URLS[1],system:false,ready:true,status:'ready'},
+  {id:'track3',title:'Underground Ascendance',titleEn:'Underground Ascendance',src:MUSIC_OFFLINE_URLS[2],system:false,ready:true,status:'ready'}
 ];
 let musicMode=Object.values(MUSIC_MODES).includes(savedSettings.musicMode)?savedSettings.musicMode:MUSIC_MODES.PLAYLIST;
 let currentMusicIndex=Number.isInteger(savedSettings.musicIndex)?Math.max(0,Math.min(BGM_PLAYLIST.length-1,savedSettings.musicIndex)):0;
@@ -3857,16 +3852,11 @@ function configureMusicElement(){
   musicEl.volume=vol;
   musicEl.loop=musicMode===MUSIC_MODES.REPEAT_ONE;
   musicEl.onended=handleMusicEnded;
-  // Audio error recovery: prefer bundled .m4a, fall back to same-name .mp3 once, then skip track.
+  // Audio error recovery: skip to the next track on load failure.
+  // (The old same-name .mp3 fallback pointed at files that were never bundled,
+  // so every recovery attempt burned a guaranteed 404 before skipping.)
   musicEl.onerror=function(){
     if(!BGM_PLAYLIST||!BGM_PLAYLIST.length)return;
-    const t=BGM_PLAYLIST[currentMusicIndex]||BGM_PLAYLIST[0];
-    if(t&&t.fallbackSrc&&musicEl._lastSrcKey!==t.fallbackSrc){
-      t.src=t.fallbackSrc;t.fallbackSrc='';t.status='fallback';musicEl._lastSrcKey=null;setMusicSource(currentMusicIndex);
-      if(musicWanted&&state==='playing'&&!window.__cgIsAdPlaying&&!window.__cgAdPending)musicEl.play().catch(()=>{});
-      try{renderMusicControls&&renderMusicControls();}catch(_){}
-      return;
-    }
     if(BGM_PLAYLIST.length<2||musicEl._npErrRecovering)return;
     musicEl._npErrRecovering=true;
     setTimeout(()=>{
@@ -4156,8 +4146,13 @@ let cutscene,slowmo=1,zoom=1,isNight=true;
     get: function() { return _0xaudit('g', _0x1a2b, _0x7a8b); },
     set: function(_0xv) {
       if (!Number.isFinite(_0xv)) return; // S-CRIT-4 FIX: reject NaN/Infinity
-      // S-CRIT-4 FIX: lower per-write threshold + sliding-window rate limit.
-      if (_0xv - _0x1a2b > 5000) _0xv = _0x1a2b;
+      // BUGFIX: clamp (not reject) oversized writes. Rejecting destroyed any
+      // legitimate single reward above the threshold (boss jackpot / event
+      // bonus) while addGold still counted it into stats.goldEarned, so the
+      // stats screen showed gold the player never received. Clamping keeps
+      // the tamper rate limit intact (max +5000 per write) without silently
+      // eating legitimate income.
+      if (_0xv - _0x1a2b > 5000) _0xv = _0x1a2b + 5000;
       _0xv = _0xgoldRateLimited(_0x1a2b, Math.min(_0xv, 999999));
       _0x1a2b = _0xv; _0x7a8b = _0xa(_0xv);
     },
@@ -4168,7 +4163,9 @@ let cutscene,slowmo=1,zoom=1,isNight=true;
     get: function() { return _0xaudit('s', _0x3c4d, _0x9c0d); },
     set: function(_0xv) {
       if (!Number.isFinite(_0xv)) return;
-      if (_0xv - _0x3c4d > 10000) _0xv = _0x3c4d; // S-CRIT-4 FIX: tightened from 100000
+      // BUGFIX: clamp instead of reject so a legitimate large score award is
+      // not silently zeroed (same rationale as gold above).
+      if (_0xv - _0x3c4d > 10000) _0xv = _0x3c4d + 10000; // S-CRIT-4 FIX: tightened from 100000
       _0xv = Math.min(_0xv, 99999999);
       _0x3c4d = _0xv; _0x9c0d = _0xa(_0xv);
     },
@@ -4415,7 +4412,7 @@ let _profileSaveTimer=0;
 let __npSuppressAutoSave=false; // block unload/pagehide re-saving during hard reset
 function saveProfile(){if(__npSuppressAutoSave) return;saveJSON(STORE.shop,shopOwned);__cgSetUserData(STORE.gold,String(Math.max(0,Math.floor(gold))));__cgSetUserData(STORE.highscore,String(highScore));saveJSON(STORE.achieve,achievements);}
 function saveProfileSoon(){clearTimeout(_profileSaveTimer);if(__npSuppressAutoSave) return;_profileSaveTimer=setTimeout(saveProfile,220);}
-function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;gold+=amount;if(stats)stats.goldEarned+=amount;saveProfileSoon();}
+function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats)stats.goldEarned+=granted;saveProfileSoon();}
 function spendGold(amount){amount=Math.max(0,Math.round(amount||0));if(gold<amount)return false;gold-=amount;saveProfileSoon();return true;}
 // L-HIGH-5 FIX: clamp lvl by item.maxLvl so a tampered save (e.g. {hp_boost:99})
 // can't inflate stats beyond the intended ceiling. Also guard against NaN/negative lvl.
@@ -9864,4 +9861,4 @@ try {
   // Without these, the patches outside this IIFE throw ReferenceError and boot stops.
   if (typeof hideRewardAdUI === 'function') window.hideRewardAdUI = hideRewardAdUI;
   if (typeof triggerGameOverAdUI === 'function') window.triggerGameOverAdUI = triggerGameOverAdUI;
-})();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a1b0fea74f7364c8',t:'MTc4NDAzNzAwOA=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body></html>
+})();</script></body></html>
