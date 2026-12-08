@@ -4564,9 +4564,9 @@ function updateWeather(dt){
   if(weather!==_prevWeather){_prevWeather=weather;_weatherOverlay.className='';
     if(['rain','storm','thunderstorm','acidrain','snow','blizzard','fog'].includes(weather))_weatherOverlay.classList.add(weather);
     if(state==='playing'&&weather!=='clear')showBanner(TT(WEATHER_NAMES[weather]||'ANOMALY'),weatherColor(weather));if(player)setPhase();}
-  if(weather==='thunderstorm'&&Math.random()<0.0022*dt){const a=rand(0,TAU),r=rand(80,460);weatherLightningStrike(player.x+cos(a)*r,player.y+sin(a)*r);} 
+  if(player&&weather==='thunderstorm'&&Math.random()<0.0022*dt){const a=rand(0,TAU),r=rand(80,460);weatherLightningStrike(player.x+cos(a)*r,player.y+sin(a)*r);} 
   // P-HIGH-2 FIX: use getParticle() pool instead of pushing a new object literal each tick.
-  if(weather==='acidrain'&&state==='playing'){weatherDamage(0.012*dt);if(Math.random()<0.02*dt&&particles.length<capP()){const p=getParticle();p.x=player.x+rand(-18,18);p.y=player.y-rand(6,28);p.vx=rand(-.4,.4);p.vy=rand(.2,1);p.life=18;p.maxLife=18;p.color='#7bd13a';p.r=2;p.spark=true;particles.push(p);}}
+  if(player&&weather==='acidrain'&&state==='playing'){weatherDamage(0.012*dt);if(Math.random()<0.02*dt&&particles.length<capP()){const p=getParticle();p.x=player.x+rand(-18,18);p.y=player.y-rand(6,28);p.vx=rand(-.4,.4);p.vy=rand(.2,1);p.life=18;p.maxLife=18;p.color='#7bd13a';p.r=2;p.spark=true;particles.push(p);}}
 }
 
 /* ===== RANDOM WAVE EVENTS ===== */
@@ -4574,7 +4574,7 @@ let eventType='none',eventTimer=0,eventCooldown=25000;
 const EVENT_NAMES={meteor:'METEOR STORM',loot:'LOOT RUSH',frenzy:'FRENZY WAVE',dark:'DARK ZONE',elite:'ELITE SURGE'};
 function startEvent(type){eventType=type;eventTimer=rand(16000,24000);showBanner(TT(EVENT_NAMES[type]||'ANOMALY'),'#ffd000');flashScreen(type==='dark'?'#100020':'#ffd000',0.12,0.02);if(type==='dark')weather='fog';if(type==='elite')eliteChance=Math.min(0.38,eliteChance+0.12);}
 function spawnMeteor(x,y,hostile=true){if(hazards.length>8)return;hazards.push({x:clamp(x,80,WORLD-80),y:clamp(y,80,WORLD-80),r:rand(70,120),type:'meteor',life:1450,delay:950,pulse:0,hostile});}
-function updateWaveEvent(dt){const ms=dt*16.67;if(eventTimer>0){eventTimer-=ms;if(eventType==='dark')weather='fog';if(eventType==='meteor'&&Math.random()<0.026*dt)spawnMeteor(player.x+rand(-520,520),player.y+rand(-360,360),true);if(eventType==='loot'&&Math.random()<0.006*dt)spawnPickup(player.x+rand(-450,450),player.y+rand(-320,320));if(eventTimer<=0){showBanner(TT('EVENT CLEARED'),'#16c98a');eventType='none';eventCooldown=rand(42000,65000);}}
+function updateWaveEvent(dt){const ms=dt*16.67;if(eventTimer>0){eventTimer-=ms;if(eventType==='dark')weather='fog';if(player&&eventType==='meteor'&&Math.random()<0.026*dt)spawnMeteor(player.x+rand(-520,520),player.y+rand(-360,360),true);if(player&&eventType==='loot'&&Math.random()<0.006*dt)spawnPickup(player.x+rand(-450,450),player.y+rand(-320,320));if(eventTimer<=0){showBanner(TT('EVENT CLEARED'),'#16c98a');eventType='none';eventCooldown=rand(42000,65000);}}
   else if(!bossActive){eventCooldown-=ms;if(eventCooldown<=0){const pool=['meteor','loot','frenzy','dark','elite'];startEvent(pool[randi(0,pool.length)]);}}}
 
 // Hazard zones
