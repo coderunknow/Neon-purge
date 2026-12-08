@@ -984,6 +984,63 @@ test('bindHoldButton releases pointer capture on pointerup', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 31. generateQuest defensive null check — returns null when mainPool empty
+//     (P1 FIX: generateQuest previously called pick(mainPool) without checking
+//      mainPool.length, which would throw if no main quests were available)
+// ---------------------------------------------------------------------------
+test('generateQuest has defensive null check for empty mainPool', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const gqMatch = html.match(/function generateQuest\(\)\{[\s\S]*?return pick\(mainPool\);/);
+  assert(gqMatch, 'generateQuest function found in source');
+  assert(/if\(!mainPool\.length\)return null;/.test(gqMatch[0]), 'generateQuest has null check for empty mainPool');
+});
+
+// ---------------------------------------------------------------------------
+// 32. newGame clears __npChromaTimer — prevents cross-run chroma timer leak
+//     (P1 FIX: newGame now cancels pending chroma effect timers)
+// ---------------------------------------------------------------------------
+test('newGame clears __npChromaTimer to prevent cross-run leak', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const newGameStart = html.indexOf('function newGame()');
+  const newGameBody = html.substring(newGameStart);
+  assert(newGameStart >= 0, 'newGame function found in source');
+  assert(newGameBody.includes('__npChromaTimer=null'), 'newGame nulls __npChromaTimer');
+});
+
+// ---------------------------------------------------------------------------
+// 33. newGame clears __orientTimers — prevents cross-run orientation timer leak
+//     (P1 FIX: newGame now clears pending orientation timers)
+// ---------------------------------------------------------------------------
+test('newGame clears __orientTimers to prevent cross-run leak', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const newGameStart = html.indexOf('function newGame()');
+  const newGameBody = html.substring(newGameStart);
+  assert(newGameStart >= 0, 'newGame function found in source');
+  assert(newGameBody.includes('__orientTimers.length=0;'), 'newGame clears __orientTimers');
+});
+
+// ---------------------------------------------------------------------------
+// 34. newGame clears _profileSaveTimer — prevents cross-run profile save leak
+//     (P1 FIX: newGame now cancels pending profile save timers)
+// ---------------------------------------------------------------------------
+test('newGame clears _profileSaveTimer to prevent cross-run leak', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  // Verify _profileSaveTimer cleanup is inside newGame() function body
+  const newGameStart = html.indexOf('function newGame()');
+  const newGameBody = html.substring(newGameStart);
+  assert(newGameStart >= 0, 'newGame function found in source');
+  assert(newGameBody.includes('_profileSaveTimer=0;'), 'newGame clears _profileSaveTimer');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

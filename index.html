@@ -4617,8 +4617,8 @@ const QUEST_POOL={
 let questSystem={main:null,side:[],completed:0,nextId:0};
 function questDiffScale(){const D=DIFF[difficulty]||DIFF[1];const base=1+(waveNum-1)*0.12+(gameTime/60000)*0.08+questSystem.completed*0.05;return base*D.spawn;}
 function calcQuestCount(q){return Math.max(1,Math.floor(q.base*questDiffScale()*q.scale));}
-function generateQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.req||q.req());const mainPool=pool.filter(q=>q.main);const sidePool=pool.filter(q=>!q.main);const pick=(arr)=>{const q=arr[randi(0,arr.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:q.main,title:questTitle(q.id),reward:questReward(q)};};
-  const q=pick(mainPool);return q;}
+function generateQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.req||q.req());const mainPool=pool.filter(q=>q.main);if(!mainPool.length)return null;const pick=(arr)=>{const q=arr[randi(0,arr.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:q.main,title:questTitle(q.id),reward:questReward(q)};};
+  return pick(mainPool);}
 function generateSideQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.main&&(!q.req||q.req()));if(!pool.length)return null;return generateSideQuestFrom(pool);}
 function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:false,title:questTitle(q.id),reward:questReward(q)};}
 function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
@@ -4698,6 +4698,10 @@ function newGame(){
   if(typeof __npMaterialPityKills!=='undefined')__npMaterialPityKills=0;
   if(typeof __npMaterialPityAcc!=='undefined')__npMaterialPityAcc=0;
   try{if(typeof __npSaveIdleId!=='undefined'&&__npSaveIdleId!=null&&'cancelIdleCallback'in window)cancelIdleCallback(__npSaveIdleId);if(typeof __npSaveTimeoutId!=='undefined'&&__npSaveTimeoutId!=null)clearTimeout(__npSaveTimeoutId);if(typeof __npSaveQueued!=='undefined')__npSaveQueued=false;}catch(_){}
+  // Cancel any pending cross-cutting timers so they cannot fire into the new run.
+  if(typeof __npChromaTimer!=='undefined'&&window.__npChromaTimer){try{clearTimeout(window.__npChromaTimer);}catch(_){}window.__npChromaTimer=null;}
+  if(typeof __orientTimers!=='undefined'&&__orientTimers.length){for(const t of __orientTimers){try{clearTimeout(t);}catch(_){}}__orientTimers.length=0;}
+  if(typeof _profileSaveTimer!=='undefined'&&_profileSaveTimer){try{clearTimeout(_profileSaveTimer);}catch(_){}_profileSaveTimer=0;}
   initQuestSystem();
   particles=[];bullets=[];ebullets=[];enemies=[];orbs=[];ghosts=[];slashes=[];shocks=[];floaters=[];tracers=[];hazards=[];pickups=[];turrets=[];bossLasers=[];
   // Clear object pools to avoid carrying stale references / heavy state across runs
