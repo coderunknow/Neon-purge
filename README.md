@@ -47,9 +47,43 @@ Open `/home/runner/work/Neon-purge/Neon-purge/index.html` in a browser.
 - Boss encounters, minimap, HUD progression, and upgrade economy
 - Keyboard/mouse and mobile-oriented controls
 
-## Quality Checks
+## Automated Testing
 
-- Manual smoke check: launch game, start run, move/attack, use pause/shop/craft/stats UI
+NEON PURGE includes a 12-test jsdom+Node suite that exercises the real single-file `index.html`
+in a headless DOM (no browser required). It covers boot, state transitions, persistence,
+HUD panel single-fire, save/continue, input handling, mobile joystick, and FPS honesty.
+
+### Run the tests
+
+```bash
+npm install
+npm test
+```
+
+The suite validates:
+
+| # | Test | What it covers |
+|---|------|----------------|
+| 1 | Boot smoke | No exceptions, menu state, SDK unavailable (local platform) |
+| 2 | New Classic run | Difficulty select, start, wave HUD |
+| 3 | New Adventure run | Map select, weather applied, mode preserved |
+| 4 | Pause / resume | State transitions, panel open/close |
+| 5 | Back to menu | Run save persisted, CONTINUE button shown |
+| 6 | HUD panel single-fire | One tap = one panel open (no double-fire) |
+| 7 | Save / Continue restore | Mode, map, weather, boss flags, UFO, twisters, quests |
+| 8 | Corrupt save rejection | Incompatible/corrupt data safely ignored |
+| 9 | Storage quota survival | Quota failure does not crash |
+| 10 | Desktop keyboard | B/K/TAB open shop/craft/stats |
+| 11 | Mobile mode | Resize, joystick move/aim/release |
+| 12 | FPS honesty | Real elapsed-time measurement under frame stall |
+
+**Honest limitations:** jsdom does not paint, layout, or run a real browser engine, so
+this covers logic/state/persistence — not real-device rendering or touch feel. Real-device
+and playable-build checks remain manual (see manual smoke check below).
+
+### Manual smoke check
+
+- Launch game, start run, move/attack, use pause/shop/craft/stats UI
 - Cross-check both desktop and mobile layouts if available
 
 ## Contributing

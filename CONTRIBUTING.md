@@ -12,7 +12,7 @@ Thanks for helping improve NEON PURGE.
 
 1. Open or pick an issue (`good first issue` for first-time contributors)
 2. Keep changes focused and scoped
-3. Test the affected gameplay/UI flow locally
+3. Run the automated test suite (`npm install && npm test`) and verify the affected gameplay/UI flow locally
 4. Submit a PR with a clear summary and short video/GIF when possible
 
 ## What maintainers prioritize
@@ -24,6 +24,7 @@ Thanks for helping improve NEON PURGE.
 
 ## Pull request checklist
 
+- [ ] I ran `npm test` and all 12 automated checks pass
 - [ ] I tested my changes locally
 - [ ] I documented behavior changes (if any)
 - [ ] I kept unrelated changes out of this PR
