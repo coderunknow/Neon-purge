@@ -61,24 +61,13 @@ jobs:
         run: npm ci
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
-      - name: Show Node version
-        run: node --version && npm --version
-      - name: Show Playwright version
-        run: npx playwright --version
       - name: Production build
         run: npm run build
       - name: Playwright E2E tests
-        run: npx playwright test --project=${{ matrix.project }} --reporter=line --timeout=30000 2>&1 | tee /tmp/e2e-debug.log || true
-        continue-on-error: true
+        run: npx playwright test --project=${{ matrix.project }} --reporter=line --timeout=30000
         env:
           CI: true
           DEBUG: pw:browser,pw:launcher,pw:server
-      - name: Show E2E debug log
-        run: cat /tmp/e2e-debug.log
-        if: always()
-      - name: Show E2E debug log
-        run: cat /tmp/e2e-debug.log
-        if: always()
       - name: Upload Playwright artifacts on failure
         if: failure()
         continue-on-error: true
