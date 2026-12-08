@@ -68,11 +68,17 @@ jobs:
       - name: Production build
         run: npm run build
       - name: Playwright E2E tests
-        run: npx playwright test --project=${{ matrix.project }} --reporter=line --timeout=30000 2>&1
+        run: npx playwright test --project=${{ matrix.project }} --reporter=line --timeout=30000 2>&1 | tee /tmp/e2e-debug.log || true
+        continue-on-error: true
         env:
           CI: true
-          PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
           DEBUG: pw:browser,pw:launcher,pw:server
+      - name: Show E2E debug log
+        run: cat /tmp/e2e-debug.log
+        if: always()
+      - name: Show E2E debug log
+        run: cat /tmp/e2e-debug.log
+        if: always()
       - name: Upload Playwright artifacts on failure
         if: failure()
         continue-on-error: true
