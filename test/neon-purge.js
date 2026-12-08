@@ -746,7 +746,67 @@ test('dpsWindow is bounded and does not grow unbounded', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 20. applyOwnedShopToPlayer is idempotent
+// 22. fireGun NaN guard — player.gunRate NaN must not break firing
+//     (Regression: fireGun used raw player.gunRate; NaN → fireTimer=NaN → gun
+//      never fires again because NaN <= 0 is false)
+// ---------------------------------------------------------------------------
+test('fireGun uses default rate when player.gunRate is NaN', () => {
+  // Start a run so player exists.
+  click($('#startBtn'));
+  click(doc.querySelector('.dbtn'));
+  click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(doc.body.dataset.state === 'playing', 'run playing');
+
+  const p = win.__npQA.getPlayer();
+  const origFireTimer = p.fireTimer;
+  // Corrupt gunRate to NaN.
+  p.gunRate = NaN;
+  assert(!Number.isFinite(p.gunRate), 'gunRate is NaN');
+
+  // Fire — should use default 230, not NaN.
+  win.__npQA.fireGun();
+  assert(p.fireTimer === 230, `fireTimer set to default 230 when gunRate NaN, got ${p.fireTimer}`);
+
+  // Restore and verify normal path still works.
+  p.gunRate = 230;
+  win.__npQA.fireGun();
+  assert(p.fireTimer === 230, `fireTimer set to gunRate 230, got ${p.fireTimer}`);
+});
+
+// ---------------------------------------------------------------------------
+// 23. checkQuestComplete null-safety — calling with null player must not crash
+//     (Regression: checkQuestComplete accessed player without null guard,
+//      causing crash when called in menu state)
+// ---------------------------------------------------------------------------
+test('checkQuestComplete does not crash when called during gameplay', () => {
+  // Start a run so player exists.
+  click($('#startBtn'));
+  click(doc.querySelector('.dbtn'));
+  click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(doc.body.dataset.state === 'playing', 'run playing');
+
+  // Call checkQuestComplete with a quest — player exists, should not throw.
+  const quest = {id:'test_kill',type:'kill',target:'any',total:1,progress:0,completed:false,main:false,title:'TEST',reward:{xp:0,mats:{}}};
+  try{
+    win.__npQA.checkQuestComplete(quest);
+  }catch(e){
+    throw new Error('checkQuestComplete threw with valid player: ' + e);
+  }
+
+  // Verify the null guard exists in source (defensive: player could be null
+  // when called from menu/quest-completion paths).
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const cqcMatch = html.match(/function checkQuestComplete\(q\)\{[^}]*\}/);
+  assert(cqcMatch, 'checkQuestComplete function found in source');
+  assert(/if\(!player\)return;/.test(cqcMatch[0]), 'checkQuestComplete has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 24. applyOwnedShopToPlayer is idempotent
 //     (Regression: calling applyOwnedShopToPlayer twice double-applies shop
 //     upgrades, breaking stat preservation)
 // ---------------------------------------------------------------------------
@@ -789,7 +849,7 @@ test('applyOwnedShopToPlayer is idempotent across calls', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 21. restoreRunSnapshot preserves player stats precisely
+// 25. restoreRunSnapshot preserves player stats precisely
 //     (Regression: restoreRunSnapshot lost or mangled player stats like dmg,
 //     speed, maxHp, maxMana, level, xp)
 // ---------------------------------------------------------------------------

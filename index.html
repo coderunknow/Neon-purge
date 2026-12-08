@@ -9942,6 +9942,8 @@ try {
       startUFOEvacuation(){if(typeof startUFOEvacuation==='function')startUFOEvacuation();},
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
       applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
+      fireGun(){if(typeof fireGun==='function')fireGun();},
+      checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},
       forceSave(){return saveRunState({force:true});},
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;}
