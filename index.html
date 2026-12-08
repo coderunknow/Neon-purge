@@ -6943,9 +6943,9 @@ function updateBoss(e,dt,a,dToP){
   bossRef=e;
   // Dispatch to variant behavior, or fall back to legacy OVERMIND patterns.
   const v=BOSS_VARIANTS.find(x=>x.id===e.bossVariant)||BOSS_VARIANTS[0];
-  if(v&&v.fn){v.fn(e,dt,a,dToP);const bf=document.getElementById('bossFill');if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';return;}
+  if(v&&v.fn){v.fn(e,dt,a,dToP);const bf=__npBossFill;if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';return;}
   updateOvermindBoss(e,dt,a,dToP);
-  const bf=document.getElementById('bossFill');if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';
+  const bf=__npBossFill;if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';
 }
 
 // Legacy OVERMIND boss logic — preserves the original multi-pattern behavior.
@@ -7898,6 +7898,7 @@ function drawStatPreview(){const c=document.getElementById('statPreview');if(!c|
 
 const _hud={score:document.getElementById('score'),wave:document.getElementById('wave'),timer:document.getElementById('timer'),waveTimer:document.getElementById('waveTimer'),hpFill:document.getElementById('hpFill'),shieldFill:document.getElementById('shieldFill'),mpFill:document.getElementById('mpFill'),xpFill:document.getElementById('xpFill'),lvl:document.getElementById('lvl'),goldEl:document.getElementById('gold'),matEl:document.getElementById('materialsHud'),wcdEl:document.getElementById('weaponCD'),sk:[document.getElementById('sk0'),document.getElementById('sk1'),document.getElementById('sk2'),document.getElementById('sk3'),document.getElementById('sk4')]};
 const __npLowHpVignette=document.getElementById('lowHpVignette');
+const __npBossFill=document.getElementById('bossFill');
 // Cache mobile skill buttons once — avoids 5 getElementById calls per frame in updateHUD() mobile branch.
 const __npMobileSkillBtns=[document.getElementById('mSkill1'),document.getElementById('mSkill2'),document.getElementById('mSkill3'),document.getElementById('mSkill4'),document.getElementById('mSkill5')];
 const __npMobileDashBtn=document.getElementById('mDash');
