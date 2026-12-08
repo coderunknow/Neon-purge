@@ -8029,7 +8029,7 @@ function updateHUD(){try{
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
   if(_hud.sk[4]){const rc=plasmaColor(plasmaResonance());_hud.sk[4].style.color=rc.css;_hud.sk[4].style.borderColor=rc.css;}
   updateComboUI();
-}catch(_){try{const v=document.getElementById('lowHpVignette');if(v)v.classList.remove('red-active','green-fade');}catch(__){}}
+}catch(_){try{if(__npLowHpVignette)__npLowHpVignette.classList.remove('red-active','green-fade');}catch(__){}}
 }
 
 function updateUpgradeList(){const el=document.getElementById('upgradeList');if(!el)return;el.innerHTML='';
