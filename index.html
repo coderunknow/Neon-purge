@@ -4357,7 +4357,8 @@ function renderCraftPanel(){const grid=document.getElementById('craftGrid'),inv=
     const btn=div.querySelector('button');if(can)btn.onclick=()=>craftRecipe(r.id);grid.appendChild(div);}
 }
 let craftReturnState='playing';
-function openCraftPanel(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderCraftPanel();(document.getElementById('craftPanel')||__npNullEl).classList.add('show');syncMobileUI();}
+function openCraftPanel(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;const cp=document.getElementById('craftPanel');if(cp&&cp.classList.contains('show'))return; // already open — one interaction, one action
+craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderCraftPanel();(document.getElementById('craftPanel')||__npNullEl).classList.add('show');syncMobileUI();}
 function closeCraftPanel(){(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');resetInput();state=craftReturnState==='playing'?'playing':'paused';if(state==='playing')resumeGame();last=performance.now();syncMobileUI();}
 function craftRecipe(id){const r=CRAFT_RECIPES.find(x=>x.id===id);if(!r||!player)return;trackQuestEvent('craft',{recipe:r.id});if((turrets||[]).length>=5){floatText(player.x,player.y-32,'MAX 5','#ffd000',false);return;}if(!spendMaterials(r.cost)){SFX.nomana();floatText(player.x,player.y-32,'NO MATERIALS','#ffd000',false);renderCraftPanel();return;}
   const eng=engineerEff(),thp=Math.round((120+player.maxHp*0.6)*eng);turrets.push({type:id,x:player.x,y:player.y,hp:thp,maxHp:thp,cd:0,angle:player.angle,pulse:rand(0,TAU),target:null,healTick:0,eng});burst(player.x,player.y,'#ffd000',18,6,32);SFX.shop();window.closeCraftPanel();}
@@ -5197,8 +5198,9 @@ const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.onclick=
 document.querySelectorAll('.gfxBtn').forEach(b=>b.onclick=()=>{GFX=+b.dataset.g;window.updateSettingsButtons();window.saveSettings();});
 document.getElementById('resumeBtn').onclick=window.resumeGame;
 document.getElementById('menuBtn').onclick=()=>{(document.getElementById('pause')||__npNullEl).classList.remove('show');window.backToMenu();};
-document.getElementById('shopBtn').onclick=()=>{(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');};
-let shopFrom='menu';document.getElementById('shopBack').onclick=()=>{(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');if(shopFrom==='game'){resumeGame();}else if(state==='paused')(document.getElementById('pause')||__npNullEl).classList.add('show');else (document.getElementById('splash')||__npNullEl).classList.remove('behind');syncMobileUI();};
+// Pause-panel shop: remember we came from pause so shopBack can return there.
+document.getElementById('shopBtn').onclick=()=>{shopFrom='pause';(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();};
+let shopFrom='menu';document.getElementById('shopBack').onclick=()=>{(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');if(shopFrom==='game'){resumeGame();}else if(shopFrom==='pause'){(document.getElementById('pause')||__npNullEl).classList.add('show');}else if(state==='paused'){(document.getElementById('pause')||__npNullEl).classList.add('show');}else (document.getElementById('splash')||__npNullEl).classList.remove('behind');syncMobileUI();};
 let settingsFrom='menu';
 document.getElementById('pSettingsBtn').onclick=()=>{settingsFrom='pause';(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.add('show');};
 document.getElementById('menuShopBtn').onclick=()=>{window.initAudio();if(!player)window.newGame();(document.getElementById('splash')||__npNullEl).classList.add('behind');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');settingsFrom='menu';shopFrom='menu';};
@@ -5218,24 +5220,16 @@ const restartBtn=document.getElementById('restartBtn');if(restartBtn)restartBtn.
 const shopBtn=document.getElementById('shopBtn');if(shopBtn)shopBtn.onclick=()=>window.openShopFromGame();
 const pSettingsBtn=document.getElementById('pSettingsBtn');if(pSettingsBtn)pSettingsBtn.onclick=()=>{settingsFrom='pause';(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.add('show');};
 const pStatsBtn=document.getElementById('pStatsBtn');if(pStatsBtn)pStatsBtn.onclick=()=>window.openStatPanel();
-// HUD quick buttons during gameplay. These were only styled in the HTML, but
-// never bound after the broken final patch was removed, so clicking SHOP/CRAFT/STATS
-// while playing did nothing.
-const hudShopBtn=document.getElementById('hudShopBtn');
-if(hudShopBtn){
-  hudShopBtn.onclick=(e)=>{e&&e.preventDefault&&e.preventDefault();window.openShopFromGame&&window.openShopFromGame();};
-  hudShopBtn.addEventListener('pointerup',(e)=>{e.preventDefault();window.openShopFromGame&&window.openShopFromGame();},{passive:false});
+// HUD quick buttons during gameplay. Bound once (pointerup covers mouse and touch
+// without the 300ms tap delay). onclick is intentionally NOT used: pointerup fires
+// before click, so binding both made one physical tap trigger the panel twice.
+function bindHudPanelBtn(el, openFn){
+  if(!el||!openFn)return;
+  el.addEventListener('pointerup',(e)=>{e.preventDefault();e.stopPropagation();openFn();},{passive:false});
 }
-const hudCraftBtn=document.getElementById('hudCraftBtn');
-if(hudCraftBtn){
-  hudCraftBtn.onclick=(e)=>{e&&e.preventDefault&&e.preventDefault();window.openCraftPanel&&window.openCraftPanel();};
-  hudCraftBtn.addEventListener('pointerup',(e)=>{e.preventDefault();window.openCraftPanel&&window.openCraftPanel();},{passive:false});
-}
-const hudStatBtn=document.getElementById('hudStatBtn');
-if(hudStatBtn){
-  hudStatBtn.onclick=(e)=>{e&&e.preventDefault&&e.preventDefault();window.openStatPanel&&window.openStatPanel();};
-  hudStatBtn.addEventListener('pointerup',(e)=>{e.preventDefault();window.openStatPanel&&window.openStatPanel();},{passive:false});
-}
+bindHudPanelBtn(document.getElementById('hudShopBtn'),window.openShopFromGame);
+bindHudPanelBtn(document.getElementById('hudCraftBtn'),window.openCraftPanel);
+bindHudPanelBtn(document.getElementById('hudStatBtn'),window.openStatPanel);
 document.getElementById('musicToggle').onclick=()=>window.toggleMusic();
 document.querySelectorAll('.musicModeBtn').forEach(b=>b.onclick=()=>window.setMusicMode(b.dataset.mode));
 document.getElementById('autoToggle').onclick=()=>{autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();};
@@ -5492,7 +5486,8 @@ function toggleWeapon(){
   if(player.rocketUnlocked)weapons.push('rocket');if(player.railUnlocked)weapons.push('rail');
   const idx=(weapons.indexOf(player.weapon)+1)%weapons.length;
   window.setWeapon(weapons[idx]);}
-function openShopFromGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;shopFrom='game';state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();}
+function openShopFromGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;const sp=document.getElementById('shopPanel');if(state==='paused'&&sp&&sp.classList.contains('show')&&shopFrom==='game')return; // already open from gameplay — one interaction, one action
+shopFrom='game';state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();}
 function pauseGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;state='paused';mouse.down=false;resetInput();const s=Math.floor(gameTime/1000);document.getElementById('pauseStats').innerHTML=`${L('WAVE')} <span>${waveNum}</span> · ${TT('TIME')} <span>${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}</span><br>${TT('SCORE')} <span>${score}</span> · ${TT('LEVEL')} <span>${player.level}</span> · ${TT('KILLS')} <span>${stats.kills}</span> · ${TT('GOLD')} <span>${gold}</span>`;
   const detailedStatsEl = document.getElementById('pauseDetailedStats');
   if (detailedStatsEl) {
@@ -7863,7 +7858,8 @@ function statRows(){if(!player)return[];const dashCd=Math.max(0,player.dashCd||0
   ['Magnet Range',Math.round(player.magnetRange||0)],['Gold Mult',(player.goldMul||1).toFixed(2)+'x'],['XP Mult',(player.xpMul||1).toFixed(2)+'x'],['Thorns',Math.round((player.thorns||0)*100)+'%'],['Kills',stats.kills||0],['Gold Earned',stats.goldEarned||0],['DPS',Math.round(calcDPS())]
 ];}
 function renderStatPanel(){const grid=document.getElementById('statGrid');if(!grid||!player)return;grid.innerHTML='';for(const [k,v] of statRows()){const d=document.createElement('div');d.className='statCell';d.innerHTML=`<b>${TT(k)}</b><span>${v}</span>`;grid.appendChild(d);}drawStatPreview();}
-function openStatPanel(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;statReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderStatPanel();(document.getElementById('statPanel')||__npNullEl).classList.add('show');syncMobileUI();}
+function openStatPanel(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;const st=document.getElementById('statPanel');if(st&&st.classList.contains('show'))return; // already open — one interaction, one action
+statReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderStatPanel();(document.getElementById('statPanel')||__npNullEl).classList.add('show');syncMobileUI();}
 function closeStatPanel(){(document.getElementById('statPanel')||__npNullEl).classList.remove('show');resetInput();state=statReturnState==='playing'?'playing':statReturnState;if(state==='playing')resumeGame();last=performance.now();syncMobileUI();}
 function drawStatPreview(){const c=document.getElementById('statPreview');if(!c||!player)return;const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);const t=Date.now()/600;g.save();g.translate(40,40+Math.sin(t)*5);g.rotate(Math.sin(t*0.7)*0.08);g.fillStyle='rgba(31,182,201,.15)';g.beginPath();g.arc(0,0,30,0,TAU);g.fill();g.fillStyle='#ffae3a';g.beginPath();g.moveTo(-10,-5);g.lineTo(-24,0);g.lineTo(-10,5);g.closePath();g.fill();g.fillStyle='#0e8a6a';g.beginPath();g.moveTo(2,-7);g.lineTo(-8,-14);g.lineTo(-10,-6);g.closePath();g.fill();g.beginPath();g.moveTo(2,7);g.lineTo(-8,14);g.lineTo(-10,6);g.closePath();g.fill();const pc=player.weapon==='gun'?'#1fb6c9':(player.weapon==='rocket'?'#ff7b00':(player.weapon==='rail'?'#8dfcff':'#16c98a'));g.fillStyle=pc;g.beginPath();g.moveTo(18,0);g.lineTo(-10,-11);g.lineTo(-5,0);g.lineTo(-10,11);g.closePath();g.fill();g.strokeStyle='rgba(255,255,255,.65)';g.lineWidth=1.5;g.stroke();g.fillStyle='#fff';g.beginPath();g.arc(2,0,3.8,0,TAU);g.fill();g.fillStyle='#3aa0ff';g.beginPath();g.arc(2,0,2,0,TAU);g.fill();g.restore();}
 
@@ -8028,10 +8024,11 @@ function __npHandleAutoSaveOnUnload(){
 }
 addEventListener('beforeunload',__npHandleAutoSaveOnUnload,{capture:true});
 addEventListener('pagehide',__npHandleAutoSaveOnUnload,{capture:true});
-let last=performance.now();let fpsTimeAcc=0,fpsFrameAcc=0,fpsSampleAcc=0,displayFps=60;
+let last=performance.now();let fpsFrameAcc=0,fpsRealAcc=0,displayFps=60;
 let metricsTimer=0;
-function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isFinite(last))last=now;const rawDtMs=Math.min(Math.max(0,now-last),50);let dt=Math.min(rawDtMs/16.67,3);if(!Number.isFinite(dt))dt=1;last=now;
-  fpsTimeAcc+=rawDtMs;fpsFrameAcc++;fpsSampleAcc+=rawDtMs;if(fpsSampleAcc>=250){displayFps=Math.max(1,Math.round((fpsFrameAcc*1000)/fpsTimeAcc));dynParticleCap=displayFps>=55?400:displayFps>=45?300:displayFps>=35?220:160;fpsTimeAcc=0;fpsFrameAcc=0;fpsSampleAcc=0;const fpsEl=document.getElementById('fpsCounter');if(fpsEl)fpsEl.textContent=displayFps+' FPS';}
+function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isFinite(last))last=now;const rawDtMs=Math.min(Math.max(0,now-last),50);const realDtMs=Math.max(0,now-last); // unclamped real elapsed — used ONLY for honest FPS measurement
+let dt=Math.min(rawDtMs/16.67,3);if(!Number.isFinite(dt))dt=1;last=now;
+  fpsRealAcc+=realDtMs;fpsFrameAcc++;if(fpsRealAcc>=250){displayFps=Math.max(1,Math.round((fpsFrameAcc*1000)/fpsRealAcc));dynParticleCap=displayFps>=55?400:displayFps>=45?300:displayFps>=35?220:160;fpsFrameAcc=0;fpsRealAcc=0;const fpsEl=document.getElementById('fpsCounter');if(fpsEl)fpsEl.textContent=displayFps+' FPS';}
   // Adaptive low quality mode: if FPS stays below 30, disable expensive effects
   if(displayFps<30)lowFpsTimer+=dt;else lowFpsTimer=Math.max(0,lowFpsTimer-dt*0.5);
   const wasLow=lowQuality;lowQuality=lowFpsTimer>60;
@@ -8058,7 +8055,7 @@ function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isF
   }
   // FPS cap throttles ONLY render calls — game logic runs full speed regardless.
   // Logic and render use separate baselines: `last` is the logic timestamp
-  // (used to compute dt, clamped to 80ms so a stall cannot teleport entities),
+  // (used to compute dt, clamped to 50ms so a stall cannot teleport entities),
   // `lastRenderTs` is the render timestamp (used to throttle draw calls). Both
   // are real-time, so a long stall cannot cause a catch-up burst of renders —
   // rAF only fires once per frame and we only render when shouldRender is true.
@@ -8311,7 +8308,7 @@ function restartRunFromPause(){
 }
 
 const __npRunSaveKey='np_runSave_v5';
-const __npRunSaveVersion=2;
+const __npRunSaveVersion=3; // v3: persists gameMode, selectedAdventureMap and adventure progression flags. v2 snapshots are invalidated safely (no silent restore of incompatible data).
 const __npMaterialPityKillThreshold=18;
 let __npMaterialPityKills=0;
 const __npMaterialPityMs=15000;
@@ -8484,9 +8481,26 @@ function clearRunSave(){
   __npSavedSnapshotCache=null;updateContinueButton();
 }
 function isRunAliveForSave(){return !!player&&state!=='dead'&&player.dead!==true&&Number(player.hp)>0;}
+function serializeAdvFlagsForSave(){
+  return {
+    boss1Spawned:!!window.__advBoss1Spawned,
+    boss2Spawned:!!window.__advBoss2Spawned,
+    ufoActive:!!window.__advUFOActive,
+    ufoState:window.__advUFOState&&typeof window.__advUFOState==='object'?{x:__npToFinite(window.__advUFOState.x,0),y:__npToFinite(window.__advUFOState.y,0),t:__npToFinite(window.__advUFOState.t,0),phase:String(window.__advUFOState.phase||'')}:null,
+    twisters:Array.isArray(window.__advTwisters)?window.__advTwisters.filter(t=>t&&typeof t==='object').map(t=>({x:__npToFinite(t.x,0),y:__npToFinite(t.y,0),vx:__npToFinite(t.vx,0),vy:__npToFinite(t.vy,0),ph:__npToFinite(t.ph,0)})):null
+  };
+}
+function reviveAdvFlags(adv){
+  if(!adv||typeof adv!=='object')return;
+  window.__advBoss1Spawned=!!adv.boss1Spawned;
+  window.__advBoss2Spawned=!!adv.boss2Spawned;
+  window.__advUFOActive=!!adv.ufoActive;
+  window.__advUFOState=adv.ufoState||null;
+  window.__advTwisters=Array.isArray(adv.twisters)?adv.twisters:undefined;
+}
 function buildRunSnapshot(){
   if(!isRunAliveForSave())return null;
-  return {v:__npRunSaveVersion,dead:false,t:Date.now(),state:'playing',difficulty,runId,hasRevivedThisRun:!!__cgHasRevivedThisRun,gold:__npToFinite(gold,0),highScore:__npToFinite(highScore,0),waveNum:Math.max(1,__npToFinite(waveNum,1)),waveTime:Math.max(0,__npToFinite(waveTime,0)),gameTime:Math.max(0,__npToFinite(gameTime,0)),score:Math.max(0,__npToFinite(score,0)),weather:typeof weather==='string'?weather:'clear',eventType:typeof eventType==='string'?eventType:'',questSystem:clonePlainSmall(questSystem,{}),player:serializePlayerForSave(player),stats:serializeStatsForSave(stats),turrets:serializeTurretsForSave(turrets)};
+  return {v:__npRunSaveVersion,dead:false,t:Date.now(),state:'playing',gameMode,difficulty,selectedAdventureMap,runId,hasRevivedThisRun:!!__cgHasRevivedThisRun,gold:__npToFinite(gold,0),highScore:__npToFinite(highScore,0),waveNum:Math.max(1,__npToFinite(waveNum,1)),waveTime:Math.max(0,__npToFinite(waveTime,0)),gameTime:Math.max(0,__npToFinite(gameTime,0)),score:Math.max(0,__npToFinite(score,0)),weather:typeof weather==='string'?weather:'clear',eventType:typeof eventType==='string'?eventType:'',questSystem:clonePlainSmall(questSystem,{}),adv:serializeAdvFlagsForSave(),player:serializePlayerForSave(player),stats:serializeStatsForSave(stats),turrets:serializeTurretsForSave(turrets)};
 }
 function saveRunState(opts){
   opts=opts||{};
@@ -8503,6 +8517,10 @@ function saveRunState(opts){
 }
 function restoreRunSnapshot(snap){
   if(!isValidSavedRunSnapshot(snap))return false;
+  // Restore mode/map BEFORE newGame() so newGame's weather/map init (e.g. Sahara
+  // sandstorm) matches the saved run, not whatever is currently selected in memory.
+  if(typeof snap.gameMode==='string')gameMode=snap.gameMode;
+  if(typeof snap.selectedAdventureMap==='string')selectedAdventureMap=snap.selectedAdventureMap;
   window.newGame();
   difficulty=Number.isFinite(Number(snap.difficulty))?Number(snap.difficulty):difficulty;
   document.querySelectorAll('.dbtn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===difficulty));
@@ -8510,14 +8528,12 @@ function restoreRunSnapshot(snap){
   runId=Number.isFinite(Number(snap.runId))?Number(snap.runId):runId;
   gold=__npToFinite(snap.gold,gold);highScore=__npToFinite(snap.highScore,highScore);
   waveNum=Math.max(1,__npToFinite(snap.waveNum,waveNum));waveTime=Math.max(0,__npToFinite(snap.waveTime,waveTime));gameTime=Math.max(0,__npToFinite(snap.gameTime,gameTime));score=Math.max(0,__npToFinite(snap.score,score));
-  weather=typeof snap.weather==='string'?snap.weather:weather;eventType=typeof snap.eventType==='string'?snap.eventType:eventType;questSystem=clonePlainSmall(snap.questSystem,questSystem||{});
-  if (questSystem) {
-    if (questSystem.main && questSystem.main.completed) { questSystem.main = generateQuest(); }
-    if (Array.isArray(questSystem.side)) {
-      questSystem.side = questSystem.side.filter(x => !x.completed);
-      while (questSystem.side.length < 2) { const sq = generateSideQuest(); if (sq) questSystem.side.push(sq); else break; }
-    }
-  }
+  weather=typeof snap.weather==='string'?snap.weather:weather;eventType=typeof snap.eventType==='string'?snap.eventType:eventType;
+  // Preserve quest progress exactly as saved (a completed main/side quest stays
+  // completed across reload; nothing is regenerated or dropped here).
+  questSystem=clonePlainSmall(snap.questSystem,questSystem||{});
+  if(!questSystem||!questSystem.main)initQuestSystem();
+  else if(!Array.isArray(questSystem.side))questSystem.side=[];
   // L-CRIT-2 FIX: restore stats counter FIRST so reapplyUpgradesFromCounter can read it.
   // Then call reapplyUpgradesFromCounter to rebuild all card-based stats (multishot,
   // pierce, critChance, lifesteal, thorns, momentum, etc.) that serializePlayerForSave
@@ -8543,6 +8559,7 @@ function restoreRunSnapshot(snap){
   // Resume từ checkpoint sạch: giữ turret đã craft, bỏ projectile/enemy transient để tránh crash/freeze từ save runtime cũ.
   enemies=[];bullets=[];ebullets=[];hazards=[];pickups=[];orbs=[];bossLasers=[];
   turrets=reviveRunCollection(snap.turrets||[]);
+  reviveAdvFlags(snap.adv);
   bossActive=false;bossRef=null;cutscene=null;slowmo=1;hitStop=0;spawnTimer=0;cam.x=player.x;cam.y=player.y;
   (document.getElementById('slotRocket')||__npNullEl).classList.toggle('locked',!player.rocketUnlocked);
   const sr=document.getElementById('slotRail');if(sr)sr.classList.toggle('locked',!player.railUnlocked);
@@ -9861,4 +9878,22 @@ try {
   // Without these, the patches outside this IIFE throw ReferenceError and boot stops.
   if (typeof hideRewardAdUI === 'function') window.hideRewardAdUI = hideRewardAdUI;
   if (typeof triggerGameOverAdUI === 'function') window.triggerGameOverAdUI = triggerGameOverAdUI;
+
+  // QA/test hooks — no gameplay effect. They let the automated test suite drive
+  // and observe the single-file build without reaching into IIFE scope.
+  try{
+    window.__npQA={
+      getMode(){return gameMode;},
+      getMap(){return selectedAdventureMap;},
+      getWeather(){return typeof weather==='string'?weather:'';},
+      getState(){return state;},
+      getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
+      getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
+      getMobile(){return mobileMode?mobileInput:null;},
+      getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null}:null;},
+      forceSave(){return saveRunState({force:true});},
+      snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
+      restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;}
+    };
+  }catch(_){}
 })();</script></body></html>
