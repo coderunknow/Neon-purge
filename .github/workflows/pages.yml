@@ -47,8 +47,10 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           echo "Manual deployment triggered via workflow_dispatch."
-          echo "Note: This deploys the current main branch build after CI validation."
+          echo "Quality gates (smoke, unit tests, build, version check, audit) run below as part of this deploy job."
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -62,7 +64,18 @@ jobs:
       - name: Production build + asset validation
         run: npm run build
       - name: Version consistency check
-        run: node -e "const pkg=require('./package.json');const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const m=html.match(/const GAME_VERSION='([^']+)'/);if(!m||m[1]!==pkg.version){console.error('version mismatch: package.json='+pkg.version+(m?', index.html='+m[1]:', missing'));process.exit(1)}console.log('version consistent:',pkg.version);"
+        run: |
+          node -e '
+            const pkg=require("./package.json");
+            const fs=require("fs");
+            const html=fs.readFileSync("index.html","utf8");
+            const m=html.match(/const GAME_VERSION='"'"'([^'"'"']+)'"'"'/);
+            if(!m||m[1]!==pkg.version){
+              console.error("version mismatch: package.json="+pkg.version+(m?", index.html="+m[1]:" missing"));
+              process.exit(1);
+            }
+            console.log("version consistent:",pkg.version);
+          '
       - name: Dependency security audit
         run: npm audit --audit=moderate
       - name: Upload production build artifact

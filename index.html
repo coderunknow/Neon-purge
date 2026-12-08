@@ -5247,12 +5247,23 @@ const restartBtn=document.getElementById('restartBtn');if(restartBtn)restartBtn.
 const shopBtn=document.getElementById('shopBtn');if(shopBtn)shopBtn.onclick=()=>window.openShopFromGame();
 const pSettingsBtn=document.getElementById('pSettingsBtn');if(pSettingsBtn)pSettingsBtn.onclick=()=>{settingsFrom='pause';(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.add('show');};
 const pStatsBtn=document.getElementById('pStatsBtn');if(pStatsBtn)pStatsBtn.onclick=()=>window.openStatPanel();
-// HUD quick buttons during gameplay. Bound once (pointerup covers mouse and touch
-// without the 300ms tap delay). onclick is intentionally NOT used: pointerup fires
-// before click, so binding both made one physical tap trigger the panel twice.
+// HUD quick buttons during gameplay. Bound once: click handles keyboard
+// activation (Enter/Space on focused button) and normal mouse clicks; pointerup
+// covers touch without the 300ms tap delay. A shared fired flag prevents
+// double-activation when both events fire for a single physical tap.
 function bindHudPanelBtn(el, openFn){
   if(!el||!openFn)return;
-  el.addEventListener('pointerup',(e)=>{e.preventDefault();e.stopPropagation();openFn();},{passive:false});
+  let fired=false;
+  const activate=(e)=>{
+    if(fired){e.preventDefault();e.stopPropagation();return;}
+    fired=true;
+    setTimeout(()=>fired=false,150);
+    e.preventDefault();
+    e.stopPropagation();
+    openFn();
+  };
+  el.addEventListener('pointerup',activate,{passive:false});
+  el.addEventListener('click',activate,{passive:false});
 }
 bindHudPanelBtn(document.getElementById('hudShopBtn'),window.openShopFromGame);
 bindHudPanelBtn(document.getElementById('hudCraftBtn'),window.openCraftPanel);
@@ -6666,7 +6677,7 @@ function update(dt){
       // P-HIGH-2 FIX: pool particle instead of allocating literal each tick.
       if(Math.random()<0.1&&particles.length<capP()){const p=getParticle();p.x=e.x;p.y=e.y;p.vx=(player.x-e.x)*0.05;p.vy=(player.y-e.y)*0.05;p.life=18;p.maxLife=18;p.color='#e0418a';p.r=2;p.spark=false;particles.push(p);player.hp=Math.min(player.maxHp,player.hp+0.12*dt);}
       if(e.dead||e.hp<=0){killEnemy(i);continue;}}
-    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg);const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;if(state!=='playing')continue;}
+    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg);if(state!=='playing')break;const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;}
     if(turrets&&turrets.length&&!(e.dive&&e.under)){e.turAtk=(e.turAtk||0)-dt*16.67;for(const t of turrets){if(dist2(e.x,e.y,t.x,t.y)<(e.r+16)**2){if(e.turAtk<=0){t.hp-=e.dmg;e.turAtk=450;burst(t.x,t.y,'#ff2b2b',4,3,12);}const ka=atan2(e.y-t.y,e.x-t.x);e.kx+=cos(ka)*2;e.ky+=sin(ka)*2;break;}}}}
 
   rebuildEnemyGrid();
