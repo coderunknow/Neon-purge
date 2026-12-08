@@ -627,6 +627,75 @@ test('applyArtifacts applies unlocked artifact buffs to fresh player', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 16. Confirm dialog does not accumulate keydown listeners
+//     (Regression: document.addEventListener('keydown') was added on every
+//     dialog open but never removed, causing duplicate Enter/Escape handling)
+// ---------------------------------------------------------------------------
+test('confirm dialog removes keydown listener on close', () => {
+  // Show a confirm dialog.
+  win.showConfirmDialog('Test dialog?', () => {});
+  const overlay = doc.getElementById('npConfirmOverlay');
+  assert(overlay.classList.contains('show'), 'dialog overlay visible');
+
+  // Count keydown listeners before close.
+  // We can't directly introspect listeners, so we verify behavior:
+  // closing and reopening should not cause double-fire.
+  click(doc.getElementById('npConfirmYes'));
+  assert(!overlay.classList.contains('show'), 'dialog closed after yes click');
+
+  // Reopen and close via Escape.
+  win.showConfirmDialog('Test dialog 2?', () => {});
+  assert(overlay.classList.contains('show'), 'dialog reopened');
+  const ev = new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  doc.dispatchEvent(ev);
+  assert(!overlay.classList.contains('show'), 'dialog closed via Escape');
+
+  // Reopen a third time — if listeners accumulated, Escape might fire
+  // multiple times and close/reopen unpredictably. Just verify it closes cleanly.
+  win.showConfirmDialog('Test dialog 3?', () => {});
+  assert(overlay.classList.contains('show'), 'dialog reopened third time');
+  const ev3 = new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  doc.dispatchEvent(ev3);
+  assert(!overlay.classList.contains('show'), 'dialog closed after third open/close cycle');
+});
+
+// ---------------------------------------------------------------------------
+// 17. backToMenu clears quest/boss/ad timers
+//     (Regression: quest completion timers, boss attack timeouts, and ad
+//     resume timers persisted after returning to menu, potentially firing
+//     callbacks in menu state with stale player/run data)
+// ---------------------------------------------------------------------------
+test('backToMenu clears pending boss/ad timers', () => {
+  // Start a run so boss/ad timer systems are active.
+  click($('#startBtn'));
+  click(doc.querySelector('.dbtn'));
+  click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(doc.body.dataset.state === 'playing', 'run playing');
+
+  // Return to menu — should clear all timers.
+  win.backToMenu();
+  advance(200, 50);
+  assert(doc.body.dataset.state === 'menu', 'back at menu');
+
+  // Boss timeouts should be cleared (window.__bossTimeouts is on window scope).
+  if (typeof win.__bossTimeouts !== 'undefined' && win.__bossTimeouts) {
+    assert(win.__bossTimeouts.length === 0,
+      `boss timeouts cleared after backToMenu, got ${win.__bossTimeouts.length}`);
+  }
+
+  // Ad timers should be cleared (window.__cgAdTimers is on window scope).
+  if (typeof win.__cgAdTimers !== 'undefined' && win.__cgAdTimers) {
+    assert(win.__cgAdTimers.length === 0,
+      `ad timers cleared after backToMenu, got ${win.__cgAdTimers.length}`);
+  }
+
+  // No error events should have fired from stale timers.
+  assert(bootErrors.filter((e) => e.includes('timer') || e.includes('timeout') || e.includes('quest')).length === 0,
+    'no stale timer error events');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

@@ -3062,6 +3062,16 @@ let __hpRecoverVignetteTimer = 0;
     if (noBtn)  noBtn.textContent  = opts.noLabel  || L('NO');
     _pendingCallback = onConfirm || null;
     overlay.classList.add('show');
+    // Re-add keydown listener (removed by closeDialog) so Enter/Escape work
+    // on every dialog open, not just the first.
+    if (!_keydownListener) {
+      _keydownListener = (e) => {
+        if (!overlay.classList.contains('show')) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); yesBtn.click(); }
+        if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+      };
+      document.addEventListener('keydown', _keydownListener);
+    }
     setTimeout(() => { try { yesBtn.focus(); } catch(_) {} }, 50);
   };
 })();
