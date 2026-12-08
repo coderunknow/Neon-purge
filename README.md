@@ -86,7 +86,7 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 
 - **GitHub Pages** is the sole production host (project-site path `/Neon-purge/`).
 - **Vercel** is used exclusively for PR preview deployments — never production.
-- CI runs on every push/PR: smoke checks → jsdom unit tests (14) → build → version consistency → `npm audit` → Playwright E2E (6 projects).
+- CI runs on every push/PR: smoke checks → jsdom unit tests (17) → build → version consistency → `npm audit` → Playwright E2E (6 projects).
 - GitHub Pages deployment is gated on CI `workflow_run` success — an unverified build is never deployed.
 - Post-deployment smoke test validates HTTP 200 + asset loading on the live Pages URL.
 - See `docs/PAGES_RECOVERY.md` for deployment recovery and rollback procedure.
