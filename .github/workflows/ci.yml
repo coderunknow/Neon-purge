@@ -23,7 +23,7 @@ jobs:
         run: node scripts/lint.js
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (17 checks)
+      - name: Automated test suite (21 checks)
         run: npm test
       - name: Production build + asset validation
         run: npm run build

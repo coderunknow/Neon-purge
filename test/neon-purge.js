@@ -734,7 +734,12 @@ test('dpsWindow is bounded and does not grow unbounded', () => {
 //     upgrades, breaking stat preservation)
 // ---------------------------------------------------------------------------
 test('applyOwnedShopToPlayer is idempotent across calls', () => {
-  // Start a fresh run.
+  // Pre-load shop upgrades so applyOwnedShopToPlayer has something to apply.
+  win.localStorage.setItem('np_shopOwned_v3', JSON.stringify({
+    hp_boost: 1, speed_boost: 1, shield_gen: 1
+  }));
+
+  // Start a fresh run — newGame() calls applyOwnedShopToPlayer() once.
   click($('#startBtn'));
   click(doc.querySelector('.dbtn'));
   click($('#diffOkBtn'));
@@ -744,14 +749,26 @@ test('applyOwnedShopToPlayer is idempotent across calls', () => {
   const p1 = win.__npQA.getPlayer();
   const baseDmg = p1.dmg;
   const baseSpeed = p1.speed;
+  const baseMaxHp = p1.maxHp;
+  const baseMaxShield = p1.maxShield;
 
-  // Apply shop upgrades twice via QA hook.
+  // hp_boost adds +50 maxHp, speed_boost multiplies speed by 1.1,
+  // shield_gen adds +30 maxShield.
+  assert(baseMaxHp > 100, `hp_boost applied: maxHp ${baseMaxHp} > base 100`);
+  assert(baseMaxShield > 0, `shield_gen applied: maxShield ${baseMaxShield} > 0`);
+
+  // Apply shop upgrades twice via QA hook — must be no-ops (idempotent).
   win.__npQA.applyShopToPlayer();
   win.__npQA.applyShopToPlayer();
 
   const p2 = win.__npQA.getPlayer();
   assert(p2.dmg === baseDmg, `damage unchanged after double apply: ${p2.dmg} vs ${baseDmg}`);
   assert(p2.speed === baseSpeed, `speed unchanged after double apply: ${p2.speed} vs ${baseSpeed}`);
+  assert(p2.maxHp === baseMaxHp, `maxHp unchanged after double apply: ${p2.maxHp} vs ${baseMaxHp}`);
+  assert(p2.maxShield === baseMaxShield, `maxShield unchanged after double apply: ${p2.maxShield} vs ${baseMaxShield}`);
+
+  // Clean up.
+  win.localStorage.removeItem('np_shopOwned_v3');
 });
 
 // ---------------------------------------------------------------------------
