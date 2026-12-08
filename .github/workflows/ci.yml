@@ -2,14 +2,10 @@ name: CI
 
 on:
   push:
-    branches: ['*']
+    branches: [main, 'arena/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   lint-and-test:
@@ -21,13 +17,13 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-      - name: Install dependencies (reproducible, from committed lockfile)
+      - name: Install dependencies
         run: npm ci
-      - name: Static lint (index.html structural checks)
+      - name: Static lint
         run: node scripts/lint.js
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (jsdom + Node, 15 checks)
+      - name: Automated test suite (15 checks)
         run: npm test
       - name: Production build + asset validation
         run: npm run build
@@ -46,13 +42,13 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-      - name: Install dependencies (reproducible, from committed lockfile)
+      - name: Install dependencies
         run: npm ci
-      - name: Install Playwright browsers (Chromium, Firefox, WebKit)
+      - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Production build
         run: npm run build
-      - name: Playwright E2E tests against the production build
+      - name: Playwright E2E tests
         run: npx playwright test
         env:
           CI: true
@@ -64,4 +60,4 @@ jobs:
           path: |
             test-results/
             playwright-report/
-        retention-days: 7
+          retention-days: 7
