@@ -162,3 +162,54 @@ test.describe('tablet viewport', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('performance (real browser frame timing)', () => {
+  test('maintains consistent frame times during combat (Chromium/Firefox/WebKit)', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+    await startClassicRun(page);
+
+    // Measure frame times over ~8 seconds of real gameplay.
+    // The game uses requestAnimationFrame; we sample timestamps from inside
+    // the page to avoid Playwright IPC overhead per frame.
+    const frameStats = await page.evaluate(() => {
+      return new Promise((resolve) => {
+        const samples = [];
+        const targetFrames = 240; // ~4 seconds at 60fps
+        let last = performance.now();
+
+        function tick(now) {
+          if (samples.length >= targetFrames) {
+            resolve(samples);
+            return;
+          }
+          const dt = now - last;
+          last = now;
+          if (dt > 0) samples.push(dt);
+          requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      });
+    });
+
+    const sorted = [...frameStats].sort((a, b) => a - b);
+    const mean = frameStats.reduce((a, b) => a + b, 0) / frameStats.length;
+    const p50 = sorted[Math.floor(sorted.length * 0.5)];
+    const p95 = sorted[Math.floor(sorted.length * 0.95)];
+    const p99 = sorted[Math.floor(sorted.length * 0.99)];
+    const max = sorted[sorted.length - 1];
+    const jankFrames = frameStats.filter((dt) => dt > 16.67).length;
+
+    console.log(
+      `Frame timing (n=${frameStats.length}): mean=${mean.toFixed(2)}ms ` +
+      `p50=${p50.toFixed(2)}ms p95=${p95.toFixed(2)}ms p99=${p99.toFixed(2)}ms ` +
+      `max=${max.toFixed(2)}ms jank(${jankFrames} frames >16.67ms)`
+    );
+
+    // No more than 1% of frames may exceed 16.67ms (one 60fps frame budget).
+    expect(jankFrames / frameStats.length).toBeLessThan(0.01);
+    // p99 should be well under 33ms (two frames) to avoid visible stutter.
+    expect(p99).toBeLessThan(33);
+    expect(errors).toEqual([]);
+  });
+});
