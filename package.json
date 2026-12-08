@@ -2,14 +2,19 @@
   "name": "neon-purge",
   "version": "1.0.0",
   "private": true,
-  "description": "NEON PURGE — fast-paced neon arena shooter (single-file HTML5 runtime)",
+  "description": "NEON PURGE \u2014 fast-paced neon arena shooter (single-file HTML5 runtime)",
   "scripts": {
     "test": "node test/neon-purge.js",
     "smoke": "node tests/smoke.mjs",
+    "test:perf": "node tests/dom-churn.js",
+    "bench": "node scripts/bench.js",
+    "bench:check": "node scripts/bench-gate.js",
     "build": "node scripts/build.js",
     "e2e": "playwright test",
     "lint": "node scripts/lint.js",
-    "ci": "npm run smoke && npm test && npm run build && npm run e2e"
+    "check:version": "node scripts/check-version.js",
+    "audit": "npm audit --audit-level=moderate",
+    "ci": "npm run lint && npm run smoke && npm test && npm run test:perf && npm run build && npm run check:version"
   },
   "engines": {
     "node": ">=20"
@@ -20,7 +25,8 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "jsdom": "^25.0.0",
-    "playwright": "^1.53.0"
+    "playwright": "1.65.2"
   }
 }

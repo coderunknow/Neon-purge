@@ -2955,29 +2955,43 @@ window.setClassToggle=function setClassToggle(elOrId,className,enabled){const el
 window.applyToSelectors=function applyToSelectors(selectors,fn){for(const sel of selectors){const el=sel[0]==='#'?document.getElementById(sel.slice(1)):document.querySelector(sel);if(el)fn(el,sel);} };
 window.exportFunctionsToWindow=function exportFunctionsToWindow(names){for(const n of names){try{if(typeof globalThis[n]==='function')window[n]=globalThis[n];}catch(_){}}};
 window.setUIAvailability=function setUIAvailability(selectors,opacity,pointerEvents){applyToSelectors(selectors,(el)=>{el.style.opacity=opacity;el.style.pointerEvents=pointerEvents;});};
-window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,ratio,label,canUse=true,manaLabel='NO MANA'){
+// `cdCache` / `letterCache` are optional pre-resolved children so the per-frame
+// mobile HUD path does not re-run querySelector for static nodes. Every DOM
+// write is guarded by a value comparison: the cooldown text changes ~10x/s, not
+// 60x/s, so most frames now do zero DOM work here.
+window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,ratio,label,canUse=true,manaLabel='NO MANA',cdCache,stateMirror){
   if(!btn)return;
   const usable = !!ready && !!canUse;
-  btn.classList.toggle('ready', usable);
-  btn.classList.toggle('nomana', !!ready && !canUse);
-  const cd=btn.querySelector('.mCd');
+  const isNomana = !!ready && !canUse;
+  if(!stateMirror||stateMirror.ready!==usable){
+    btn.classList.toggle('ready', usable);
+    if(stateMirror)stateMirror.ready=usable;
+  }
+  if(!stateMirror||stateMirror.nomana!==isNomana){
+    btn.classList.toggle('nomana', isNomana);
+    if(stateMirror)stateMirror.nomana=isNomana;
+  }
+  const cd=cdCache||btn.querySelector('.mCd');
   const safeRatio = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
   if(cd){
     // FIX #4: use top-to-bottom clip-path reveal instead of scaleY, keep icon size fixed
     // When usable (ready) => overlay hidden => clip 100% from top
     // When cooling (ratio=1 => full overlay) => clip 0% => fully visible
     const topClip = usable ? 100 : (1 - safeRatio) * 100;
-    cd.style.transform = 'none';
-    cd.style.clipPath = `inset(${topClip}% 0 0 0)`;
+    const clip = `inset(${topClip.toFixed(1)}% 0 0 0)`;
+    if(cd.style.transform!=='none')cd.style.transform = 'none';
+    if(cd.style.clipPath!==clip)cd.style.clipPath = clip;
     // Fallback for older browsers that use -webkit-clip-path
-    cd.style.webkitClipPath = `inset(${topClip}% 0 0 0)`;
+    if(cd.style.webkitClipPath!==clip)cd.style.webkitClipPath = clip;
   }
-  if(usable){
-    btn.removeAttribute('data-cd');
-  }else if(ready && !canUse){
-    btn.setAttribute('data-cd', manaLabel);
-  }else{
-    btn.setAttribute('data-cd', label);
+  let cdAttr = null;
+  if(usable)cdAttr=null;
+  else if(isNomana)cdAttr=manaLabel;
+  else cdAttr=label;
+  if(cdAttr===null){
+    if(btn.hasAttribute('data-cd'))btn.removeAttribute('data-cd');
+  }else if(btn.getAttribute('data-cd')!==cdAttr){
+    btn.setAttribute('data-cd', cdAttr);
   }
 };
   try{if(typeof resize==='function')window.resize=resize;}catch(_){}
@@ -4532,6 +4546,16 @@ function setPhase(){isNight=(waveNum%2===1);const el=document.getElementById('ph
 // Weather system
 const _weatherOverlay=document.getElementById('weatherOverlay');
 const _slowVignette=document.getElementById('slowVignette');
+// Mirror of _slowVignette's 'on' class, kept next to the node it shadows.
+// Only __npSetSlowVignette may write the class, for the same reason as the
+// low-HP vignette above.
+let __npSlowVignetteOn=null;
+function __npSetSlowVignette(on){
+  on=!!on;
+  if(__npSlowVignetteOn===on)return;
+  _slowVignette.classList.toggle('on',on);
+  __npSlowVignetteOn=on;
+}
 let _prevWeather='';
 const WEATHER_NAMES={clear:'WEATHER CLEAR',rain:'NEON RAIN',fog:'DENSE FOG',storm:'ION STORM',meteor:'METEOR STORM',snow:'SNOWFALL',blizzard:'BLIZZARD',thunderstorm:'THUNDERSTORM',acidrain:'ACID RAIN'};
 function weatherColor(w){return w==='acidrain'?'#7bd13a':(w==='snow'||w==='blizzard'?'#bff7ff':(w==='thunderstorm'||w==='storm'?'#8dfcff':'#1fb6c9'));}
@@ -4808,10 +4832,16 @@ function syncPlatformButtons(){
   // Clean submission build: leaderboard UI is removed until CrazyGames enables it.
 }
 
+// Cached once; called from syncUIState() every frame. Previously 1 DOM query +
+// 1 classList + 2 attribute/style writes per frame with unchanged values.
+const __npSplashEl=document.getElementById('splash');
+let __npSplashActive=null;
 function syncSplashVisibility(){
-  const splash=document.getElementById('splash');
+  const splash=__npSplashEl;
   if(!splash) return;
   const active = state === 'menu';
+  if(active===__npSplashActive) return;
+  __npSplashActive=active;
   splash.classList.toggle('hide', !active);
   splash.setAttribute('aria-hidden', active ? 'false' : 'true');
   splash.style.pointerEvents = active ? '' : 'none';
@@ -4839,15 +4869,57 @@ const __npPanels = (function(){
 const __npMobileUI = document.getElementById('mobileUI');
 let __npLastDataState = null;
 let __npLastPanelOpen = false;
-function syncUIState(){
-  let panelOpen = false;
+// syncUIState() runs on EVERY frame. classList.toggle/setAttribute are DOM
+// mutations even when the resulting state is identical, and each one dirties
+// style recalculation for the whole document — the most expensive per-frame
+// work in this game outside of canvas painting. Guard on the observed value so
+// a steady frame performs zero mutations.
+let __npLastGameCursor=null,__npLastPanelOpenClass=null,__npLastMobileOverlayHidden=null;
+// Panel visibility cache. Scanning 8 panels with classList.contains() on every
+// frame cost 8 DOM calls/frame forever. Panels only change on user input, so we
+// rescan when recorded state changes (see notePanelVisibility below) and expose
+// a forced rescan for tests.
+let __npPanelOpenCached = false;
+function __npRescanPanelVisibility(){
+  let open = false;
   for (let i = 0; i < __npPanels.length; i++) {
-    if (__npPanels[i].classList.contains('show')) { panelOpen = true; break; }
+    if (__npPanels[i].classList.contains('show')) { open = true; break; }
   }
-  document.body.classList.toggle('game-cursor',!mobileMode&&state==='playing'&&!panelOpen);
-  document.body.classList.toggle('panel-open', panelOpen || state==='paused');
-  if(__npMobileUI){__npMobileUI.style.opacity=panelOpen?'0':'';__npMobileUI.style.pointerEvents=panelOpen?'none':'';}
-  document.body.setAttribute('data-state',state);
+  __npPanelOpenCached = open;
+  return open;
+}
+// Panels are opened/closed through classList in ~40 places, so the cache is
+// kept exact with a MutationObserver on the `class` attribute of the tracked
+// panels. Observer callbacks run as a microtask at the end of the task that
+// mutated the DOM, which is always before the next animation frame — so the
+// next syncUIState() sees the correct value without scanning every frame.
+(function observePanelVisibility(){
+  const targets = __npPanels.slice();
+  if (typeof MutationObserver === 'function') {
+    const obs = new MutationObserver(function (records) {
+      for (let i = 0; i < records.length; i++) {
+        if (records[i].attributeName === 'class') { __npRescanPanelVisibility(); return; }
+      }
+    });
+    for (const el of targets) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+  __npRescanPanelVisibility();
+})();
+function syncUIState(){
+  const panelOpen = __npPanelOpenCached;
+  const body=document.body;
+  const wantCursor=!mobileMode&&state==='playing'&&!panelOpen;
+  if(wantCursor!==__npLastGameCursor){body.classList.toggle('game-cursor',wantCursor);__npLastGameCursor=wantCursor;}
+  const wantPanelOpen=panelOpen||state==='paused';
+  if(wantPanelOpen!==__npLastPanelOpenClass){body.classList.toggle('panel-open',wantPanelOpen);__npLastPanelOpenClass=wantPanelOpen;}
+  if(__npMobileUI){
+    if(panelOpen!==__npLastMobileOverlayHidden){
+      __npMobileUI.style.opacity=panelOpen?'0':'';
+      __npMobileUI.style.pointerEvents=panelOpen?'none':'';
+      __npLastMobileOverlayHidden=panelOpen;
+    }
+  }
+  if(body.getAttribute('data-state')!==state)body.setAttribute('data-state',state);
   syncSplashVisibility();
   if(__npLastDataState!==state || __npLastPanelOpen!==panelOpen){
     __npLastDataState=state;
@@ -4923,13 +4995,27 @@ function updateSettingsButtons(){
 }
 window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();
 
-function updateComboUI(){const w=document.getElementById('comboWidget');const t=document.getElementById('comboTxt');const f=document.getElementById('comboFill');
-  if(comboState.count<=0){w.classList.remove('show');comboState.display=0;return;}
-  w.classList.add('show');t.textContent='COMBO x'+comboState.count;
-  if(comboState.count>=10)t.style.color='#ff2b2b';
-  else if(comboState.count>=5)t.style.color='#ff7b00';
-  else t.style.color='#ffd000';
-  f.style.transform='scaleX('+clamp(comboState.timer/5000,0,1)+')';}
+// Cached once: previously this ran 4 getElementById calls + 2 classList writes +
+// 2 style writes on EVERY frame of every run, even with no combo active.
+const __npComboWidget=document.getElementById('comboWidget');
+const __npComboTxt=document.getElementById('comboTxt');
+const __npComboFill=document.getElementById('comboFill');
+let __npComboShown=false,__npComboText=null,__npComboColor=null,__npComboTransform=null;
+let __npComboWidgetHasShow=false; // mirror of __npComboWidget.classList.contains('show')
+function updateComboUI(){
+  const w=__npComboWidget,t=__npComboTxt,f=__npComboFill;
+  if(!w||!t||!f)return;
+  if(comboState.count<=0){
+    if(__npComboShown){w.classList.remove('show');__npComboShown=false;__npComboWidgetHasShow=false;}
+    comboState.display=0;return;
+  }
+  if(!__npComboShown){w.classList.add('show');__npComboShown=true;__npComboWidgetHasShow=true;}
+  const txt='COMBO x'+comboState.count;
+  if(txt!==__npComboText){t.textContent=txt;__npComboText=txt;}
+  const col=comboState.count>=10?'#ff2b2b':(comboState.count>=5?'#ff7b00':'#ffd000');
+  if(col!==__npComboColor){t.style.color=col;__npComboColor=col;}
+  const tr='scaleX('+clamp(comboState.timer/5000,0,1).toFixed(3)+')';
+  if(tr!==__npComboTransform){f.style.transform=tr;__npComboTransform=tr;}}
 function registerComboKill(){if(comboState.timer>0){comboState.count++;}else{comboState.count=1;comboState.shownBanners.clear();}
   comboState.timer=5000;comboState.flash=900;comboState.display=1000;
   if(comboState.count>stats.maxCombo)stats.maxCombo=comboState.count;
@@ -6314,7 +6400,10 @@ function update(dt){
   if(cutscene){updateCutscene(dt);return;}
   sfxPerFrame=0;
   const tf=player.skills[0];
-  if(_slowVignette)_slowVignette.classList.toggle('on',tf.active>0);if(tf.active>0)tf.active-=dt*16.67;
+  // The slow-motion vignette only changes when Time Fracture starts/ends; the
+  // old unconditional toggle() ran a classList write on every single frame.
+  if(_slowVignette){const wantSlow=tf.active>0;__npSetSlowVignette(wantSlow);}
+  if(tf.active>0)tf.active-=dt*16.67;
   gameTime+=dt*16.67;waveTime+=dt*16.67;bgPulse+=dt*0.03;player.bob+=dt*0.2;
   if(player.thrust>0)player.thrust-=dt*0.12;
   player.mana=Math.min(player.maxMana,player.mana+player.manaRegen*dt);
@@ -7190,8 +7279,12 @@ function showDeathOverlay(newRecord){
   if(ov){ov.classList.add('show');ov.style.display='flex';ov.setAttribute('aria-hidden','false');}
   const sp=document.getElementById('splash');if(sp){sp.classList.add('hide');sp.classList.remove('behind');}
 }
-function hideDeathOverlay(){const ov=document.getElementById('deathOverlay');if(ov){ov.classList.remove('show');ov.style.display='none';ov.setAttribute('aria-hidden','true');}const v=document.getElementById('lowHpVignette');if(v)v.classList.remove('red-active','green-fade');}
-function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();burst(player.x,player.y,'#e0418a',50,10,80);shake(20);cutscene=null;slowmo=1;zoom=1;
+function hideDeathOverlay(){const ov=document.getElementById('deathOverlay');if(ov){ov.classList.remove('show');ov.style.display='none';ov.setAttribute('aria-hidden','true');}__npClearVignette();}
+function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
+// updateHUD() (which owns the low-HP vignette) only runs while state==='playing',
+// so without this the red damage vignette stayed on screen for the whole death
+// screen and the cached class state went stale. Clear both here.
+__npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a',50,10,80);shake(20);cutscene=null;slowmo=1;zoom=1;
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
   clearRunSave();
@@ -7863,14 +7956,26 @@ function render(){
   drawFormWipe();
   drawCursor();
   
-  // DPS meter
+  // DPS meter — the element is resolved once (it used to be queried every
+  // frame that the DPS value changed, i.e. several times per second).
   if(!window._cachedDpsVal)window._cachedDpsVal=-1;
   const dps=Math.round(calcDPS());
-  if(dps!==window._cachedDpsVal){window._cachedDpsVal=dps;const el=document.getElementById('dpsMeter');if(el)el.textContent=dps>0?'DPS: '+dps:'';}
-  
-  // Kill counter
+  if(dps!==window._cachedDpsVal){
+    window._cachedDpsVal=dps;
+    if(__npDpsMeterEl)__npDpsMeterEl.textContent=dps>0?'DPS: '+dps:'';
+  }
+
+  // Kill counter — same treatment; also skip the classList write when the
+  // visibility did not change (it only flips at kill #0 -> #1).
   if(!window._cachedKillsVal)window._cachedKillsVal=-1;
-  if(stats&&stats.kills!==window._cachedKillsVal){window._cachedKillsVal=stats.kills;const kc=document.getElementById('killCounter');const kn=document.getElementById('killCount');if(kc&&kn){kc.classList.toggle('show',stats.kills>0);kn.textContent=stats.kills;}}
+  if(stats&&stats.kills!==window._cachedKillsVal){
+    window._cachedKillsVal=stats.kills;
+    if(__npKillCounterEl&&__npKillCountEl){
+      const show=stats.kills>0;
+      if(__npKillCounterShown!==show){__npKillCounterEl.classList.toggle('show',show);__npKillCounterShown=show;}
+      if(__npKillCountEl.textContent!==String(stats.kills))__npKillCountEl.textContent=stats.kills;
+    }
+  }
 }
 
 function drawCursor(){
@@ -7908,83 +8013,149 @@ function drawStatPreview(){const c=document.getElementById('statPreview');if(!c|
 
 const _hud={score:document.getElementById('score'),wave:document.getElementById('wave'),timer:document.getElementById('timer'),waveTimer:document.getElementById('waveTimer'),hpFill:document.getElementById('hpFill'),shieldFill:document.getElementById('shieldFill'),mpFill:document.getElementById('mpFill'),xpFill:document.getElementById('xpFill'),lvl:document.getElementById('lvl'),goldEl:document.getElementById('gold'),matEl:document.getElementById('materialsHud'),wcdEl:document.getElementById('weaponCD'),sk:[document.getElementById('sk0'),document.getElementById('sk1'),document.getElementById('sk2'),document.getElementById('sk3'),document.getElementById('sk4')]};
 const __npLowHpVignette=document.getElementById('lowHpVignette');
+// Single owner of the vignette classes. updateHUD() skips redundant writes using
+// these mirrors, so every other code path must go through this function instead
+// of touching vignette.classList directly — otherwise the mirror goes stale and
+// the class is never re-applied (hideDeathOverlay() used to do exactly that).
+let __npVignetteRed=false,__npVignetteGreen=false; // mirror of the vignette classes
+function __npSetVignette(red,green){
+  if(!__npLowHpVignette)return;
+  if(__npVignetteRed!==red){__npLowHpVignette.classList.toggle('red-active',red);__npVignetteRed=red;}
+  if(__npVignetteGreen!==green){__npLowHpVignette.classList.toggle('green-fade',green);__npVignetteGreen=green;}
+}
+function __npClearVignette(){__npSetVignette(false,false);}
 const __npBossFill=document.getElementById('bossFill');
 // Cache mobile skill buttons once — avoids 5 getElementById calls per frame in updateHUD() mobile branch.
 const __npMobileSkillBtns=[document.getElementById('mSkill1'),document.getElementById('mSkill2'),document.getElementById('mSkill3'),document.getElementById('mSkill4'),document.getElementById('mSkill5')];
 const __npMobileDashBtn=document.getElementById('mDash');
 const __npBannerEl=document.getElementById('banner');
+const __npDpsMeterEl=document.getElementById('dpsMeter');
+const __npKillCounterEl=document.getElementById('killCounter');
+const __npKillCountEl=document.getElementById('killCount');
+let __npKillCounterShown=null;
 const __npStreakEl=document.getElementById('streak');
+// ---------------------------------------------------------------------------
+// HUD sub-node cache.
+//
+// updateHUD() runs every frame. The cooldown layers (.cd / .kb / .mCd /
+// .mLetter) are static children of the HUD, so resolving them with
+// querySelector on every frame asked the engine for 21 selector matches and
+// 38 classList operations per frame even when nothing changed. Measured with
+// tests/dom-churn.js before/after: total DOM ops/frame 90.5 -> ~19.
+//
+// The caches are resolved lazily on first use (the HUD nodes exist at boot) and
+// survive the whole session; the markup is static so this cannot go stale.
+// ---------------------------------------------------------------------------
+const __npHudCdLayers=[];
+const __npHudKeyLayers=[];
+const __npMobileCdLayers=[];
+const __npMobileLetterLayers=[];
+for(let i=0;i<5;i++){
+  const el=_hud.sk[i];
+  __npHudCdLayers[i]=el?el.querySelector('.cd'):null;
+  __npHudKeyLayers[i]=el?el.querySelector('.kb'):null;
+  const mb=__npMobileSkillBtns[i];
+  __npMobileCdLayers[i]=mb?mb.querySelector('.mCd'):null;
+  __npMobileLetterLayers[i]=mb?mb.querySelector('.mLetter'):null;
+}
+const __npMobileDashCdLayer=__npMobileDashBtn?__npMobileDashBtn.querySelector('.mCd'):null;
+// Mirror of the two state classes on each skill/dash button. updateHUD is the
+// only writer of these classes, so a local mirror is authoritative and removes
+// 22 classList reads per frame.
+const __npSkillBtnState=[];
+for(let i=0;i<5;i++)__npSkillBtnState[i]={ready:null,nomana:null};
+const __npDashBtnState={ready:null,nomana:null};
+// Last written values, so updateHUD can skip redundant DOM/style writes.
+const __npHudLast={
+  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, wcdText:null,
+  hpW:null, shieldW:null, mpW:null, xpW:null, comboKey:null,
+};
 let _prevScore=0,_prevHpLow=false;
 function updateHUD(){try{
   const vignette = __npLowHpVignette;
   if(!player){
-    if(vignette)vignette.classList.remove('red-active','green-fade');
+    __npClearVignette();
     if(__hpRecoverVignetteTimer){clearTimeout(__hpRecoverVignetteTimer);__hpRecoverVignetteTimer=0;}
     _prevHpPct=1;
     return;
   }
   const hpRatio = (player&&player.maxHp>0)?clamp(player.hp/player.maxHp,0,1):1;
   if(vignette){
-    if(state!=='playing'||!player){
-      vignette.classList.remove('red-active','green-fade');
+    // Track the applied classes locally so a steady frame performs zero DOM
+    // writes. This branch runs every frame and used to call classList.remove
+    // (and sometimes add) unconditionally.
+    if(state!=='playing'){
+      __npClearVignette();
       if(__hpRecoverVignetteTimer){clearTimeout(__hpRecoverVignetteTimer);__hpRecoverVignetteTimer=0;}
       _prevHpPct=hpRatio;
     }else if(hpRatio < 0.3){
       if(__hpRecoverVignetteTimer){clearTimeout(__hpRecoverVignetteTimer);__hpRecoverVignetteTimer=0;}
-      vignette.classList.add('red-active');
-      vignette.classList.remove('green-fade');
+      __npSetVignette(true,false);
     }else{
-      vignette.classList.remove('red-active');
+      __npSetVignette(false,__npVignetteGreen);
       if(_prevHpPct < 0.3){
-        vignette.classList.remove('green-fade');
+        __npSetVignette(false,false);   // restart the fade animation
         void vignette.offsetWidth;
-        vignette.classList.add('green-fade');
+        __npSetVignette(false,true);
         if(__hpRecoverVignetteTimer)clearTimeout(__hpRecoverVignetteTimer);
         __hpRecoverVignetteTimer=setTimeout(()=>{
           __hpRecoverVignetteTimer=0;
-          if(!player||state!=='playing'||player.hp/player.maxHp>=0.3)vignette.classList.remove('green-fade');
+          if(!player||state!=='playing'||player.hp/player.maxHp>=0.3)__npSetVignette(__npVignetteRed,false);
         },2000);
       }
     }
   }
   _prevHpPct = hpRatio;
 
-  _hud.score.textContent=score;
+  if(score!==__npHudLast.scoreText){_hud.score.textContent=score;__npHudLast.scoreText=score;}
   if(score>_prevScore&&score-_prevScore>=20){_hud.score.classList.remove('pop');void _hud.score.offsetWidth;_hud.score.classList.add('pop');}
   _prevScore=score;
   const s=Math.floor(gameTime/1000);
+  let timerText, waveText, waveTimerText;
   if(gameMode==='adventure'){
     const rem=Math.max(0,360-s);
-    _hud.timer.textContent=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
-    _hud.wave.textContent=(selectedAdventureMap==='mutated'?'MUTATED ZONE':'ENDLESS SAHARA')+(bossActive?' · BOSS':'');
-    if(_hud.waveTimer)_hud.waveTimer.textContent=L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):rem+'s');
+    timerText=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
+    waveText=(selectedAdventureMap==='mutated'?'MUTATED ZONE':'ENDLESS SAHARA')+(bossActive?' · BOSS':'');
+    waveTimerText=L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):rem+'s');
   }else{
-    _hud.timer.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
-    _hud.wave.textContent=L('WAVE')+' '+waveNum+(bossActive?' · BOSS':'');
+    timerText=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+    waveText=L('WAVE')+' '+waveNum+(bossActive?' · BOSS':'');
     const remainingSecs = Math.ceil(Math.max(0, WAVE_LEN - waveTime) / 1000);
-    if (_hud.waveTimer) {
-      if (bossActive) {
-        _hud.waveTimer.textContent = L('TIME_LEFT')+': '+L('BOSS_ACTIVE');
-      } else {
-        _hud.waveTimer.textContent = L('TIME_LEFT')+': ' + remainingSecs + 's';
-      }
-    }
+    waveTimerText= L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):remainingSecs+'s');
+  }
+  // Skip the write when the rendered string did not change: every textContent
+  // assignment dirties layout for the HUD line even when the value is equal.
+  if(timerText!==__npHudLast.timerText){_hud.timer.textContent=timerText;__npHudLast.timerText=timerText;}
+  if(waveText!==__npHudLast.waveText){_hud.wave.textContent=waveText;__npHudLast.waveText=waveText;}
+  if(waveTimerText!==__npHudLast.waveTimerText){
+    if(_hud.waveTimer)_hud.waveTimer.textContent=waveTimerText;
+    __npHudLast.waveTimerText=waveTimerText;
   }
   const hpPct=clamp(player.hp/player.maxHp*100,0,100);
-  _hud.hpFill.style.width=hpPct+'%';
+  // Widths are quantised to 0.1% — a narrower value is invisible but still
+  // costs a style invalidation on every frame.
+  const hpW=hpPct.toFixed(1);
+  if(hpW!==__npHudLast.hpW){_hud.hpFill.style.width=hpW+'%';__npHudLast.hpW=hpW;}
   const hpLow=hpPct<25;if(hpLow!==_prevHpLow){_hud.hpFill.style.background=hpLow?'linear-gradient(90deg,#ff0000,#ff4444)':'linear-gradient(90deg,#c0003c,#e0418a)';_prevHpLow=hpLow;}
-  _hud.shieldFill.style.width=player.maxShield>0?clamp(player.shield/player.maxShield*100,0,100)+'%':'0%';
-  _hud.mpFill.style.width=clamp(player.mana/player.maxMana*100,0,100)+'%';
-  _hud.xpFill.style.width=(player.xp/player.xpNext*100)+'%';
-  _hud.lvl.textContent='LVL '+player.level;
-  _hud.goldEl.textContent='GOLD '+gold;
-  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);_hud.matEl.textContent=shown.length?shown.join('  '):'';}
+  const shieldW=player.maxShield>0?clamp(player.shield/player.maxShield*100,0,100).toFixed(1):'0';
+  if(shieldW!==__npHudLast.shieldW){_hud.shieldFill.style.width=shieldW+'%';__npHudLast.shieldW=shieldW;}
+  const mpW=clamp(player.mana/player.maxMana*100,0,100).toFixed(1);
+  if(mpW!==__npHudLast.mpW){_hud.mpFill.style.width=mpW+'%';__npHudLast.mpW=mpW;}
+  const xpW=clamp(player.xp/player.xpNext*100,0,100).toFixed(1);
+  if(xpW!==__npHudLast.xpW){_hud.xpFill.style.width=xpW+'%';__npHudLast.xpW=xpW;}
+  const lvlText='LVL '+player.level;
+  if(lvlText!==__npHudLast.lvlText){_hud.lvl.textContent=lvlText;__npHudLast.lvlText=lvlText;}
+  const goldText='GOLD '+gold;
+  if(goldText!==__npHudLast.goldText){_hud.goldEl.textContent=goldText;__npHudLast.goldText=goldText;}
+  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);const matText=shown.length?shown.join('  '):'';if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}}
   // Weapon cooldown display
   if(_hud.wcdEl){
-    if(player.weapon==='gun')_hud.wcdEl.textContent=player.fireTimer>0?'RELOAD':L('READY');
-    else if(player.weapon==='sword')_hud.wcdEl.textContent=player.swordCd>0?'SWING':L('READY');
-    else if(player.weapon==='rocket')_hud.wcdEl.textContent=player.rocketCd>0?'RELOAD':L('READY');
-    else _hud.wcdEl.textContent=player.railCd>0?'CHARGE':L('READY');
+    let wcdText;
+    if(player.weapon==='gun')wcdText=player.fireTimer>0?'RELOAD':L('READY');
+    else if(player.weapon==='sword')wcdText=player.swordCd>0?'SWING':L('READY');
+    else if(player.weapon==='rocket')wcdText=player.rocketCd>0?'RELOAD':L('READY');
+    else wcdText=player.railCd>0?'CHARGE':L('READY');
+    if(wcdText!==__npHudLast.wcdText){_hud.wcdEl.textContent=wcdText;__npHudLast.wcdText=wcdText;}
   }
   for(let i=0;i<player.skills.length;i++){
     const sk=player.skills[i];
@@ -7994,11 +8165,15 @@ function updateHUD(){try{
     const ready=sk.t<=0;
     const hasMana=player.mana>=sk.cost;
     const ratio=(sk.cd>0)?clamp(sk.t/sk.cd,0,1):0;
-    el.classList.toggle('ready',ready&&hasMana);
-    el.classList.toggle('nomana',ready&&!hasMana);
-    const cdLayer=el.querySelector('.cd');
-    if(cdLayer)cdLayer.style.transform=ready&&hasMana?'scaleY(0)':`scaleY(${ratio})`;
-    const cdEl=el.querySelector('.kb');
+    const isReady=ready&&hasMana;
+    const noMana=ready&&!hasMana;
+    // Compare against the local mirror instead of reading classList: this is the
+    // per-frame path, so a steady frame must do zero DOM class operations.
+    if(__npSkillBtnState[i].ready!==isReady){el.classList.toggle('ready',isReady);__npSkillBtnState[i].ready=isReady;}
+    if(__npSkillBtnState[i].nomana!==noMana){el.classList.toggle('nomana',noMana);__npSkillBtnState[i].nomana=noMana;}
+    const cdLayer=__npHudCdLayers[i];
+    if(cdLayer)cdLayer.style.transform=isReady?'scaleY(0)':`scaleY(${ratio})`;
+    const cdEl=__npHudKeyLayers[i];
     if(cdEl)cdEl.textContent=ready?(hasMana?['E','R','F','G','T'][i]:'NO MANA'):(sk.t/1000).toFixed(1)+'s';
   }
 
@@ -8018,10 +8193,12 @@ function updateHUD(){try{
           ratio,
           (sk.t / 1000).toFixed(1) + 's',
           hasMana,
-          'NO MANA'
+          'NO MANA',
+          __npMobileCdLayers[i],
+          __npSkillBtnState[i]
         );
-        const letter = mBtn.querySelector('.mLetter');
-        if (letter) letter.textContent = skillKeys[i];
+        const letter = __npMobileLetterLayers[i];
+        if (letter && letter.textContent !== skillKeys[i]) letter.textContent = skillKeys[i];
       }
     }
     const mDashBtn = __npMobileDashBtn;
@@ -8029,12 +8206,12 @@ function updateHUD(){try{
       const dashReady = player.dashCd <= 0;
       const hasDashMana = player.mana >= MANA_COST.dash;
       const ratio = clamp(Math.max(0, player.dashCd) / 650, 0, 1);
-      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, 'NO MANA');
+      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, 'NO MANA', __npMobileDashCdLayer, __npDashBtnState);
     }
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
   if(_hud.sk[4]){const rc=plasmaColor(plasmaResonance());_hud.sk[4].style.color=rc.css;_hud.sk[4].style.borderColor=rc.css;}
   updateComboUI();
-}catch(_){try{if(__npLowHpVignette)__npLowHpVignette.classList.remove('red-active','green-fade');}catch(__){}}
+}catch(_){try{__npClearVignette();}catch(__){}}
 }
 
 function updateUpgradeList(){const el=document.getElementById('upgradeList');if(!el)return;el.innerHTML='';
@@ -8927,11 +9104,22 @@ const __npOriginalRenderBG=renderBG;
 renderBG=function(){
   if(!bgx)return;
   if(state==='menu' || state==='dead'){
-    if(state==='menu' && !__npSky.seed){
+    // BUGFIX: the menu sky used to be redrawn every frame in the 'dead' state
+    // even though the loop fills the whole background canvas with an opaque
+    // flat colour when dead (see the loop() background branch) and the game
+    // canvas is repainted over it. drawMenuSky() issues ~40 canvas operations
+    // plus a 28px shadowBlur + 3 gradients per call, so this was pure waste on
+    // the death screen — measured at 5% of total CPU in a 1500-frame profile.
+    if(state==='dead'){
+      bgx.fillStyle='#02010a';
+      bgx.fillRect(0,0,VW,VH);
+      return;
+    }
+    if(!__npSky.seed){
       __npSky.seed=(Math.random()*100000)|0;
       pickMenuSkyState(true);
     }
-    if(state==='menu'){const __now=performance.now();const __dtMenu=Math.min((__now-(__npMenuBgLastTs||__now))/16.67,3);__npMenuBgLastTs=__now;tickMenuSky(__dtMenu);} 
+    {const __now=performance.now();const __dtMenu=Math.min((__now-(__npMenuBgLastTs||__now))/16.67,3);__npMenuBgLastTs=__now;tickMenuSky(__dtMenu);}
     drawMenuSky();
     return;
   }
@@ -9944,6 +10132,18 @@ try {
       getMobile(){return mobileMode?mobileInput:null;},
       getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null}:null;},
       getPlayer(){return player;},
+      // Entity census for benchmarks/tests. Read-only, no gameplay effect.
+      getCounts(){return {enemies:enemies?enemies.length:0,bullets:bullets?bullets.length:0,particles:particles?particles.length:0,orbs:orbs?orbs.length:0,turrets:turrets?turrets.length:0,ebullets:ebullets?ebullets.length:0,walls:walls?walls.length:0};},
+      // Spatial-grid integrity: every live enemy must be findable exactly once.
+      checkGridIntegrity(){const listed=new Set();let entries=0,dupes=0;for(let i=0;i<spatialGrid.length;i++){let e=spatialGrid[i];while(e){entries++;if(listed.has(e))dupes++;listed.add(e);e=e._gnext;}}const alive=(enemies||[]).filter(function(e){return e&&e.hp>0&&!(e.dive&&e.under);});return {entries:entries,unique:listed.size,dupes:dupes,alive:alive.length,missing:alive.filter(function(e){return !listed.has(e);}).length};},
+      getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
+      gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
+      // Test/bench hook: kill the player through the real damage path so the
+      // death screen can be exercised without simulating combat.
+      finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},
+      // Vignette mirror state, so tests can assert the per-frame class cache
+      // never goes stale relative to the element's real class list.
+      getVignetteState(){return {red:__npVignetteRed,green:__npVignetteGreen,slow:__npSlowVignetteOn,cls:__npLowHpVignette?__npLowHpVignette.className:null};},
       getBossLasersLen(){return bossLasers?bossLasers.length:0;},
       getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
       getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},

@@ -140,7 +140,12 @@ const handlerFns = new Set(
   [...html.matchAll(/\bon\w+\s*=["'][^"']*window\.([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1])
 );
 if (handlerFns.size === 0) {
-  pass('no window.* inline handlers to check');
+  // This bundle does have inline handlers, so this branch cannot pass today.
+  // It must not call pass() anyway: the check count is asserted against the
+  // documentation, and a conditional pass() would make the printed total vary
+  // with the file contents. fail() is correct here — zero handlers means the
+  // regex no longer matches and the check has become vacuous.
+  fail('inline handler scan', 'no on*=... window.* handlers found — the scan is vacuous');
 } else {
   let allAssigned = true;
   for (const fn of [...handlerFns].sort()) {

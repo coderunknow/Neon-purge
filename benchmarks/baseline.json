@@ -1,0 +1,27 @@
+{
+  "generatedAt": "2026-12-08T16:06:43.794Z",
+  "node": "v22.22.3",
+  "repetitions": 2,
+  "note": "Lower is better for every metric listed here.",
+  "bootMs": 465.35768,
+  "menu": {
+    "mean": 0.23718822333333345
+  },
+  "combat": {
+    "mean": 0.5340207916666666,
+    "p95": 0.795515
+  },
+  "cycles": {
+    "mean": 21.8235462
+  },
+  "heapGrowthMB": 0.47568511962890625,
+  "domChurnPerFrame": {
+    "getElementById": 1.5,
+    "querySelector": 0,
+    "querySelectorAll": 0,
+    "classList": 3.5,
+    "attributes": 0,
+    "styleWrites": 3.533333333333333,
+    "total": 8.533333333333333
+  }
+}

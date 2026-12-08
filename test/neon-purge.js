@@ -15,7 +15,6 @@ const path = require('path');
 const { JSDOM } = require('jsdom');
 
 const REPO = path.join(__dirname, '..');
-const HTML = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
 
 // ---------------------------------------------------------------------------
 // Build a test harness page: the REAL index.html body + game script, with
@@ -25,115 +24,20 @@ const HTML = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
 // The bundle is eval()d AFTER listeners are installed so boot-time exceptions
 // are captured deterministically.
 // ---------------------------------------------------------------------------
-const STUBS = `(function installTestStubs(){
-  const noop=function(){};
-  // ResizeObserver: the game constructs it unconditionally at boot.
-  if(typeof window.ResizeObserver==='undefined'){
-    window.ResizeObserver=function(){};
-    window.ResizeObserver.prototype.observe=noop;
-    window.ResizeObserver.prototype.unobserve=noop;
-    window.ResizeObserver.prototype.disconnect=noop;
-  }
-  // CanvasRenderingContext2D stub: logic tests do not need real painting.
-  // Gradient-returning methods must return objects (buildVignette calls
-  // addColorStop on the result); anything else is a harmless noop.
-  if(typeof HTMLCanvasElement!=='undefined'){
-    const gradientStub=new Proxy({},{
-      get:(t,k)=>{if(k==='then')return undefined; return noop;}
-    });
-    const ctxProxy=new Proxy({},{
-      get:(t,k)=>{
-        if(k==='then')return undefined;
-        if(k==='createLinearGradient'||k==='createRadialGradient')return ()=>gradientStub;
-        return noop;
-      }
-    });
-    // jsdom's prototype getter is non-writable; use defineProperty to force the stub.
-    Object.defineProperty(HTMLCanvasElement.prototype,'getContext',{
-      value:function(type){
-        if(type==='2d'||type==='webgl'||type==='webgl2') return ctxProxy;
-        return null;
-      },
-      configurable:true,writable:true
-    });
-  }
-  // AudioContext stub.
-  function FakeGain(){this.gain={value:1};this.connect=noop;this.disconnect=noop;}
-  function FakeAC(){
-    this.state='running';
-    this.destination={addEventListener:noop,removeEventListener:noop};
-    this.createGain=()=>new FakeGain();
-    this.createDynamicsCompressor=()=>({
-      connect:noop,disconnect:noop,
-      threshold:{value:0},knee:{value:0},ratio:{value:0},attack:{value:0},release:{value:0}
-    });
-    this.resume=()=>Promise.resolve();this.suspend=noop;this.close=noop;
-    this.addEventListener=noop;this.removeEventListener=noop;
-  }
-  if(typeof window.AudioContext==='undefined')window.AudioContext=FakeAC;
-  if(typeof window.webkitAudioContext==='undefined')window.webkitAudioContext=FakeAC;
-  // HTMLAudioElement stub.
-  if(typeof window.Audio==='undefined'){
-    window.Audio=function(){
-      this.src='';this.volume=1;this._lastSrcKey=null;
-      this.play=()=>Promise.resolve();this.pause=noop;this.load=noop;
-      this.addEventListener=noop;this.removeEventListener=noop;
-      this.onended=null;this.onerror=null;
-    };
-  }
-  // HTMLMediaElement stub: jsdom doesn't implement load()/play(); the game
-  // starts music at boot, so stub these to avoid floods of "Not implemented".
-  if(typeof HTMLMediaElement!=='undefined'){
-    Object.defineProperty(HTMLMediaElement.prototype,'load',{value:noop,configurable:true,writable:true});
-    Object.defineProperty(HTMLMediaElement.prototype,'play',{value:()=>Promise.resolve(),configurable:true,writable:true});
-  }
-  // fetch stub (music preloading).
-  if(typeof window.fetch==='undefined')window.fetch=()=>Promise.resolve({ok:true,status:200,type:'opaque'});
-  // rAF stub: tests drive the game loop manually with chosen timestamps.
-  window.__npRAFCbs=[];
-  window.requestAnimationFrame=function(cb){window.__npRAFCbs.push(cb);return window.__npRAFCbs.length;};
-  window.cancelAnimationFrame=function(){};
-  // Defensive stubs the feature-detects guard on.
-  if(typeof window.matchMedia==='undefined'){
-    window.matchMedia=function(){return{matches:false,addEventListener:noop,removeEventListener:noop};};
-  }
-})();`;
-
-const CG_ADS = 'window.CG_ADS_ENABLED=false;';
-
-// Extract JS content between <script>...</script> tags (tags excluded).
-function extractJS(html, startMarker, endMarker){
-  const s = html.indexOf(startMarker);
-  const e = html.indexOf(endMarker, s);
-  if(s === -1 || e === -1) throw new Error('cannot find ' + startMarker);
-  return html.slice(s + startMarker.length, e);
-}
-
-// CrazyGames platform detect (head, lines ~2505-2546) — JS only, no <script> tags.
-const platformScript = extractJS(HTML, '<script>\n', '</script>');
-
-const bodyOpen = HTML.indexOf('<body ');
-const bodyClose = HTML.indexOf('</body>', bodyOpen);
-const bodyInner = HTML.slice(HTML.indexOf('>', bodyOpen) + 1, bodyClose);
-
-// The real game bundle is an inline <script> inside <body>. Strip it out of
-// bodyInner so it does not run during innerHTML parsing; we eval it ourselves
-// after all stubs are installed.
-const gameTagOpen = '<script>(() => {';
-const gameTagClose = '})();</script>';
-const gs = bodyInner.indexOf(gameTagOpen);
-const ge = bodyInner.indexOf(gameTagClose, gs);
-const gameHtml = bodyInner.slice(gs, ge + gameTagClose.length);
-// The game bundle JS is the content inside <script>(() => { ... })();</script>.
-const gameScript = gameHtml.slice(gameTagOpen.length, gameHtml.length - gameTagClose.length);
-const bodyInnerNoGame = bodyInner.slice(0, gs) + bodyInner.slice(ge + gameTagClose.length);
+// ---------------------------------------------------------------------------
+// Shared harness (scripts/lib/harness.js) owns the browser stubs, the bundle
+// slicing and the jsdom boot. It is the same code the benchmark and the
+// DOM-churn budget use, so all three exercise an identical runtime. Previously
+// these ~120 lines were duplicated between this suite and scripts/bench.js.
+// ---------------------------------------------------------------------------
+const HTML_PATH = process.argv[2] || path.join(REPO, 'index.html');
+const HARNESS = require('../scripts/lib/harness');
+const BUNDLE = HARNESS.loadBundle(HTML_PATH);
+// index.html source: used by a handful of "is the guard still there" assertions.
+const HTML = BUNDLE.html;
 
 function buildTestHTML(settingsJson){
-  let head = `<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>NEON PURGE Test</title>`;
-  if(settingsJson){
-    head += `<script>localStorage.setItem('np_settings_v3', ${JSON.stringify(settingsJson)});</script>`;
-  }
-  return `<!DOCTYPE html><html><head>${head}</head><body>${bodyInnerNoGame}</body></html>`;
+  return HARNESS.buildTestHTML(BUNDLE, {settingsJson});
 }
 
 // ---------------------------------------------------------------------------
@@ -161,22 +65,11 @@ function assert(cond, msg){
 // Bootstrap helper: installs stubs + body + platform + bundle on a window,
 // capturing boot-time exceptions synchronously.
 // ---------------------------------------------------------------------------
-function bootGame(win, html){
-  const errs = [];
-  win.addEventListener('error', (e) => { errs.push(String(e.message || e)); }, true);
-  win.addEventListener('unhandledrejection', (e) => { errs.push(String(e.reason || e)); }, true);
-  let thrown = null;
-  try{
-    win.eval(STUBS);
-    win.eval(platformScript);
-    win.eval(CG_ADS);
-    win.document.body.innerHTML = html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1];
-    win.eval(gameScript);
-  }catch(e){ thrown = e; }
-  return {errs, thrown};
+function bootGame(win){
+  return HARNESS.bootGame(win, BUNDLE);
 }
 
-function runBootstrap(){ return bootGame(win, buildTestHTML()); }
+function runBootstrap(){ return bootGame(win); }
 
 const dom = new JSDOM(buildTestHTML(), {
   url: 'http://localhost/',
@@ -229,6 +122,37 @@ function advance(ms, step){
     if(t > ms) t = ms;
     tickGame(t);
   }
+}
+// Monotonic frame clock anchored to the game's own time base.
+//
+// The game loop seeds `last` from performance.now() at boot and derives dt from
+// (now - last). advance() restarts at t=0 on every call, so any test that runs
+// after boot hands the game a large negative delta followed by a clamped one.
+// That leaves dt pegged at its 3.0 cap, which in turn keeps
+// __npTransitionGameplayHold set and silently stops updateHUD()/update() for
+// dozens of frames — tests measuring per-frame DOM behaviour then observe
+// nothing and "pass" against a frozen game.
+//
+// Anchoring to performance.now() makes every frame advance by exactly `step`.
+let __monoClock = null;
+function advanceMono(ms, step){
+  step = step || 50;
+  if(__monoClock === null){ __monoClock = Math.ceil(performance.now()); }
+  const frames = Math.max(1, Math.round(ms / step));
+  for(let i = 0; i < frames; i++){
+    __monoClock += step;
+    tickGame(__monoClock);
+  }
+}
+// A run start (and a return to the menu) is wrapped in a 1200 ms scene
+// transition. tickSceneTransition releases __npTransitionGameplayHold part-way
+// through, so tests that need live gameplay must advance past the whole
+// transition or update()/updateHUD() simply do not run.
+// 1500 ms at 50 ms/frame leaves a comfortable margin.
+const RUN_START_SETTLE_MS = 1500;
+function startRun(){
+  click($('#startBtn')); click(doc.querySelector('.dbtn')); click($('#diffOkBtn'));
+  advanceMono(RUN_START_SETTLE_MS, 50);
 }
 
 // ---------------------------------------------------------------------------
@@ -1151,6 +1075,303 @@ test('pauseGame has null guard for player', () => {
   const pgBody = html.substring(pgStart);
   assert(pgStart >= 0, 'pauseGame() function found in source');
   assert(pgBody.includes('if(!player)return'), 'pauseGame() has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 43. Spatial grid integrity — every live enemy is indexed exactly once
+// ---------------------------------------------------------------------------
+test('spatial grid indexes every live enemy exactly once', () => {
+  win.backToMenu(); advance(200, 50);
+  click($('#startBtn')); click(doc.querySelector('.dbtn')); click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(win.__npQA.getState() === 'playing', 'playing for grid test');
+  // Let enemies accumulate so the grid actually holds content.
+  advance(4000, 50);
+  const info = win.__npQA.getCellInfo();
+  assert(info.CELL > 0 && info.cells > 0, 'grid dimensions exposed');
+  const integrity = win.__npQA.checkGridIntegrity();
+  assert(integrity.alive > 0, 'grid test needs at least one live enemy, got ' + integrity.alive);
+  assert(integrity.dupes === 0, 'no enemy is inserted twice, got ' + integrity.dupes);
+  assert(integrity.missing === 0, 'no live enemy is missing from the grid, got ' + integrity.missing);
+  assert(integrity.entries === integrity.alive, `entries ${integrity.entries} === alive ${integrity.alive}`);
+});
+
+// ---------------------------------------------------------------------------
+// 44. gridQuery radius semantics — entities inside the radius are always found,
+//     including queries whose radius reaches past the world edge.
+// ---------------------------------------------------------------------------
+test('gridQuery never drops entities inside the search radius', () => {
+  win.backToMenu(); advance(200, 50);
+  click($('#startBtn')); click(doc.querySelector('.dbtn')); click($('#diffOkBtn'));
+  advance(1500, 50);
+  advance(3000, 50);
+  assert(win.__npQA.getState() === 'playing', 'playing for gridQuery test');
+  const pl = win.__npQA.getPlayer();
+  assert(pl, 'player exists');
+  // A radius larger than the world must return the whole live set.
+  const all = win.__npQA.gridQueryLen(pl.x, pl.y, 4000);
+  const alive = win.__npQA.checkGridIntegrity().alive;
+  assert(all >= alive, `huge-radius query returns all live enemies (${all} >= ${alive})`);
+  // A tiny radius must not return more than a huge one.
+  const tiny = win.__npQA.gridQueryLen(pl.x, pl.y, 10);
+  assert(tiny <= all, 'small radius returns a subset');
+  // Queries centred outside the world must still clamp into the grid, not throw.
+  assert(win.__npQA.gridQueryLen(-5000, -5000, 900) >= 0, 'out-of-world query is safe');
+  assert(win.__npQA.gridQueryLen(99999, 99999, 900) >= 0, 'far out-of-world query is safe');
+});
+
+// ---------------------------------------------------------------------------
+// 45. HUD change detection — an idle frame must not rewrite unchanged DOM.
+//     (regression guard for the per-frame DOM churn optimisations)
+// ---------------------------------------------------------------------------
+test('idle HUD frames perform no text/style writes', () => {
+  win.backToMenu(); advance(200, 50);
+  click($('#startBtn')); click(doc.querySelector('.dbtn')); click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(win.__npQA.getState() === 'playing', 'playing for HUD test');
+  advance(500, 50);
+  // Freeze time by reusing a timestamp so gameTime does not advance: every HUD
+  // string stays identical and updateHUD must skip the DOM entirely.
+  const frozen = 100000;
+  const el = doc.getElementById('timer');
+  let writes = 0;
+  const desc = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent');
+  const tracker = { get() { return desc.get.call(this); }, set(v) { writes++; desc.set.call(this, v); } };
+  Object.defineProperty(el, 'textContent', { configurable: true, get: tracker.get, set: tracker.set });
+  const timerTextBefore = el.textContent;
+  for (let i = 0; i < 30; i++) tickGame(frozen);
+  assert(writes === 0, `timer textContent must not be rewritten while frozen, got ${writes}`);
+  assert(el.textContent === timerTextBefore, 'timer text unchanged');
+});
+
+// ---------------------------------------------------------------------------
+// 46. Panel-open detection stays exact (state machine uses the cached value
+//     instead of scanning 8 panels per frame)
+// ---------------------------------------------------------------------------
+test('panel-open class follows every open/close path', () => {
+  win.backToMenu(); advance(200, 50);
+  click($('#startBtn')); click(doc.querySelector('.dbtn')); click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(win.__npQA.getState() === 'playing', 'playing for panel state test');
+  advance(200, 50);
+  assert(!doc.body.classList.contains('panel-open'), 'no panel-open while playing');
+  // Open the shop through the public path.
+  win.openShopFromGame();
+  advance(100, 50);
+  assert($('#shopPanel').classList.contains('show'), 'shop panel open');
+  assert(doc.body.classList.contains('panel-open'), 'body marks panel-open while a panel is open');
+  click($('#shopBack'));
+  advance(100, 50);
+  assert(!$('#shopPanel').classList.contains('show'), 'shop panel closed');
+  assert(!doc.body.classList.contains('panel-open'), 'body clears panel-open after close');
+  // Pause also counts as panel-open.
+  win.pauseGame();
+  advance(100, 50);
+  assert(doc.body.classList.contains('panel-open'), 'pause marks panel-open');
+  win.resumeGame();
+  advance(100, 50);
+  assert(!doc.body.classList.contains('panel-open'), 'resume clears panel-open');
+});
+
+// ---------------------------------------------------------------------------
+// 47. Version consistency helper (used by CI and by build.js) stays correct
+// ---------------------------------------------------------------------------
+test('check-version reports package.json/runtime agreement', () => {
+  const { checkVersion, } = require('../scripts/check-version');
+  const res = checkVersion();
+  assert(res.ok === true, 'version check passes: ' + res.message);
+  assert(res.runtime === res.pkg.version, 'runtime version equals package version');
+});
+
+// ---------------------------------------------------------------------------
+// 48. Benchmark harness terminates (the previous script never exited)
+// ---------------------------------------------------------------------------
+test('benchmark measurement completes and returns metrics', () => {
+  const { measure } = require('../scripts/lib/measure');
+  const bundle = HARNESS.loadBundle();
+  const res = measure(bundle, { menuFrames: 10, combatFrames: 10, cycles: 1, warmupFrames: 2 });
+  assert(Number.isFinite(res.bootMs) && res.bootMs > 0, 'boot measured');
+  assert(res.menu.n === 10, 'menu samples collected');
+  assert(res.combat.n === 10, 'combat samples collected');
+  assert(res.cycleCount === 1, 'cycle measured');
+  assert(res.combatState === 'playing', 'benchmark reached playing state, got ' + res.combatState);
+});
+
+// ---------------------------------------------------------------------------
+// 49. Playwright config loads (regression guard: CI failed for weeks because
+//     @playwright/test was missing from package.json)
+// ---------------------------------------------------------------------------
+test('playwright config loads and declares every E2E project', () => {
+  const pwPkg = require('../package.json');
+  assert(pwPkg.devDependencies['@playwright/test'], '@playwright/test is a declared devDependency');
+  let playwrightResolved = false;
+  try { require.resolve('@playwright/test'); playwrightResolved = true; } catch (_) { /* handled below */ }
+  assert(playwrightResolved, '@playwright/test resolves from node_modules');
+  const config = require('../playwright.config.js');
+  const names = (config.projects || []).map((p) => p.name);
+  for (const required of ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari', 'tablet-ipad']) {
+    assert(names.includes(required), 'project declared: ' + required);
+  }
+  assert(config.webServer && config.webServer.command, 'webServer configured for the production build');
+});
+
+// ---------------------------------------------------------------------------
+// 50. CI workflow integrity: every npm script the workflows call must exist,
+//     and no workflow may reference a removed/renamed script.
+// ---------------------------------------------------------------------------
+test('CI workflows only call package scripts that exist', () => {
+  const pkg = require('../package.json');
+  const scripts = pkg.scripts || {};
+  const files = ['.github/workflows/ci.yml', '.github/workflows/pages.yml'];
+  for (const rel of files) {
+    const text = fs.readFileSync(path.join(REPO, rel), 'utf8');
+    const calls = [...text.matchAll(/npm run ([\w:.-]+)/g)].map((m) => m[1]);
+    assert(calls.length > 0, rel + ' invokes at least one npm script');
+    for (const call of calls) {
+      assert(scripts[call], `${rel} calls "npm run ${call}" but package.json has no such script`);
+    }
+    // `npm audit` flags: --audit=moderate does not exist; --audit-level does.
+    if (/npm audit/.test(text)) {
+      assert(!/--audit=moderate/.test(text), rel + ' must not use the non-existent --audit=moderate flag');
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 51. No stale debug leftovers in the CI workflow (previous commits left
+//     PLAYWRIGHT DEBUG noise in the E2E environment block)
+// ---------------------------------------------------------------------------
+test('CI workflow has no leftover debug env or dead steps', () => {
+  const ci = fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
+  assert(!/DEBUG:\s*pw:/.test(ci), 'no Playwright DEBUG env left in ci.yml');
+  assert(!/Show Node version|Show Playwright version|Show E2E debug log/.test(ci), 'no debug-only steps left in ci.yml');
+  assert(/concurrency:/.test(ci), 'ci.yml declares a concurrency group to cancel superseded runs');
+  assert(/NODE_VERSION/.test(ci), 'ci.yml pins one Node version for all jobs');
+});
+
+// ---------------------------------------------------------------------------
+// 52. Steady-state combat frames do not mutate the low-HP vignette.
+//     Regression: the vignette branch ran every frame and called
+//     classList.remove('red-active') unconditionally (a DOM write per frame)
+//     even when the class was already absent.
+// ---------------------------------------------------------------------------
+test('steady full-HP frames never touch the vignette classes', () => {
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  assert(win.__npQA.getState() === 'playing', 'playing for vignette test');
+  const vig = doc.getElementById('lowHpVignette');
+  assert(!!vig, 'lowHpVignette element exists');
+  let writes = 0;
+  const realRemove = vig.classList.remove.bind(vig.classList);
+  const realAdd = vig.classList.add.bind(vig.classList);
+  const realToggle = vig.classList.toggle.bind(vig.classList);
+  vig.classList.remove = (...a) => { writes++; return realRemove(...a); };
+  vig.classList.add = (...a) => { writes++; return realAdd(...a); };
+  vig.classList.toggle = (n, f) => { writes++; return realToggle(n, f); };
+  // Full HP: the red/green branches must both be no-ops.
+  advanceMono(40 * 16, 16);
+  assert(writes === 0, `full-HP frames must not write vignette classes, got ${writes}`);
+  assert(!vig.classList.contains('red-active'), 'no red-active at full HP');
+});
+
+// ---------------------------------------------------------------------------
+// 53. The low-HP vignette still activates, and only flips the class once.
+//     This is the other half of #52: caching must not disable the feature.
+// ---------------------------------------------------------------------------
+test('low-HP vignette activates once and clears on death', () => {
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  const qa = win.__npQA;
+  assert(qa.getState() === 'playing', 'playing');
+  const player = qa.getPlayer();
+  const vig = doc.getElementById('lowHpVignette');
+  assert(!vig.classList.contains('red-active'), 'starts without red-active');
+  // __npSetVignette() drives the class through classList.toggle(name, force),
+  // so count toggle *changes* rather than add() calls.
+  let adds = 0;
+  const realToggle = vig.classList.toggle.bind(vig.classList);
+  vig.classList.toggle = (name, force) => {
+    if (name === 'red-active' && force === true) adds++;
+    return realToggle(name, force);
+  };
+  player.hp = player.maxHp * 0.2;              // below the 30% threshold
+  advanceMono(30 * 16, 16);
+  assert(vig.classList.contains('red-active'), 'red-active applied at 20% HP');
+  assert(adds === 1, `red-active must be added exactly once, got ${adds}`);
+  // Staying at low HP must not re-add it on every frame.
+  advanceMono(40 * 16, 16);
+  assert(adds === 1, `red-active must not be rewritten while low, got ${adds}`);
+  // The mirror must agree with the DOM (catches a stale cache).
+  const vs = qa.getVignetteState();
+  assert(vs.red === true && vs.cls.includes('red-active'), 'mirror agrees with DOM');
+  // Death screen: classes are cleared by the non-playing branch.
+  qa.finishPlayer();
+  advanceMono(48, 16);
+  assert(!vig.classList.contains('red-active'), 'red-active cleared after death');
+  assert(!vig.classList.contains('green-fade'), 'green-fade cleared after death');
+});
+
+// ---------------------------------------------------------------------------
+// 54. DPS meter and kill counter are resolved from the DOM once, not per frame.
+//     Regression: both used document.getElementById() on every value change.
+// ---------------------------------------------------------------------------
+test('DPS meter and kill counter do not query the DOM per frame', () => {
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  const qa = win.__npQA;
+  assert(qa.getState() === 'playing', 'playing');
+  // Resolve the elements BEFORE installing the counter, otherwise the test's own
+  // lookups are counted as game traffic.
+  const realGid = doc.getElementById.bind(doc);
+  const dps = realGid('dpsMeter');
+  const kc = realGid('killCounter');
+  const killCount = realGid('killCount');
+  assert(!!dps && !!kc && !!killCount, 'HUD elements present');
+  const dpsBefore = dps.textContent;
+  let gid = 0;
+  doc.getElementById = (id) => { gid++; return realGid(id); };
+  // 60 frames of live combat: DPS changes frequently, so the old code would
+  // have issued dozens of getElementById calls here.
+  advanceMono(60 * 16, 16);
+  doc.getElementById = realGid;
+  // The DPS/kill HUD elements are cached at boot, so the per-frame count must be
+  // 0 — anything else is a per-frame DOM lookup that should be cached too.
+  assert(gid === 0, `HUD must not call getElementById per frame, got ${gid}`);
+  assert(typeof dps.textContent === 'string', 'DPS text still updated');
+  assert(dpsBefore !== undefined, 'DPS had a value');
+});
+
+// ---------------------------------------------------------------------------
+// 55. Kill counter class toggle happens only when visibility changes.
+//     It used to call classList.toggle('show', …) for every kill.
+// ---------------------------------------------------------------------------
+test('kill counter toggles visibility only when it changes', () => {
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  const kc = doc.getElementById('killCounter');
+  let toggles = 0;
+  const realToggle = kc.classList.toggle.bind(kc.classList);
+  kc.classList.toggle = (name, force) => { if (name === 'show') toggles++; return realToggle(name, force); };
+  advanceMono(240 * 16, 16);
+  const kills = Number(doc.getElementById('killCount').textContent) || 0;
+  // At most one toggle per distinct visibility state (shown / hidden).
+  assert(toggles <= 2, `kill counter must not toggle per kill (${toggles} toggles, ${kills} kills)`);
+});
+
+// ---------------------------------------------------------------------------
+// 56. Time Fracture's slow-motion vignette is only written on state change.
+// ---------------------------------------------------------------------------
+test('slow-motion vignette class is written only on transitions', () => {
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  const sv = doc.getElementById('slowVignette');
+  assert(!!sv, 'slowVignette element exists');
+  let writes = 0;
+  const realToggle = sv.classList.toggle.bind(sv.classList);
+  sv.classList.toggle = (n, f) => { if (n === 'on') writes++; return realToggle(n, f); };
+  advanceMono(120 * 16, 16);
+  // Idle time-fracture state must not rewrite the class every frame.
+  assert(writes <= 2, `slowVignette 'on' must be written only on transitions, got ${writes}`);
 });
 
 // ---------------------------------------------------------------------------

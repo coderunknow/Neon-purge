@@ -47,37 +47,31 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           echo "Manual deployment triggered via workflow_dispatch."
-          echo "Quality gates (smoke, unit tests, build, version check, audit) run below as part of this deploy job."
+          echo "Quality gates (lint, smoke, unit tests, DOM budget, bench gate, build, version, audit) run below."
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.15'
+          node-version: '22'
           cache: 'npm'
       - name: Install dependencies (reproducible, from committed lockfile)
         run: npm ci
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (jsdom + Node, 33 checks)
+      - name: Automated test suite (jsdom + Node)
         run: npm test
+      - name: DOM-churn budget
+        run: npm run test:perf
+      - name: Behavioural benchmark + regression gate
+        run: npm run bench:check
       - name: Production build + asset validation
         run: npm run build
       - name: Version consistency check
-        run: |
-          node -e '
-            const pkg=require("./package.json");
-            const fs=require("fs");
-            const html=fs.readFileSync("index.html","utf8");
-            const m=html.match(/const GAME_VERSION='"'"'([^'"'"']+)'"'"'/);
-            if(!m||m[1]!==pkg.version){
-              console.error("version mismatch: package.json="+pkg.version+(m?", index.html="+m[1]:" missing"));
-              process.exit(1);
-            }
-            console.log("version consistent:",pkg.version);
-          '
+        # Same script CI uses, so the check cannot drift between workflows.
+        run: npm run check:version
       - name: Dependency security audit
-        run: npm audit --audit=moderate
+        run: npm run audit
       - name: Upload production build artifact
         uses: actions/upload-pages-artifact@v3
         with:

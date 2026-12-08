@@ -1,200 +1,218 @@
-// NEON PURGE — headless simulation benchmark (jsdom + Node)
+// NEON PURGE — reproducible A/B benchmark runner.
 //
-// Measures the GAME-LOGIC cost per frame (update() throughput) plus boot and
-// sustained-run memory behavior. This is a HEADLESS PROXY: jsdom does not
-// paint, layout, or run a real browser engine, so these numbers are NOT
-// browser FPS, GPU time, input latency, or battery usage. Those metrics are
-// NOT MEASURABLE in this environment (no browser binaries available; see
-// docs/TESTING.md) and must be measured on real devices/CI with Playwright.
+//   node scripts/bench.js --target <index.html> [--repeat N] [--json out.json]
+//   node scripts/bench.js --ab <baseline.html> <candidate.html> [--repeat N]
 //
-// Baseline vs candidate: run this script on main (88b6982) and on the
-// candidate branch, then compare the summary blocks.
+// Design decisions (all in service of reproducibility):
+//   * Each repetition runs in a FRESH child process — no cross-run JIT heap,
+//     no GC carry-over, no rAF queue reuse.
+//   * The reported value per metric is the MEDIAN across repetitions, which is
+//     robust to a single slow pass on a shared CI box.
+//   * The child process always exits explicitly: the game loop re-arms rAF, so
+//     an un-terminated run would hang (the previous script had to be killed by
+//     timeout and its output was therefore never a reliable record).
+//   * Deterministic counters (DOM churn) are reported next to timings because
+//     they have no measurement noise at all.
 //
-// Usage: node scripts/bench.js [index.html path]   (defaults to ./index.html)
-//
-// Output: raw per-workload frame-time samples plus summary statistics.
+// HONEST SCOPE: jsdom headless proxy for logic + DOM-API cost. NOT browser FPS,
+// GPU time, paint cost, or input latency. See docs/TESTING.md.
 
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
-const { JSDOM } = require('jsdom');
+const { spawnSync } = require('child_process');
 
-const HTML_PATH = process.argv[2] || path.resolve(__dirname, '../index.html');
-const HTML = fs.readFileSync(HTML_PATH, 'utf8');
+const { loadBundle } = require('./lib/harness');
+const { measure, measureDomChurn, stats } = require('./lib/measure');
 
-const STUBS = `(function installTestStubs(){
-  const noop=function(){};
-  if(typeof window.ResizeObserver==='undefined'){
-    window.ResizeObserver=function(){};
-    window.ResizeObserver.prototype.observe=noop;
-    window.ResizeObserver.prototype.unobserve=noop;
-    window.ResizeObserver.prototype.disconnect=noop;
+const IS_CHILD = process.env.NP_BENCH_CHILD === '1';
+
+function parseArgs(argv) {
+  const args = { repeat: 3, target: null, json: null, ab: null, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
+  for (let i = 2; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => argv[++i];
+    if (a === '--repeat') args.repeat = Math.max(1, Number(next()) || 3);
+    else if (a === '--target') args.target = next();
+    else if (a === '--json') args.json = next();
+    else if (a === '--ab') { args.ab = [next(), next()]; }
+    else if (a === '--no-dom-churn') args.domChurn = false;
+    else if (a === '--menu-frames') args.menuFrames = Number(next()) || 300;
+    else if (a === '--combat-frames') args.combatFrames = Number(next()) || 600;
+    else if (a === '--cycles') args.cycles = Number(next()) || 15;
+    else if (a === '--help' || a === '-h') args.help = true;
+    else if (!a.startsWith('-') && !args.target) args.target = a;
   }
-  if(typeof HTMLCanvasElement!=='undefined'){
-    const gradientStub=new Proxy({}, { get:(t,k)=>{if(k==='then')return undefined; return noop;} });
-    const ctxProxy=new Proxy({}, { get:(t,k)=>{ if(k==='then')return undefined; if(k==='createLinearGradient'||k==='createRadialGradient')return ()=>gradientStub; return noop; } });
-    Object.defineProperty(HTMLCanvasElement.prototype,'getContext',{ value:function(type){ if(type==='2d'||type==='webgl'||type==='webgl2') return ctxProxy; return null; }, configurable:true,writable:true });
+  return args;
+}
+
+function median(values) {
+  const s = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  if (!s.length) return NaN;
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/**
+ * Run `repeat` isolated measurements and reduce them with the median.
+ * Best-of is deliberately NOT used: for latency it would cherry-pick.
+ */
+function runIsolated(htmlPath, opts, repeat) {
+  const runs = [];
+  for (let i = 0; i < repeat; i++) {
+    const child = spawnSync(
+      process.execPath,
+      [__filename, '--child-measure', htmlPath, '--menu-frames', String(opts.menuFrames),
+        '--combat-frames', String(opts.combatFrames), '--cycles', String(opts.cycles)],
+      { encoding: 'utf8', env: Object.assign({}, process.env, { NP_BENCH_CHILD: '1' }), timeout: 600000, maxBuffer: 32 * 1024 * 1024 }
+    );
+    if (child.status !== 0) {
+      throw new Error(`measurement run ${i + 1}/${repeat} failed (exit ${child.status})\n${child.stderr || ''}${child.stdout || ''}`);
+    }
+    const line = (child.stdout || '').trim().split('\n').filter(Boolean).pop();
+    let parsed;
+    try { parsed = JSON.parse(line); } catch (e) { throw new Error('unparsable child output: ' + line); }
+    runs.push(parsed);
   }
-  function FakeGain(){this.gain={value:1};this.connect=noop;this.disconnect=noop;}
-  function FakeAC(){
-    this.state='running'; this.destination={addEventListener:noop,removeEventListener:noop};
-    this.createGain=()=>new FakeGain();
-    this.createDynamicsCompressor=()=>({connect:noop,disconnect:noop,threshold:{value:0},knee:{value:0},ratio:{value:0},attack:{value:0},release:{value:0}});
-    this.resume=()=>Promise.resolve();this.suspend=noop;this.close=noop;this.addEventListener=noop;this.removeEventListener=noop;
+  const pick = (fn) => median(runs.map(fn));
+  const reduced = {
+    runs: runs.length,
+    bootMs: pick((r) => r.bootMs),
+    menu: { mean: pick((r) => r.menu.mean), med: pick((r) => r.menu.med), p95: pick((r) => r.menu.p95), p99: pick((r) => r.menu.p99), max: pick((r) => r.menu.max), n: runs[0].menu.n },
+    combat: { mean: pick((r) => r.combat.mean), med: pick((r) => r.combat.med), p95: pick((r) => r.combat.p95), p99: pick((r) => r.combat.p99), max: pick((r) => r.combat.max), n: runs[0].combat.n },
+    cycles: { mean: pick((r) => r.cycles.mean), med: pick((r) => r.cycles.med), max: pick((r) => r.cycles.max) },
+    death: runs[0].death ? { mean: pick((r) => (r.death ? r.death.mean : NaN)), med: pick((r) => (r.death ? r.death.med : NaN)), max: pick((r) => (r.death ? r.death.max : NaN)) } : null,
+    heapGrowthMB: pick((r) => r.heapGrowthMB),
+    heapUsedMB: pick((r) => r.heapUsedMB),
+    rssMB: pick((r) => r.rssMB),
+    combatOver16: pick((r) => r.combatOver16 || 0),
+    state: runs[0].combatState,
+  };
+  if (runs[0].counts && !reduced.death) console.log('  (W4 death screen skipped: state was ' + runs[0].deathState + ')');
+  if (runs[0].counts) reduced.counts = runs[0].counts;
+  // Best and worst run per metric — surfaced so a noisy box is visible.
+  reduced.spread = {
+    combatMeanMin: Math.min(...runs.map((r) => r.combat.mean)),
+    combatMeanMax: Math.max(...runs.map((r) => r.combat.mean)),
+    menuMeanMin: Math.min(...runs.map((r) => r.menu.mean)),
+    menuMeanMax: Math.max(...runs.map((r) => r.menu.mean)),
+  };
+  return reduced;
+}
+
+function pct(before, after, lowerIsBetter) {
+  if (!Number.isFinite(before) || !Number.isFinite(after) || before === 0) return 'n/a';
+  const d = ((after - before) / before) * 100;
+  const good = lowerIsBetter ? d < 0 : d > 0;
+  const sign = d > 0 ? '+' : '';
+  return `${sign}${d.toFixed(1)}%${good ? ' (better)' : d === 0 ? '' : ' (worse)'}`;
+}
+
+function fmt(n, d) { return Number.isFinite(n) ? n.toFixed(d === undefined ? 3 : d) : 'n/a'; }
+
+function section(title, res) {
+  console.log(`\n== ${title} ==`);
+  console.log(`  repetitions: ${res.runs} (median reported)`);
+  console.log(`  boot: ${fmt(res.bootMs, 2)} ms`);
+  console.log(`  menu   mean ${fmt(res.menu.mean)} ms  median ${fmt(res.menu.med)} ms  p95 ${fmt(res.menu.p95)}  p99 ${fmt(res.menu.p99)}  max ${fmt(res.menu.max)}  (n=${res.menu.n})`);
+  console.log(`  combat mean ${fmt(res.combat.mean)} ms  median ${fmt(res.combat.med)} ms  p95 ${fmt(res.combat.p95)}  p99 ${fmt(res.combat.p99)}  max ${fmt(res.combat.max)}  (n=${res.combat.n})`);
+  console.log(`  cycles mean ${fmt(res.cycles.mean)} ms  median ${fmt(res.cycles.med)}  max ${fmt(res.cycles.max)}`);
+  console.log(`  combat frames > 16.67 ms: ${res.combatOver16}`);
+  if (res.death) console.log(`  death  mean ${fmt(res.death.mean)} ms  median ${fmt(res.death.med)}  max ${fmt(res.death.max)}`);
+  console.log(`  heap growth/cycles ${fmt(res.heapGrowthMB, 2)} MB   heap ${fmt(res.heapUsedMB, 2)} MB   rss ${fmt(res.rssMB, 2)} MB`);
+  console.log(`  combat run spread: mean ${fmt(res.spread.combatMeanMin)} … ${fmt(res.spread.combatMeanMax)} ms`);
+}
+
+// ---------------------------------------------------------------------------
+// Child mode: perform one measurement, print JSON on the last line, exit.
+// The explicit exit(0) is what makes the benchmark terminate.
+// ---------------------------------------------------------------------------
+if (IS_CHILD) {
+  const argv = process.argv;
+  const idx = argv.indexOf('--child-measure');
+  const target = argv[idx + 1];
+  const args = parseArgs(argv);
+  const bundle = loadBundle(target);
+  const result = measure(bundle, {
+    menuFrames: args.menuFrames,
+    combatFrames: args.combatFrames,
+    cycles: args.cycles,
+  });
+  process.stdout.write(JSON.stringify(result) + '\n');
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------------
+// Parent mode
+// ---------------------------------------------------------------------------
+const args = parseArgs(process.argv);
+if (args.help) {
+  console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 22).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  process.exit(0);
+}
+
+async function main() {
+  const targets = args.ab ? args.ab : [args.target || path.resolve(__dirname, '..', 'index.html')];
+  const report = { generatedAt: new Date().toISOString(), node: process.version, repeat: args.repeat, results: {} };
+
+  for (const [i, t] of targets.entries()) {
+    const label = args.ab ? (i === 0 ? 'baseline' : 'candidate') : 'target';
+    const abs = path.resolve(t);
+    if (!fs.existsSync(abs)) throw new Error('target not found: ' + abs);
+    const res = runIsolated(abs, args, args.repeat);
+    res.sha256 = require('crypto').createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+    res.path = abs;
+    if (args.domChurn) {
+      const churn = measureDomChurn(loadBundle(abs), {});
+      res.domChurnPerFrame = churn.perFrame;
+    }
+    report.results[label] = res;
+    section(`${label}: ${path.relative(process.cwd(), abs) || abs}`, res);
+    if (res.domChurnPerFrame) {
+      const c = res.domChurnPerFrame;
+      console.log(`  DOM ops/frame: getElementById ${fmt(c.getElementById, 2)}  querySelector ${fmt(c.querySelector, 2)}  querySelectorAll ${fmt(c.querySelectorAll, 2)}  classList ${fmt(c.classList, 2)}  attributes ${fmt(c.attributes, 2)}  style/text writes ${fmt(c.styleWrites, 2)}  TOTAL ${fmt(c.total, 2)}`);
+    }
   }
-  if(typeof window.AudioContext==='undefined')window.AudioContext=FakeAC;
-  if(typeof window.webkitAudioContext==='undefined')window.webkitAudioContext=FakeAC;
-  if(typeof window.Audio==='undefined'){
-    window.Audio=function(){ this.src='';this.volume=1;this._lastSrcKey=null; this.play=()=>Promise.resolve();this.pause=noop;this.load=noop; this.addEventListener=noop;this.removeEventListener=noop; this.onended=null;this.onerror=null; };
+
+  if (args.ab) {
+    const a = report.results.baseline;
+    const b = report.results.candidate;
+    console.log('\n== A/B comparison (median of ' + args.repeat + ' isolated runs) ==');
+    const rows = [
+      ['boot (ms)', a.bootMs, b.bootMs, true, 2],
+      ['menu mean (ms)', a.menu.mean, b.menu.mean, true, 3],
+      ['combat mean (ms)', a.combat.mean, b.combat.mean, true, 3],
+      ['combat p95 (ms)', a.combat.p95, b.combat.p95, true, 3],
+      ['combat p99 (ms)', a.combat.p99, b.combat.p99, true, 3],
+      ['combat max (ms)', a.combat.max, b.combat.max, true, 3],
+      ['cycle mean (ms)', a.cycles.mean, b.cycles.mean, true, 3],
+      ['death mean (ms)', a.death ? a.death.mean : NaN, b.death ? b.death.mean : NaN, true, 3],
+      ['combat >16.67ms frames', a.combatOver16, b.combatOver16, true, 0],
+      ['heap growth (MB)', a.heapGrowthMB, b.heapGrowthMB, true, 2],
+      ['heap final (MB)', a.heapUsedMB, b.heapUsedMB, true, 2],
+      ['rss final (MB)', a.rssMB, b.rssMB, true, 2],
+    ];
+    if (a.domChurnPerFrame && b.domChurnPerFrame) {
+      rows.push(['DOM ops/frame', a.domChurnPerFrame.total, b.domChurnPerFrame.total, true, 2]);
+      rows.push(['  · querySelector/frame', a.domChurnPerFrame.querySelector, b.domChurnPerFrame.querySelector, true, 2]);
+      rows.push(['  · classList ops/frame', a.domChurnPerFrame.classList, b.domChurnPerFrame.classList, true, 2]);
+      rows.push(['  · style/text writes/frame', a.domChurnPerFrame.styleWrites, b.domChurnPerFrame.styleWrites, true, 2]);
+      rows.push(['  · getElementById/frame', a.domChurnPerFrame.getElementById, b.domChurnPerFrame.getElementById, true, 2]);
+      rows.push(['  · attribute ops/frame', a.domChurnPerFrame.attributes, b.domChurnPerFrame.attributes, true, 2]);
+    }
+    const w = 26;
+    for (const [name, av, bv, lower, d] of rows) {
+      console.log(`  ${name.padEnd(w)} ${fmt(av, d).padStart(10)} → ${fmt(bv, d).padStart(10)}   ${pct(av, bv, lower)}`);
+    }
   }
-  if(typeof HTMLMediaElement!=='undefined'){
-    Object.defineProperty(HTMLMediaElement.prototype,'load',{value:noop,configurable:true,writable:true});
-    Object.defineProperty(HTMLMediaElement.prototype,'play',{value:()=>Promise.resolve(),configurable:true,writable:true});
+
+  if (args.json) {
+    fs.mkdirSync(path.dirname(path.resolve(args.json)), { recursive: true });
+    fs.writeFileSync(path.resolve(args.json), JSON.stringify(report, null, 2) + '\n');
+    console.log('\nwrote ' + args.json);
   }
-  if(typeof window.fetch==='undefined')window.fetch=()=>Promise.resolve({ok:true,status:200,type:'opaque'});
-  window.__npRAFCbs=[];
-  window.requestAnimationFrame=function(cb){window.__npRAFCbs.push(cb);return window.__npRAFCbs.length;};
-  window.cancelAnimationFrame=function(){};
-  if(typeof window.matchMedia==='undefined'){window.matchMedia=function(){return{matches:false,addEventListener:noop,removeEventListener:noop};};}
-})();`;
-
-const CG_ADS = 'window.CG_ADS_ENABLED=false;';
-
-function extractJS(html, startMarker, endMarker){
-  const s = html.indexOf(startMarker); const e = html.indexOf(endMarker, s);
-  if(s === -1 || e === -1) throw new Error('cannot find ' + startMarker);
-  return html.slice(s + startMarker.length, e);
-}
-const platformScript = extractJS(HTML, '<script>\n', '</script>');
-const bodyOpen = HTML.indexOf('<body ');
-const bodyClose = HTML.indexOf('</body>', bodyOpen);
-const bodyInner = HTML.slice(HTML.indexOf('>', bodyOpen) + 1, bodyClose);
-const gameTagOpen = '<script>(() => {';
-const gameTagClose = '})();</script>';
-const gs = bodyInner.indexOf(gameTagOpen);
-const ge = bodyInner.indexOf(gameTagClose, gs);
-const gameHtml = bodyInner.slice(gs, ge + gameTagClose.length);
-const gameScript = gameHtml.slice(gameTagOpen.length, gameHtml.length - gameTagClose.length);
-const bodyInnerNoGame = bodyInner.slice(0, gs) + bodyInner.slice(ge + gameTagClose.length);
-
-function buildTestHTML(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Bench</title></head><body>${bodyInnerNoGame}</body></html>`;
+  process.exit(0);
 }
 
-function bootGame(win, html){
-  const errs = [];
-  win.addEventListener('error', (e) => { errs.push(String(e.message || e)); }, true);
-  win.addEventListener('unhandledrejection', (e) => { errs.push(String(e.reason || e)); }, true);
-  let thrown = null;
-  try{
-    win.eval(STUBS);
-    win.eval(platformScript);
-    win.eval(CG_ADS);
-    win.document.body.innerHTML = html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1];
-    win.eval(gameScript);
-  }catch(e){ thrown = e; }
-  return { win, errs, thrown };
-}
-
-function tickGame(win, now){
-  const cbs = win.__npRAFCbs;
-  const cb = cbs.shift();
-  if(!cb) throw new Error('no rAF callback queued at t=' + now);
-  cb(now);
-}
-
-function advanceFrames(win, count, stepMs){
-  let t = 0;
-  for(let i = 0; i < count; i++){ t += stepMs; tickGame(win, t); }
-}
-
-function click(el){ if(!el) throw new Error('click on missing element'); el.click(); }
-
-const T0 = process.hrtime.bigint();
-const dom = new JSDOM(buildTestHTML(), { url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true, resources: 'usable' });
-const win = dom.window;
-const boot = bootGame(win, buildTestHTML());
-const T1 = process.hrtime.bigint();
-if (boot.thrown) { console.error('BOOT THREW', boot.thrown); process.exit(2); }
-if (boot.errs.length) { console.error('BOOT ERRORS', boot.errs); process.exit(2); }
-const bootMs = Number(T1 - T0) / 1_000_000;
-process.stdout.write('boot ok '+bootMs.toFixed(2)+'ms\n');
-
-const QA = win.__npQA;
-const doc = win.document;
-const stateOf = () => QA ? QA.getState() : doc.body.dataset.state;
-
-// --- workload W1: menu frames (render only) ---
-const W1 = { name: 'menu (render-only)', samples: [] };
-let t = 0;
-for (let i = 0; i < 300; i++) { t += 16; const s = process.hrtime.bigint(); tickGame(win, t); const e = process.hrtime.bigint(); W1.samples.push(Number(e - s) / 1_000_000); }
-
-// --- workload W2: normal combat — start a Classic run, drive 600 frames (10 s sim) ---
-click(doc.getElementById('startBtn'));
-click(doc.querySelector('.dbtn'));
-click(doc.getElementById('diffOkBtn'));
-advanceFrames(win, 80, 16); // commit the 1200ms menu->playing transition
-process.stdout.write('reached playing\n');
-if (stateOf() !== 'playing') { console.error('failed to reach playing state, got ' + stateOf()); process.exit(2); }
-
-const W2 = { name: 'combat (playing, natural spawn)', samples: [] };
-t = 0;
-for (let i = 0; i < 600; i++) { t += 16; const s = process.hrtime.bigint(); tickGame(win, t); const e = process.hrtime.bigint(); W2.samples.push(Number(e - s) / 1_000_000); }
-
-process.stdout.write('W2 done\n');
-const memAfterCombat = process.memoryUsage();
-
-// --- workload W3: sustained repeated runs — start → run 40 frames → backToMenu × 15 ---
-const W3 = { name: 'sustained repeated runs (cycles)', cycles: [], heapAfterEach: [] };
-for (let c = 0; c < 15; c++) {
-  win.backToMenu();
-  advanceFrames(win, 80, 16); // menu transition
-  const c0 = process.hrtime.bigint();
-  click(doc.getElementById('startBtn'));
-  click(doc.querySelector('.dbtn'));
-  click(doc.getElementById('diffOkBtn'));
-  advanceFrames(win, 40, 16);
-  advanceFrames(win, 40, 16);
-  const c1 = process.hrtime.bigint();
-  W3.cycles.push(Number(c1 - c0) / 1_000_000);
-  W3.heapAfterEach.push(process.memoryUsage().heapUsed);
-}
-
-process.stdout.write('W3 done\n');
-const memFinal = process.memoryUsage();
-
-// Statistics helper
-function stats(samples){
-  const s = [...samples].sort((a, b) => a - b);
-  const mean = s.reduce((a, b) => a + b, 0) / s.length;
-  const med = s[Math.floor(s.length / 2)];
-  const p95 = s[Math.floor(s.length * 0.95)];
-  const p99 = s[Math.floor(s.length * 0.99)];
-  const max = s[s.length - 1];
-  return { n: s.length, mean, med, p95, p99, max };
-}
-
-function fmt(n){ return Number.isFinite(n) ? n.toFixed(3) : 'n/a'; }
-
-console.log(`NEON PURGE headless simulation benchmark`);
-console.log(`target: ${HTML_PATH}`);
-console.log(`node: ${process.version}`);
-console.log(`boot time (ms): ${bootMs.toFixed(2)}`);
-console.log(`mem heapUsed start (MB): ${(process.memoryUsage().heapUsed / 1048576).toFixed(2)}`);
-console.log();
-for (const w of [W1, W2]) {
-  const st = stats(w.samples);
-  console.log(`== ${w.name} ==`);
-  console.log(`  frames: ${st.n}  mean/frame: ${fmt(st.mean)} ms  median: ${fmt(st.med)} ms  p95: ${fmt(st.p95)} ms  p99: ${fmt(st.p99)} ms  max: ${fmt(st.max)} ms`);
-  console.log(`  frames > 16.67 ms (1 frame @60fps): ${w.samples.filter(x => x > 16.67).length}`);
-  console.log();
-}
-console.log(`== ${W3.name} ==`);
-console.log(`  cycles: ${W3.cycles.length}`);
-console.log(`  cycle mean/med/max (ms): ${fmt(W3.cycles.reduce((a,b)=>a+b,0)/W3.cycles.length)} / ${fmt(W3.cycles.slice().sort((a,b)=>a-b)[Math.floor(W3.cycles.length/2)])} / ${fmt(Math.max(...W3.cycles))}`);
-console.log(`  heapUsed after each cycle (MB): ${W3.heapAfterEach.map(h => (h / 1048576).toFixed(2)).join(', ')}`);
-console.log(`  heap growth first->last (MB): ${((memFinal.heapUsed - W3.heapAfterEach[0]) / 1048576).toFixed(2)}`);
-console.log(`  mem heapUsed final (MB): ${(memFinal.heapUsed / 1048576).toFixed(2)}`);
-console.log(`  mem rss final (MB): ${(memFinal.rss / 1048576).toFixed(2)}`);
-console.log(`  state after sustained runs: ${stateOf()}`);
+main().catch((e) => { console.error('BENCH FAILED:', e.stack || e); process.exit(1); });

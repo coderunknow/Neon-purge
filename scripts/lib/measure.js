@@ -1,0 +1,266 @@
+// NEON PURGE — measurement core shared by scripts/bench.js (CLI) and the
+// benchmark test. Each call boots the bundle in jsdom and measures:
+//
+//   W1  menu      — render-only frames at the main menu (no simulation)
+//   W2  combat    — frames during a Hard Classic run with natural spawns
+//   W3  lifespan  — repeated run start/stop cycles (memory stability)
+//   C   domChurn  — deterministic per-frame DOM API op counts during combat
+//
+// All timing uses process.hrtime.bigint() around the rAF callback, i.e. it
+// measures the real cost of one `loop()` iteration.
+//
+// HONEST SCOPE: jsdom does not paint, lay out, or composite. These numbers are
+// headless proxies for logic + DOM-API cost, not browser FPS.
+
+'use strict';
+
+const { loadBundle, boot, tickGame } = require('./harness');
+
+const DEFAULTS = {
+  menuFrames: 300,
+  combatFrames: 600,
+  cycles: 15,
+  warmupFrames: 60,
+  stepMs: 16,
+  startCombat: true,
+  hard: true,
+  deathFrames: 300,
+};
+
+function stats(samples) {
+  const s = [...samples].sort((a, b) => a - b);
+  if (s.length === 0) return { n: 0, mean: NaN, med: NaN, p95: NaN, p99: NaN, max: NaN, min: NaN };
+  const sum = s.reduce((a, b) => a + b, 0);
+  return {
+    n: s.length,
+    mean: sum / s.length,
+    med: s[Math.floor(s.length / 2)],
+    p95: s[Math.floor(s.length * 0.95)],
+    p99: s[Math.floor(s.length * 0.99)],
+    max: s[s.length - 1],
+    min: s[0],
+  };
+}
+
+function click(el, what) {
+  if (!el) throw new Error('click on missing element: ' + what);
+  el.click();
+}
+
+/**
+ * Start a Classic run. Picks Hard when opts.hard is true.
+ * The menu -> playing transition is 1200 ms, driven by frame timestamps.
+ */
+function startClassicRun(win, opts, state) {
+  const doc = win.document;
+  click(doc.getElementById('startBtn'), '#startBtn');
+  const diffBtns = doc.querySelectorAll('.dbtn');
+  if (diffBtns.length === 0) throw new Error('no difficulty buttons');
+  click(opts.hard ? doc.querySelector('.dbtn[data-d="2"]') : diffBtns[0], '.dbtn');
+  click(doc.getElementById('diffOkBtn'), '#diffOkBtn');
+  // 80 frames * 16 ms = 1280 ms > 1200 ms transition.
+  for (let i = 0; i < 80; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+  const st = win.__npQA ? win.__npQA.getState() : doc.body.dataset.state;
+  if (st !== 'playing') throw new Error('failed to reach playing, state=' + st);
+}
+
+/**
+ * Run one measurement pass. Returns a plain JSON-serialisable object.
+ * @param {object} opts
+ * @param {object} opts.bundle result of harness.loadBundle()
+ * @param {object} [opts.opts] measurement options
+ */
+function measure(bundle, userOpts) {
+  const opts = Object.assign({}, DEFAULTS, userOpts || {});
+  const tBoot0 = process.hrtime.bigint();
+  const res = boot(bundle);
+  const tBoot1 = process.hrtime.bigint();
+
+  if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
+  if (res.errs.length) throw new Error('BOOT ERRORS: ' + JSON.stringify(res.errs));
+
+  const win = res.win;
+  const doc = win.document;
+  const bootMs = Number(tBoot1 - tBoot0) / 1e6;
+  const qa = win.__npQA;
+  const stateOf = () => (qa ? qa.getState() : doc.body.dataset.state);
+
+  const state = { t: 0 };
+
+  // Warm up the JIT with a few menu frames that are excluded from the sample.
+  for (let i = 0; i < opts.warmupFrames; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+
+  // ---- W1: menu (render-only) ----
+  const menu = [];
+  for (let i = 0; i < opts.menuFrames; i++) {
+    state.t += opts.stepMs;
+    const s = process.hrtime.bigint();
+    tickGame(win, state.t);
+    menu.push(Number(process.hrtime.bigint() - s) / 1e6);
+  }
+
+  const out = { bootMs, menu: stats(menu), menuFrames: menu.length };
+  if (!opts.startCombat) {
+    out.state = stateOf();
+    try { win.close(); } catch (_) { /* noop */ }
+    return out;
+  }
+
+  // ---- W2: combat ----
+  startClassicRun(win, opts, state);
+  const warm = Math.min(opts.warmupFrames, 40);
+  for (let i = 0; i < warm; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+
+  const combat = [];
+  for (let i = 0; i < opts.combatFrames; i++) {
+    state.t += opts.stepMs;
+    const s = process.hrtime.bigint();
+    tickGame(win, state.t);
+    combat.push(Number(process.hrtime.bigint() - s) / 1e6);
+  }
+  out.combat = stats(combat);
+  out.combatFrames = combat.length;
+  out.combatOver16 = combat.filter((v) => v > 16.67).length;
+  out.combatState = stateOf();
+  const counts = (qa && typeof qa.getCounts === 'function') ? qa.getCounts() : null;
+  if (counts) out.counts = counts;
+
+  // ---- W3: sustained run cycles (memory stability) ----
+  // Timed section is the run-start path only (menu -> playing transition and
+  // first frames), so the metric reflects startup cost, not frame count.
+  const cycles = [];
+  const heapAfter = [];
+  for (let c = 0; c < opts.cycles; c++) {
+    win.backToMenu();
+    for (let i = 0; i < 80; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+    const c0 = process.hrtime.bigint();
+    startClassicRun(win, opts, state);
+    cycles.push(Number(process.hrtime.bigint() - c0) / 1e6);
+    for (let i = 0; i < 40; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+    heapAfter.push(process.memoryUsage().heapUsed);
+  }
+  out.cycles = stats(cycles);
+  out.cycleCount = cycles.length;
+  out.heapGrowthMB = (heapAfter[heapAfter.length - 1] - heapAfter[0]) / 1048576;
+
+  // ---- W4: death screen ----
+  // The player rests on the summary screen for a long time in practice; this
+  // workload measures the frames the engine still renders there.
+  if (win.__npQA && win.__npQA.getPlayer) {
+    const p = win.__npQA.getPlayer();
+    // hp=0 alone does not transition to 'dead' — damagePlayer() owns that
+    // edge. Apply a lethal hit through the same guard the enemies use.
+    if (p) p.hp = 0.01;
+    if (win.__npQA.finishPlayer) win.__npQA.finishPlayer();
+    for (let i = 0; i < 20; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+  }
+  if (stateOf() === 'dead') {
+    const dead = [];
+    for (let i = 0; i < opts.deathFrames; i++) {
+      state.t += opts.stepMs;
+      const s = process.hrtime.bigint();
+      tickGame(win, state.t);
+      dead.push(Number(process.hrtime.bigint() - s) / 1e6);
+    }
+    out.death = stats(dead);
+    out.deathState = stateOf();
+  }
+  out.finalState = stateOf();
+  const mem = process.memoryUsage();
+  out.heapUsedMB = mem.heapUsed / 1048576;
+  out.rssMB = mem.rss / 1048576;
+
+  try { win.close(); } catch (_) { /* noop */ }
+  return out;
+}
+
+/**
+ * Count DOM API operations per frame during combat. This is a DETERMINISTIC
+ * metric (no timing noise): it counts the work the engine is asked to do.
+ */
+function measureDomChurn(bundle, userOpts) {
+  const opts = Object.assign({}, DEFAULTS, { combatFrames: 180 }, userOpts || {});
+  const { createWindow, bootGame } = require('./harness');
+  const { win: _w, dom } = createWindow(bundle);
+  const win = _w;
+  const C = { getElementById: 0, querySelector: 0, querySelectorAll: 0, classList: 0, attributes: 0, styleWrites: 0 };
+
+  const D = win.Document.prototype;
+  const EP = win.Element.prototype;
+  const DT = win.DOMTokenList.prototype;
+
+  const origGid = D.getElementById;
+  D.getElementById = function (id) { C.getElementById++; return origGid.call(this, id); };
+  const origQsD = D.querySelector;
+  D.querySelector = function (s) { C.querySelector++; return origQsD.call(this, s); };
+  const origQsE = EP.querySelector;
+  EP.querySelector = function (s) { C.querySelector++; return origQsE.call(this, s); };
+  const origQsaE = EP.querySelectorAll;
+  EP.querySelectorAll = function (s) { C.querySelectorAll++; return origQsaE.call(this, s); };
+  for (const m of ['add', 'remove', 'toggle', 'contains']) {
+    const o = DT[m];
+    DT[m] = function () { C.classList++; return o.apply(this, arguments); };
+  }
+  for (const m of ['setAttribute', 'removeAttribute']) {
+    const o = EP[m];
+    EP[m] = function () { C.attributes++; return o.apply(this, arguments); };
+  }
+
+  const res = bootGame(win, bundle);
+  if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
+
+  const doc = win.document;
+  const state = { t: 0 };
+  for (let i = 0; i < 80; i++) { state.t += 16; tickGame(win, state.t); }
+
+  // Instrument inline style writes + textContent writes on every HUD node the
+  // update pass touches. Property descriptors are per-object, so this catches
+  // every write regardless of which code path performs it.
+  const HUD_IDS = ['score', 'wave', 'timer', 'waveTimer', 'lvl', 'gold', 'materialsHud', 'weaponCD',
+    'hpFill', 'shieldFill', 'mpFill', 'xpFill', 'comboWidget', 'comboTxt', 'comboFill',
+    'sk0', 'sk1', 'sk2', 'sk3', 'sk4', 'mDash', 'mSkill1', 'mSkill2', 'mSkill3', 'mSkill4', 'mSkill5',
+    'dpsMeter', 'killCount', 'phase', 'hud', 'bars', 'weapon', 'skills', 'hints', 'minimap', 'mobileUI'];
+  const STYLE_PROPS = ['width', 'height', 'background', 'color', 'transform', 'clipPath', 'webkitClipPath',
+    'display', 'opacity', 'pointerEvents', 'borderColor', 'filter', 'left', 'top', 'textShadow'];
+  const seen = new Set();
+  for (const id of HUD_IDS) {
+    const el = doc.getElementById(id);
+    if (!el || seen.has(el)) continue;
+    seen.add(el);
+    const st = el.style;
+    for (const prop of STYLE_PROPS) {
+      let cur = st[prop];
+      Object.defineProperty(st, prop, {
+        configurable: true,
+        get() { return cur; },
+        set(v) { C.styleWrites++; cur = v; },
+      });
+    }
+    let txt = el.textContent;
+    Object.defineProperty(el, 'textContent', {
+      configurable: true,
+      get() { return txt; },
+      set(v) { C.styleWrites++; txt = v; },
+    });
+  }
+
+  startClassicRun(win, opts, state);
+  // Warm-up excluded from the per-frame average.
+  for (let i = 0; i < 40; i++) { state.t += 16; tickGame(win, state.t); }
+
+  for (const k of Object.keys(C)) C[k] = 0;
+  const frames = opts.combatFrames;
+  for (let i = 0; i < frames; i++) { state.t += 16; tickGame(win, state.t); }
+
+  const perFrame = {};
+  for (const k of Object.keys(C)) perFrame[k] = C[k] / frames;
+  perFrame.total = Object.keys(C).reduce((a, k) => a + C[k], 0) / frames;
+  // The window is intentionally NOT closed: a pending music promise can resolve
+  // after teardown and touch document.*, which would surface as an unhandled
+  // rejection. The process exits right after the measurement anyway.
+  return { perFrame, frames, counts: (win.__npQA && win.__npQA.getCounts) ? win.__npQA.getCounts() : null };
+}
+
+function qa(win) { return win.__npQA; }
+
+module.exports = { DEFAULTS, stats, measure, measureDomChurn, startClassicRun };

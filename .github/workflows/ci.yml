@@ -7,46 +7,55 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Cancel superseded runs on the same ref so stale commits do not burn runners.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Single Node version for every job. Node 20 is EOL; 22 is the current LTS and
+  # is what `engines.node: >=20` and the committed lockfile are validated with.
+  NODE_VERSION: '22'
+  CI: true
+
 jobs:
   lint-and-test:
     name: Lint, smoke checks, unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
       - name: Static lint
-        run: node scripts/lint.js
+        run: npm run lint
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (33 checks)
+      - name: Automated test suite
         run: npm test
+      - name: DOM-churn budget
+        run: npm run test:perf
+      - name: Behavioural benchmark + regression gate
+        run: npm run bench:check
       - name: Production build + asset validation
         run: npm run build
       - name: Version consistency check
-        run: |
-          node -e '
-            const pkg=require("./package.json");
-            const fs=require("fs");
-            const html=fs.readFileSync("index.html","utf8");
-            const m=html.match(/const GAME_VERSION='"'"'([^'"'"']+)'"'"'/);
-            if(!m||m[1]!==pkg.version){
-              console.error("version mismatch: package.json="+pkg.version+(m?", index.html="+m[1]:" missing"));
-              process.exit(1);
-            }
-            console.log("version consistent:",pkg.version);
-          '
+        run: npm run check:version
       - name: Dependency security audit
-        run: npm audit --audit=moderate
+        run: npm run audit
 
   e2e:
     name: Playwright E2E (${{ matrix.project }})
     needs: lint-and-test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +64,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.15'
+          node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
@@ -65,9 +74,6 @@ jobs:
         run: npm run build
       - name: Playwright E2E tests
         run: npx playwright test --project=${{ matrix.project }} --reporter=line --timeout=30000
-        env:
-          CI: true
-          DEBUG: pw:browser,pw:launcher,pw:server
       - name: Upload Playwright artifacts on failure
         if: failure()
         continue-on-error: true

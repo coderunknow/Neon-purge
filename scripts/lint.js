@@ -89,5 +89,92 @@ else ok(`shop reward setInterval (${intervals}x) has clearInterval cleanup (${cl
 if (/let __cgAdSkipTimer\s*=\s*null/.test(html)) ok('__cgAdSkipTimer declared as null');
 else fail('__cgAdSkipTimer not declared — risk of ReferenceError');
 
+// ---------------------------------------------------------------------------
+// 12. Every workflow script call must exist in package.json.
+//     (CI was red for hours because workflows referenced scripts/flags that did
+//     not exist; this check makes that class of failure impossible to merge.)
+// ---------------------------------------------------------------------------
+const pkgScripts = Object.keys(pkg.scripts || {});
+let workflowProblems = 0;
+for (const rel of ['.github/workflows/ci.yml', '.github/workflows/pages.yml']) {
+  const workflowPath = path.join(ROOT, rel);
+  if (!fs.existsSync(workflowPath)) { fail(`${rel} missing`); workflowProblems++; continue; }
+  const text = fs.readFileSync(workflowPath, 'utf8');
+  for (const m of text.matchAll(/npm run ([\w:.-]+)/g)) {
+    if (!pkgScripts.includes(m[1])) { fail(`${rel} calls missing npm script "${m[1]}"`); workflowProblems++; }
+  }
+  if (/--audit=moderate/.test(text)) { fail(`${rel} uses the non-existent --audit=moderate flag`); workflowProblems++; }
+  if (/DEBUG:\s*pw:/.test(text)) { fail(`${rel} leaves Playwright DEBUG env enabled`); workflowProblems++; }
+  if (!/concurrency:/.test(text)) { fail(`${rel} has no concurrency group (superseded runs will pile up)`); workflowProblems++; }
+}
+// Single Node version across workflows (two versions previously caused the E2E
+// jobs to behave differently from the unit-test job).
+const nodeVersions = new Set();
+for (const rel of ['.github/workflows/ci.yml', '.github/workflows/pages.yml']) {
+  const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  for (const m of text.matchAll(/node-version:\s*'([^']+)'/g)) nodeVersions.add(m[1]);
+}
+if (nodeVersions.size > 1) fail(`workflows disagree on Node version: ${[...nodeVersions].join(', ')}`);
+else ok(`workflows share one Node version (${[...nodeVersions][0] || 'from env'})`);
+if (workflowProblems === 0) ok('workflow script calls and flags are all valid');
+
+// ---------------------------------------------------------------------------
+// 13. The Playwright E2E harness must be loadable. package.json once omitted
+//     @playwright/test, so every E2E job died instantly with MODULE_NOT_FOUND.
+// ---------------------------------------------------------------------------
+if (!pkg.devDependencies || !pkg.devDependencies['@playwright/test']) {
+  fail('@playwright/test is not a declared devDependency — Playwright E2E cannot run');
+} else ok('@playwright/test is declared');
+try {
+  require.resolve('@playwright/test', { paths: [ROOT] });
+  ok('@playwright/test resolves from node_modules');
+} catch (_) {
+  fail('@playwright/test does not resolve — run npm ci');
+}
+
+// ---------------------------------------------------------------------------
+// 14. Documentation must not advertise test counts that differ from reality.
+//     (README/CHANGELOG/ROADMAP had drifted to 17 and 33 while 41 ran.)
+//
+//     The two real suites are the jsdom suite (test/neon-purge.js) and the
+//     dependency-free smoke checks (tests/smoke.mjs). Any documented count must
+//     be one of those two numbers.
+function countUnitTests() {
+  const text = fs.readFileSync(path.join(ROOT, 'test/neon-purge.js'), 'utf8');
+  return [...text.matchAll(/^test\(/gm)].length;
+}
+function countSmokeChecks() {
+  const text = fs.readFileSync(path.join(ROOT, 'tests/smoke.mjs'), 'utf8');
+  // Counted as: literal pass('…') calls + one per entry in the `banned`
+  // patterns loop. Keep this in sync with tests/smoke.mjs when adding checks.
+  const literal = [...text.matchAll(/\bpass\((['"`])/g)].length;
+  const bannedLoop = /for \(const \{ pattern, name \} of banned\)/.test(text) ? 2 : 0; // 2 patterns
+  // The zero-handler fallback is a fail(), not a pass(), so it never counts:
+  // the printed total (9) is exactly literal pass() calls (7) + 2 banned-loop
+  // checks, and it cannot drift with the file contents.
+  return literal + bannedLoop;
+}
+const UNIT_TESTS = countUnitTests();
+const SMOKE_CHECKS = countSmokeChecks();
+const docFiles = ['README.md', 'CHANGELOG.md', 'ROADMAP.md', 'CONTRIBUTING.md', 'docs/TESTING.md'];
+// Counts next to "checks" / "suite" phrasing only; other integers in the docs
+// (viewport sizes, frame budgets) are unrelated.
+const countPattern = /(\d+)\s*(?:\/\1\s*)?checks?\b|\((\d+)\)|(\d+)\/(\d+) passing/g;
+let docProblems = 0;
+for (const rel of docFiles) {
+  const docPath = path.join(ROOT, rel);
+  if (!fs.existsSync(docPath)) continue;
+  const text = fs.readFileSync(docPath, 'utf8');
+  for (const m of text.matchAll(countPattern)) {
+    const n = Number(m[1] || m[2] || m[3]);
+    if (!Number.isFinite(n)) continue;
+    if (n !== UNIT_TESTS && n !== SMOKE_CHECKS) {
+      fail(`${rel} documents "${n} checks" but the suites have ${UNIT_TESTS} unit / ${SMOKE_CHECKS} smoke`);
+      docProblems++;
+    }
+  }
+}
+if (docProblems === 0) ok(`documented test counts match reality (${UNIT_TESTS} unit / ${SMOKE_CHECKS} smoke)`);
+
 console.log(`\n${failures === 0 ? 'LINT CLEAN' : `LINT FAILED — ${failures} issue(s)`}`);
 process.exit(failures ? 1 : 0);

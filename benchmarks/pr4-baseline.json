@@ -1,0 +1,58 @@
+{
+  "label": "pre-change baseline (PR #4 head before this session's runtime work)",
+  "commit": "3f240fcf7b0c8f7b0b389e9cf347d38f140903dd",
+  "indexHtmlSha256": "0e7a7efa2714feda6eac8869f8ad134c327ec57da2538d3160b36556ad255bec",
+  "harness": "scripts/bench.js (3 isolated child processes per target, median reported)",
+  "config": {
+    "menuFrames": 300,
+    "combatFrames": 600,
+    "cycles": 15,
+    "stepMs": 16,
+    "mode": "classic",
+    "difficulty": "hard",
+    "warmupFrames": 60
+  },
+  "environment": {
+    "node": "v22.22.3",
+    "cpu": "Intel Xeon @ 2.60GHz (2 vCPU)",
+    "ram": "3.9 GB",
+    "os": "Linux 6.1"
+  },
+  "note": "Headless jsdom proxy for game-logic + DOM-API cost. NOT browser FPS/paint/input latency.",
+  "metrics": {
+    "bootMs": 476.74758,
+    "menuMeanMs": 0.2888213866666667,
+    "combatMeanMs": 1.1818427733333332,
+    "combatP95Ms": 1.890915,
+    "combatP99Ms": 5.765367,
+    "combatMaxMs": 9.81117,
+    "cycleMeanMs": 34.36774653333334,
+    "heapGrowthMB": 12.783546447753906,
+    "heapUsedMB": 88.40253448486328,
+    "rssMB": 196.2890625,
+    "domOpsPerFrame": 90.5,
+    "querySelectorPerFrame": 21,
+    "classListPerFrame": 38.5,
+    "attributesPerFrame": 8,
+    "styleWritesPerFrame": 17.5,
+    "getElementByIdPerFrame": 5.5
+  },
+  "afterMetrics": {
+    "bootMs": 477.710738,
+    "menuMeanMs": 0.2600425399999999,
+    "combatMeanMs": 0.586525186666667,
+    "combatP95Ms": 1.094265,
+    "combatP99Ms": 2.423359,
+    "combatMaxMs": 8.470134,
+    "cycleMeanMs": 22.836938266666667,
+    "heapGrowthMB": 9.376991271972656,
+    "heapUsedMB": 71.27838134765625,
+    "rssMB": 152.64453125,
+    "domOpsPerFrame": 38.53333333333333,
+    "querySelectorPerFrame": 0,
+    "classListPerFrame": 33.5,
+    "attributesPerFrame": 0,
+    "styleWritesPerFrame": 3.533333333333333,
+    "getElementByIdPerFrame": 1.5
+  }
+}
