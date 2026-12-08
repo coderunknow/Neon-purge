@@ -701,10 +701,10 @@ test('backToMenu clears pending boss/ad timers', () => {
 //     artifacts and phantom damage after the UFO rescue)
 // ---------------------------------------------------------------------------
 test('UFO evacuation clears boss lasers', () => {
-  // Trigger UFO evacuation with boss lasers present.
-  // startUFOEvacuation clears bossLasers internally (module-private).
-  // We verify by checking that calling it twice doesn't crash and
-  // the boss active flag is cleared.
+  // Ensure clean state before evacuation.
+  win.__advUFOState = null;
+  win.__npQA.startUFOEvacuation();
+  // Calling twice must not crash (idempotent).
   win.__npQA.startUFOEvacuation();
   assert(win.__npQA.getBossActive() === false, 'boss active flag cleared during evacuation');
   assert(win.__npQA.getBossLasersLen() === 0,
@@ -720,12 +720,23 @@ test('UFO evacuation clears boss lasers', () => {
 //     unbounded memory growth over long sessions)
 // ---------------------------------------------------------------------------
 test('dpsWindow is bounded and does not grow unbounded', () => {
-  // Push many entries.
+  // Push many valid entries.
   for(let i=0;i<2000;i++){
     win.__npQA.trackDPS(10);
   }
   assert(win.__npQA.getDpsWindowLen() <= 1000,
     `dpsWindow capped at 1000, got ${win.__npQA.getDpsWindowLen()}`);
+
+  // Invalid inputs must not crash or add entries.
+  const beforeLen = win.__npQA.getDpsWindowLen();
+  win.__npQA.trackDPS(NaN);
+  win.__npQA.trackDPS(Infinity);
+  win.__npQA.trackDPS(-Infinity);
+  win.__npQA.trackDPS(null);
+  win.__npQA.trackDPS(undefined);
+  win.__npQA.trackDPS('not a number');
+  assert(win.__npQA.getDpsWindowLen() === beforeLen,
+    `invalid dmg values must not add entries, got ${win.__npQA.getDpsWindowLen()} (before ${beforeLen})`);
 });
 
 // ---------------------------------------------------------------------------
