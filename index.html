@@ -3583,7 +3583,7 @@ function flashScreen(color,alpha,decay){screenFlash={color,alpha,decay};}
 
 /* ===== DPS TRACKER ===== */
 const dpsWindow=[];let currentDPS=0, _lastDpsCalcTs=0;
-function trackDPS(dmg){const now=performance.now();const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d)){dpsWindow.push({t:now,d});if(dpsWindow.length>1000)dpsWindow.shift();}} // cap to prevent unbounded growth when stat panel never opened
+function trackDPS(dmg){const now=performance.now();if(dmg==null||typeof dmg!=='number')return;const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d)){dpsWindow.push({t:now,d});if(dpsWindow.length>1000)dpsWindow.shift();}} // reject null/undefined/NaN/Infinity/strings; cap to prevent unbounded growth
 function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.now();if(!Number.isFinite(_lastDpsCalcTs))_lastDpsCalcTs=now;if(now-_lastDpsCalcTs<250)return currentDPS;_lastDpsCalcTs=now;while(dpsWindow.length&&(!dpsWindow[0]||!Number.isFinite(dpsWindow[0].t)||now-dpsWindow[0].t>3000))dpsWindow.shift();
   currentDPS=dpsWindow.reduce((s,d)=>s+(Number.isFinite(d.d)?d.d:0),0)/3;return currentDPS;}
 
@@ -9937,6 +9937,7 @@ try {
       getPlayer(){return player;},
       getBossLasersLen(){return bossLasers?bossLasers.length:0;},
       getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
+      getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},
       getBossActive(){return bossActive;},
       startUFOEvacuation(){if(typeof startUFOEvacuation==='function')startUFOEvacuation();},
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},

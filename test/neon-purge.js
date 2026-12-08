@@ -737,6 +737,12 @@ test('dpsWindow is bounded and does not grow unbounded', () => {
   win.__npQA.trackDPS('not a number');
   assert(win.__npQA.getDpsWindowLen() === beforeLen,
     `invalid dmg values must not add entries, got ${win.__npQA.getDpsWindowLen()} (before ${beforeLen})`);
+  // Every remaining entry must still be a valid damage value (no 0/NaN pollution).
+  const allValid = Array.from({length: beforeLen}, (_, i) => {
+    const e = win.__npQA.getDpsWindowEntry(i);
+    return e && Number.isFinite(e.d) && e.d === 10;
+  }).every(Boolean);
+  assert(allValid, 'dpsWindow must contain only valid entries after invalid inputs');
 });
 
 // ---------------------------------------------------------------------------
