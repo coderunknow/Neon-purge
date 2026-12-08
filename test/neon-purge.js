@@ -247,6 +247,24 @@ test('boot: no exceptions, menu state, SDK unavailable path', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 1a. startUFOEvacuation null guard — returns early when player is null
+//     (P0 FIX: defensive null guard prevents crash when called before any run)
+// ---------------------------------------------------------------------------
+test('startUFOEvacuation returns early when player is null', () => {
+  // At boot (no run started), player is undefined. Calling startUFOEvacuation
+  // must hit the null guard and return without crashing.
+  win.__advUFOState = null;
+  win.__npQA.startUFOEvacuation();
+  assert(win.__npQA.getBossActive() === false, 'boss active flag is false at boot');
+  assert(win.__npQA.getBossLasersLen() === 0, 'boss lasers length is 0 at boot');
+  // Verify the null guard exists in source.
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const suefMatch = html.match(/function startUFOEvacuation\(\)\{[^}]*\}/);
+  assert(suefMatch, 'startUFOEvacuation function found in source');
+  assert(/if\(!player\)return;/.test(suefMatch[0]), 'startUFOEvacuation has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
 // 2. New Classic run
 // ---------------------------------------------------------------------------
 test('new Classic run starts and reaches playing state', () => {
