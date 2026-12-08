@@ -2,7 +2,7 @@
   "name": "neon-purge",
   "version": "1.0.0",
   "private": true,
-  "description": "NEON PURGE \u2014 fast-paced neon arena shooter (single-file HTML5 runtime)",
+  "description": "NEON PURGE — fast-paced neon arena shooter (single-file HTML5 runtime)",
   "scripts": {
     "test": "node test/neon-purge.js",
     "smoke": "node tests/smoke.mjs",
@@ -26,6 +26,7 @@
   "license": "MIT",
   "devDependencies": {
     "@playwright/test": "1.65.2",
+    "js-yaml": "5.5.1",
     "jsdom": "^25.0.0",
     "playwright": "1.65.2"
   }

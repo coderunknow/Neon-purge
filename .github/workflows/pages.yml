@@ -20,6 +20,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read   # needed to query the CI conclusion for workflow_dispatch
 
 concurrency:
   group: "pages"
@@ -32,7 +33,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    # Only deploy if the CI workflow succeeded (workflow_run) or manually dispatched
+    # workflow_run: only when CI concluded successfully.
+    # workflow_dispatch: allowed to *start*, but an explicit step below requires a
+    # green CI run for this exact commit before anything is built or deployed.
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: Verify CI passed
@@ -43,11 +46,37 @@ jobs:
             exit 1
           fi
           echo "CI workflow succeeded. Proceeding with deployment."
-      - name: Verify manual dispatch context
+      - name: Require a green CI run for this exact commit (manual dispatch)
         if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "Manual deployment triggered via workflow_dispatch."
-          echo "Quality gates (lint, smoke, unit tests, DOM budget, bench gate, build, version, audit) run below."
+          # A manual dispatch must not be able to publish a commit whose CI
+          # (lint, smoke, unit, DOM budget, bench gate, build, version, audit,
+          # AND the Playwright E2E matrix) is failing or still running. The
+          # local gates below intentionally mirror lint-and-test only, so this
+          # check is the only thing standing between a red main and production.
+          SHA="${{ github.sha }}"
+          echo "Checking CI status for $SHA"
+          RESULT=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name | test("Lint|Playwright"))] | {total: length, failed: map(select(.conclusion != "success" and .conclusion != null)) | length, pending: map(select(.conclusion == null)) | length}')
+          echo "CI check-runs: $RESULT"
+          TOTAL=$(echo "$RESULT" | jq -r .total)
+          FAILED=$(echo "$RESULT" | jq -r .failed)
+          PENDING=$(echo "$RESULT" | jq -r .pending)
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "FAIL: no CI runs found for $SHA — push it and let CI finish first."
+            exit 1
+          fi
+          if [ "$PENDING" -ne 0 ]; then
+            echo "FAIL: $PENDING CI check(s) still running for $SHA. Wait for CI to finish."
+            exit 1
+          fi
+          if [ "$FAILED" -ne 0 ]; then
+            echo "FAIL: $FAILED CI check(s) failed for $SHA. Refusing to deploy."
+            exit 1
+          fi
+          echo "OK: every CI check succeeded for $SHA."
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.ref }}
@@ -57,6 +86,8 @@ jobs:
           cache: 'npm'
       - name: Install dependencies (reproducible, from committed lockfile)
         run: npm ci
+      - name: Static lint
+        run: npm run lint
       - name: Structural smoke checks
         run: npm run smoke
       - name: Automated test suite (jsdom + Node)

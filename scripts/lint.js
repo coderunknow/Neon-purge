@@ -154,6 +154,62 @@ function countSmokeChecks() {
   // checks, and it cannot drift with the file contents.
   return literal + bannedLoop;
 }
+// ---------------------------------------------------------------------------
+// 15. Deployment gate: the Pages workflow must not be able to publish a commit
+//     whose CI is red. A workflow_dispatch used to skip every CI check (it only
+//     printed a message) and the local gate list omitted lint and E2E, so a
+//     maintainer could deploy a failing main. Both workflows must also stay
+//     valid YAML — an unquoted `: ` inside a `run:` value makes GitHub reject the
+//     whole workflow and no jobs ever start.
+// ---------------------------------------------------------------------------
+function checkWorkflowYamlAndDeployGate() {
+  const problems = [];
+  // js-yaml is a pinned devDependency (see package.json), so the parse check is
+  // not optional: without it a malformed workflow would only fail on GitHub,
+  // where no job starts at all.
+  const yaml = require('js-yaml');
+  const files = ['.github/workflows/ci.yml', '.github/workflows/pages.yml'];
+  for (const rel of files) {
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    try {
+      yaml.load(text);
+    } catch (e) {
+      problems.push(`${rel} is not valid YAML: ${e.message.split('\n')[0]}`);
+      continue;
+    }
+    // A plain `run: some command: with a colon` is invalid YAML. Block scalars
+    // (run: | / >) and quoted values are fine.
+    const lines = text.split('\n');
+    lines.forEach((line, i) => {
+      const m = line.match(/^\s*run:\s*(.+)$/);
+      if (!m) return;
+      const v = m[1].trim();
+      if (/^[|>]/.test(v) || /^['"]/.test(v)) return;
+      if (/:\s/.test(v)) problems.push(`${rel}:${i + 1} has an unquoted ": " in run: (invalid YAML)`);
+    });
+  }
+
+  const pages = fs.readFileSync(path.join(ROOT, '.github/workflows/pages.yml'), 'utf8');
+  // Manual dispatch must verify CI for the exact commit, not just print a note.
+  if (!/workflow_dispatch/.test(pages)) problems.push('pages.yml lost its workflow_dispatch trigger');
+  const dispatchIdx = pages.indexOf("if: ${{ github.event_name == 'workflow_dispatch' }}");
+  if (dispatchIdx === -1) {
+    problems.push('pages.yml has no workflow_dispatch-specific gate step');
+  } else {
+    const block = pages.slice(dispatchIdx, dispatchIdx + 2500);
+    if (!/check-runs|conclusion|gh api/.test(block)) {
+      problems.push('pages.yml manual dispatch does not verify CI status for the commit');
+    }
+  }
+  // The deploy must check out the commit CI actually validated.
+  if (!/ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha/.test(pages)) {
+    problems.push('pages.yml does not check out workflow_run.head_sha (could deploy an unvalidated commit)');
+  }
+  // The local gate list must include lint (it was missing on the manual path).
+  if (!/npm run lint/.test(pages)) problems.push('pages.yml does not run npm run lint before deploying');
+  return problems;
+}
+const DEPLOY_PROBLEMS = checkWorkflowYamlAndDeployGate();
 const UNIT_TESTS = countUnitTests();
 const SMOKE_CHECKS = countSmokeChecks();
 const docFiles = ['README.md', 'CHANGELOG.md', 'ROADMAP.md', 'CONTRIBUTING.md', 'docs/TESTING.md'];
@@ -175,6 +231,12 @@ for (const rel of docFiles) {
   }
 }
 if (docProblems === 0) ok(`documented test counts match reality (${UNIT_TESTS} unit / ${SMOKE_CHECKS} smoke)`);
+
+if (DEPLOY_PROBLEMS.length === 0) {
+  ok('workflows are valid YAML and the Pages deploy is gated on a green CI run');
+} else {
+  for (const p of DEPLOY_PROBLEMS) fail(p);
+}
 
 console.log(`\n${failures === 0 ? 'LINT CLEAN' : `LINT FAILED — ${failures} issue(s)`}`);
 process.exit(failures ? 1 : 0);

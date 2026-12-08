@@ -19,6 +19,18 @@
 - FPS measurement uses unclamped real elapsed time (honest under frame stalls).
 - Boot/TDZ and lifecycle hardening already in `main` is retained and covered by tests.
 
+### Fixes (audit round — PR #5)
+- Death screen kept the red low-HP vignette: `updateHUD()` only runs while `state === 'playing'`, so nothing cleared it and the cached class state went stale. `die()` now clears both vignettes.
+- `hideDeathOverlay()` bypassed the vignette class cache; all writes now go through `__npSetVignette()` / `__npSetSlowVignette()`.
+- `@playwright/test` was never installed, so every E2E job failed instantly with `MODULE_NOT_FOUND`. Added and pinned to 1.65.2.
+- `pages.yml` could publish an unverified commit: a `workflow_dispatch` skipped every CI check (the step only printed a message) and the local gate list omitted lint. Manual dispatch now requires a green CI run (including E2E) for the exact commit, and the deployed ref is `workflow_run.head_sha`.
+- Both workflows used a non-existent `npm audit --audit=moderate` flag; they now call `npm run audit` (`--audit-level=moderate`).
+
+### Performance (audit round — PR #5)
+- Per-frame DOM work: **90.5 → 4.03 ops/frame (−95.5%)** — HUD writes are change-detected, HUD nodes are cached at boot, and panel/vignette/combo visibility is tracked instead of re-read.
+- Combat frame mean **1.056 → 0.491 ms (−53.5%)**, p99 **5.418 → 2.750 ms (−49.2%)**, cycle mean **27.748 → 17.609 ms (−36.5%)**, heap growth **16.14 → 5.26 MB (−67.4%)** (3 isolated runs, median, vs `3f240fc`).
+- Death screen no longer repaints the animated menu sky (~40 canvas ops + 28px `shadowBlur` per frame); dead-frame cost **0.90 → 0.46 ms**.
+
 ### Tests
 - `tests/smoke.mjs`: dependency-free structural checks (9 checks).
 - `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (55 checks).
@@ -27,7 +39,8 @@
 ### Repo
 - `index.zip` no longer tracked; comprehensive `.gitignore` (build artifacts never committed).
 - `package.json` v1.0.0 with committed `package-lock.json` for reproducible `npm ci`.
-- CI: `npm ci`, smoke, unit tests, build, version consistency, `npm audit`, Playwright E2E.
+- CI: `npm ci`, lint, smoke, unit tests, DOM-churn budget, benchmark gate, build, version consistency, `npm audit`, Playwright E2E (6 projects).
+- Workflow guard: `scripts/lint.js` now parses both workflows as YAML and asserts the Pages deploy cannot publish a commit whose CI is red.
 - Release packages are attached to GitHub Releases, never committed.
 
 ### Remaining
