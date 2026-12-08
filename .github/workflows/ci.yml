@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   lint-and-test:
     name: Lint, smoke checks, unit tests
@@ -22,7 +26,7 @@ jobs:
         run: node scripts/lint.js
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (jsdom + Node, 14 checks)
+      - name: Automated test suite (jsdom + Node, 15 checks)
         run: npm test
       - name: Production build + asset validation
         run: npm run build
@@ -51,3 +55,12 @@ jobs:
         run: npx playwright test
         env:
           CI: true
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts-${{ matrix.project }}
+          path: |
+            test-results/
+            playwright-report/
+        retention-days: 7

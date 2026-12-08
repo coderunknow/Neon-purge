@@ -1,0 +1,98 @@
+# GitHub Pages Deployment — Recovery & Rollback Procedure
+
+## Overview
+
+GitHub Pages is the sole production host for NEON PURGE. Vercel is used
+exclusively for PR preview deployments. Production deployment occurs **only**
+after all CI quality gates pass (smoke, 14 unit tests, build, version
+consistency, npm audit, Playwright E2E across Chromium/Firefox/WebKit +
+mobile/tablet).
+
+## Deployment Flow
+
+1. PR merges to `main` → CI workflow runs on `push`
+2. CI succeeds → `pages.yml` triggers on `workflow_run`
+3. `pages.yml` re-verifies quality gates locally, builds `dist/`,
+   uploads to Pages via `upload-pages-artifact` + `deploy-pages`
+4. Post-deployment smoke test validates HTTP 200 + asset loading on the
+   live Pages URL
+
+## Rollback Procedure
+
+### Option A: Revert the commit (recommended)
+
+If a merged commit to `main` introduces a production-breaking issue:
+
+1. **Revert the commit** on `main`:
+   ```bash
+   git revert <bad-commit-sha>
+   git push origin main
+   ```
+2. CI runs on the revert commit → if green, `pages.yml` auto-deploys
+   the reverted build to Pages.
+3. Verify the live site at the Pages URL.
+
+### Option B: Manual redeploy of a known-good commit
+
+If reverting is not possible and you need to redeploy a specific known-good
+commit:
+
+1. Checkout the known-good commit:
+   ```bash
+   git checkout <known-good-sha>
+   ```
+2. Push to `main` (creates a new commit with the old content):
+   ```bash
+   git push origin <known-good-sha>:main
+   ```
+3. CI runs → `pages.yml` deploys.
+
+### Option C: Manual workflow_dispatch
+
+If the `workflow_run` trigger fails (e.g., CI passed but Pages didn't
+deploy), use the manual dispatch from the GitHub Actions tab:
+
+1. Go to: Actions → "Deploy to GitHub Pages" → "Run workflow"
+2. Select branch: `main`
+3. Click "Run workflow"
+4. `pages.yml` re-verifies quality gates and deploys
+
+## Verification After Deploy
+
+After any deployment, confirm:
+
+```bash
+# 1. Entry point responds
+curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/
+
+# 2. Assets load
+curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/Assets/Favela%20Cyberware.m4a
+
+# 3. .nojekyll is present (prevents Jekyll processing)
+curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/.nojekyll
+```
+
+## Settings to Confirm (One-Time, in GitHub Repo Settings)
+
+- **Settings → Pages → Build and deployment → Source**: `GitHub Actions`
+- **Settings → Actions → General → Workflow permissions**: `Read and write`
+  (required by `actions/deploy-pages@v4`)
+- No `CNAME` file in the repository (project-site hosting, no custom domain)
+
+## What to Do If Deploy Fails
+
+| Symptom | Likely Cause | Action |
+|---------|-------------|--------|
+| `pages.yml` doesn't trigger | CI workflow not named "CI" | Check `.github/workflows/ci.yml` `name:` field |
+| Deploy succeeds but site shows 404 | `.nojekyll` missing | Build writes `.nojekyll` to `dist/`; verify build step ran |
+| Deploy succeeds but assets 404 | Wrong base path | All asset references are relative; no base path needed |
+| Post-deployment smoke test fails | Pages propagation delay | Wait 1-2 minutes, re-run `workflow_dispatch` |
+| `npm audit` finds vulnerabilities | Dependency issue | Fix dependencies, merge fix, CI will re-deploy |
+
+## Never Do
+
+- **Never** commit `dist/` to the repository (it is gitignored)
+- **Never** commit `index.zip` or build artifacts
+- **Never** deploy directly from a branch other than `main`
+- **Never** skip the post-deployment smoke test
+- **Never** create a GitHub Release tag before PR #4 merges (per user constraints)

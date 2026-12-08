@@ -592,6 +592,41 @@ test('rapid start/stop cycles do not lock gameplay', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 15. Artifact buffs are applied to fresh player on newGame
+//     (Regression: applyArtifacts was defined but never called)
+// ---------------------------------------------------------------------------
+test('applyArtifacts applies unlocked artifact buffs to fresh player', () => {
+  // Start with no artifacts unlocked, verify base stats.
+  win.localStorage.setItem('np_artifacts', JSON.stringify([]));
+  win.newGame();
+  const p = win.__npQA.getPlayer();
+  const baseSpeed = p.speed;
+  const baseMaxHp = p.maxHp;
+
+  // Unlock sahara artifact (+15% movement speed).
+  win.localStorage.setItem('np_artifacts', JSON.stringify(['sahara']));
+  win.newGame();
+  const p2 = win.__npQA.getPlayer();
+  assert(p2.speed === baseSpeed * 1.15, 'sahara artifact: speed +15%, got ' + p2.speed + ' (base ' + baseSpeed + ')');
+
+  // Unlock mutated artifact (+15% max HP).
+  win.localStorage.setItem('np_artifacts', JSON.stringify(['mutated']));
+  win.newGame();
+  const p3 = win.__npQA.getPlayer();
+  assert(p3.maxHp === baseMaxHp * 1.15, 'mutated artifact: maxHp +15%, got ' + p3.maxHp + ' (base ' + baseMaxHp + ')');
+
+  // Unlock both — buffs stack.
+  win.localStorage.setItem('np_artifacts', JSON.stringify(['mutated', 'sahara']));
+  win.newGame();
+  const p4 = win.__npQA.getPlayer();
+  assert(p4.maxHp === baseMaxHp * 1.15, 'both artifacts: maxHp stacked, got ' + p4.maxHp);
+  assert(p4.speed === baseSpeed * 1.15, 'both artifacts: speed stacked, got ' + p4.speed);
+
+  // Clean up.
+  win.localStorage.removeItem('np_artifacts');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

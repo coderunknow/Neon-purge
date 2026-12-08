@@ -39,4 +39,14 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the smoke checks, the jsdom suite, the production build, version consistency, `npm audit`, and Playwright E2E (Chromium) on every push/PR. `.github/workflows/pages.yml` additionally verifies the build before deploying to GitHub Pages.
+`.github/workflows/ci.yml` runs the smoke checks, the jsdom suite (15 checks), the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR.
+
+`.github/workflows/pages.yml` additionally verifies the build before deploying to GitHub Pages — gated on CI `workflow_run` success, with pre-deploy quality gates (smoke + unit + build + version + audit) and a post-deployment smoke test against the live Pages URL.
+
+Manual deployment can be triggered via `workflow_dispatch` from the Actions tab.
+
+## Related Documentation
+
+- `docs/PAGES_RECOVERY.md` — GitHub Pages deployment recovery and rollback procedure
+- `docs/RELEASE_CHECKLIST.md` — Pre-release checklist and Pages settings
+

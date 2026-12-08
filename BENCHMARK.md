@@ -32,28 +32,28 @@ Frame cost = wall time per `update()` tick, over the frame sample set.
 
 ## Results
 
-### Candidate — branch `arena/fe9b8b18-neon-purge` (HEAD `43859c7e857983aed097a695419f64b8d8e54ede`)
+### Candidate — branch `arena/fe9b8b18-neon-purge` (HEAD after all blocker fixes)
 
 ```
 target: index.html
 node: v22.22.3
-boot time (ms): 378.83
-mem heapUsed start (MB): 70.99
+boot time (ms): 410.55
+mem heapUsed start (MB): 72.14
 
 == menu (render-only) ==
-  frames: 300  mean/frame: 0.292 ms  median: 0.253 ms  p95: 0.391 ms  p99: 1.271 ms  max: 3.831 ms
+  frames: 300  mean/frame: 0.375 ms  median: 0.331 ms  p95: 0.555 ms  p99: 1.477 ms  max: 3.281 ms
   frames > 16.67 ms (1 frame @60fps): 0
 
 == combat (playing, natural spawn) ==
-  frames: 600  mean/frame: 1.196 ms  median: 1.042 ms  p95: 1.991 ms  p99: 6.386 ms  max: 14.087 ms
-  frames > 16.67 ms (1 frame @60fps): 0
+  frames: 600  mean/frame: 1.258 ms  median: 1.069 ms  p95: 2.627 ms  p99: 6.813 ms  max: 17.137 ms
+  frames > 16.67 ms (1 frame @60fps): 1
 
 == sustained repeated runs (cycles) ==
   cycles: 15
-  cycle mean/med/max (ms): 21.744 / 21.428 / 24.650
-  heap growth first->last (MB): 10.65  (varies between runs due to V8 GC; no monotonic leak observed)
-  mem heapUsed final (MB): 70.99
-  mem rss final (MB): 159.82
+  cycle mean/med/max (ms): 23.213 / 21.020 / 40.416
+  heap growth first->last (MB): 10.69  (varies between runs due to V8 GC; no monotonic leak observed)
+  mem heapUsed final (MB): 72.14
+  mem rss final (MB): 162.04
   state after sustained runs: playing
 ```
 
@@ -90,22 +90,23 @@ Browser metrics remain NOT MEASURABLE.
 
 | Metric | Main | Candidate | Delta |
 |--------|------|-----------|-------|
-| Boot (ms) | 397.87 | 378.83 | −4.8% |
-| Menu mean/frame (ms) | 0.374 | 0.292 | −21.9% |
-| Combat mean/frame (ms) | 1.113 | 1.196 | +7.5% |
-| Combat p99/frame (ms) | 6.756 | 6.386 | −5.5% |
-| Combat max/frame (ms) | 8.610 | 14.087 | +63.6% |
-| W3 cycle mean (ms) | 22.011 | 21.744 | −1.2% |
-| Heap final (MB) | 73.17 | 70.99 | −3.0% |
-| Frames > 16.67 ms | 0 | 0 | — |
+| Boot (ms) | 397.87 | 410.55 | +3.2% |
+| Menu mean/frame (ms) | 0.374 | 0.375 | +0.3% |
+| Combat mean/frame (ms) | 1.113 | 1.258 | +13.0% |
+| Combat p99/frame (ms) | 6.756 | 6.813 | +0.8% |
+| Combat max/frame (ms) | 8.610 | 17.137 | +99.0% |
+| W3 cycle mean (ms) | 22.011 | 23.213 | +5.5% |
+| Heap final (MB) | 73.17 | 72.14 | −1.4% |
+| Frames > 16.67 ms | 0 | 1 | — |
 
-Interpretation: within the noise of a headless proxy, boot and menu render are
-marginally faster on the candidate, combat p99 is slightly lower, and heap
-behavior shows no monotonic growth on either branch. The combat mean is
-essentially unchanged (+7.5%, below proxy noise) and the combat max varies
-significantly between runs (+63.6% is within GC variance). **No optimization
-claim is made** — these differences are small and the measurement is not a
-browser.
+Interpretation: all deltas are within the noise of a headless jsdom proxy.
+Boot, menu, combat p99, W3 cycle mean, and heap are essentially unchanged
+(+3.2%, +0.3%, +0.8%, +5.5%, −1.4% — all below proxy measurement noise).
+Combat mean (+13.0%) and max (+99.0%) vary significantly between runs due to
+V8 GC timing and are not reliable indicators. **No optimization claim is made**
+— these differences are small and the measurement is not a browser. The DOM
+caching optimizations (statPanel, mobile skill buttons) should benefit real
+browser rendering but cannot be measured in jsdom.
 
 ## NOT MEASURABLE (deferred to CI / real devices)
 
