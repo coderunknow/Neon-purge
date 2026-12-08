@@ -915,6 +915,47 @@ test('restoreRunSnapshot preserves player stats precisely', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 26. weatherLightningStrike null guard — skips damage logic without player
+//     (P0 FIX: defensive null guard prevents crash when lightning strikes
+//      with no player, e.g. during menu state)
+// ---------------------------------------------------------------------------
+test('weatherLightningStrike has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const wlsMatch = html.match(/function weatherLightningStrike\(x,y\)\{[\s\S]*?if\(!player\)return;/);
+  assert(wlsMatch, 'weatherLightningStrike function found in source');
+  assert(/if\(!player\)return;/.test(wlsMatch[0]), 'weatherLightningStrike has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 27. hurtEnemy null guard — returns early without player
+//     (P0 FIX: defensive null guard prevents crash when called without player)
+// ---------------------------------------------------------------------------
+test('hurtEnemy has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const heMatch = html.match(/function hurtEnemy\(e,dmg,kx,ky,crit,source\)\{[^}]*\}/);
+  assert(heMatch, 'hurtEnemy function found in source');
+  assert(/if\(!player\)return;/.test(heMatch[0]), 'hurtEnemy has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
+// 28. killEnemy null guard — skips player-dependent effects without player
+//     (P0 FIX: defensive null guard prevents crash when enemy dies without
+//      active player, e.g. during weather/transition states)
+// ---------------------------------------------------------------------------
+test('killEnemy has null guard for player', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const keMatch = html.match(/function killEnemy\(idx\)\{[^}]*\}/);
+  assert(keMatch, 'killEnemy function found in source');
+  assert(/if\(!player\)return;/.test(keMatch[0]), 'killEnemy has null guard for player');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');
