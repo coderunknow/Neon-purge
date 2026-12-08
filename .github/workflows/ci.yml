@@ -61,16 +61,18 @@ jobs:
         run: npm ci
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
-      - name: Verify Playwright browsers installed
-        run: 'npx playwright --version && ls /ms-playwright/ 2>/dev/null || echo "Browser path check: using default location"'
+      - name: Show Node version
+        run: node --version && npm --version
+      - name: Show Playwright version
+        run: npx playwright --version
       - name: Production build
         run: npm run build
       - name: Playwright E2E tests
-        run: npx playwright test --project=${{ matrix.project }} --reporter=line
+        run: npx playwright test --project=${{ matrix.project }} --reporter=line --timeout=30000 2>&1
         env:
           CI: true
           PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
-          DEBUG: pw:browser,pw:launcher
+          DEBUG: pw:browser,pw:launcher,pw:server
       - name: Upload Playwright artifacts on failure
         if: failure()
         continue-on-error: true
