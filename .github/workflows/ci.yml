@@ -23,7 +23,7 @@ jobs:
         run: node scripts/lint.js
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (21 checks)
+      - name: Automated test suite (33 checks)
         run: npm test
       - name: Production build + asset validation
         run: npm run build
@@ -44,9 +44,13 @@ jobs:
         run: npm audit --audit=moderate
 
   e2e:
-    name: Playwright E2E (all 6 projects)
+    name: Playwright E2E (${{ matrix.project }})
     needs: lint-and-test
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit, mobile-chrome, mobile-safari, tablet-ipad]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,7 +64,7 @@ jobs:
       - name: Production build
         run: npm run build
       - name: Playwright E2E tests
-        run: npx playwright test
+        run: npx playwright test --project=${{ matrix.project }}
         env:
           CI: true
       - name: Upload Playwright artifacts on failure

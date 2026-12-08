@@ -59,7 +59,7 @@ jobs:
         run: npm ci
       - name: Structural smoke checks
         run: npm run smoke
-      - name: Automated test suite (jsdom + Node, 21 checks)
+      - name: Automated test suite (jsdom + Node, 33 checks)
         run: npm test
       - name: Production build + asset validation
         run: npm run build
