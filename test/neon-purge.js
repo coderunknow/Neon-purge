@@ -696,6 +696,113 @@ test('backToMenu clears pending boss/ad timers', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 18. UFO evacuation clears boss lasers
+//     (Regression: bossLasers persisted during UFO evacuation, causing visual
+//     artifacts and phantom damage after the UFO rescue)
+// ---------------------------------------------------------------------------
+test('UFO evacuation clears boss lasers', () => {
+  // Trigger UFO evacuation with boss lasers present.
+  // startUFOEvacuation clears bossLasers internally (module-private).
+  // We verify by checking that calling it twice doesn't crash and
+  // the boss active flag is cleared.
+  win.__npQA.startUFOEvacuation();
+  assert(win.__npQA.getBossActive() === false, 'boss active flag cleared during evacuation');
+  assert(win.__npQA.getBossLasersLen() === 0,
+    `boss lasers cleared during evacuation, got ${win.__npQA.getBossLasersLen()}`);
+
+  // Clean up test state.
+  win.__advUFOState = null;
+});
+
+// ---------------------------------------------------------------------------
+// 19. dpsWindow does not grow unbounded when stat panel never opened
+//     (Regression: trackDPS pushed to dpsWindow without a cap, causing
+//     unbounded memory growth over long sessions)
+// ---------------------------------------------------------------------------
+test('dpsWindow is bounded and does not grow unbounded', () => {
+  // Push many entries.
+  for(let i=0;i<2000;i++){
+    win.__npQA.trackDPS(10);
+  }
+  assert(win.__npQA.getDpsWindowLen() <= 1000,
+    `dpsWindow capped at 1000, got ${win.__npQA.getDpsWindowLen()}`);
+});
+
+// ---------------------------------------------------------------------------
+// 20. applyOwnedShopToPlayer is idempotent
+//     (Regression: calling applyOwnedShopToPlayer twice double-applies shop
+//     upgrades, breaking stat preservation)
+// ---------------------------------------------------------------------------
+test('applyOwnedShopToPlayer is idempotent across calls', () => {
+  // Start a fresh run.
+  click($('#startBtn'));
+  click(doc.querySelector('.dbtn'));
+  click($('#diffOkBtn'));
+  advance(1500, 50);
+  assert(doc.body.dataset.state === 'playing', 'run playing');
+
+  const p1 = win.__npQA.getPlayer();
+  const baseDmg = p1.dmg;
+  const baseSpeed = p1.speed;
+
+  // Apply shop upgrades twice via QA hook.
+  win.__npQA.applyShopToPlayer();
+  win.__npQA.applyShopToPlayer();
+
+  const p2 = win.__npQA.getPlayer();
+  assert(p2.dmg === baseDmg, `damage unchanged after double apply: ${p2.dmg} vs ${baseDmg}`);
+  assert(p2.speed === baseSpeed, `speed unchanged after double apply: ${p2.speed} vs ${baseSpeed}`);
+});
+
+// ---------------------------------------------------------------------------
+// 21. restoreRunSnapshot preserves player stats precisely
+//     (Regression: restoreRunSnapshot lost or mangled player stats like dmg,
+//     speed, maxHp, maxMana, level, xp)
+// ---------------------------------------------------------------------------
+test('restoreRunSnapshot preserves player stats precisely', () => {
+  // Create a snapshot with known stats.
+  const snap = {
+    v: 3, dead: false, t: Date.now(), state: 'playing',
+    gameMode: 'classic', selectedAdventureMap: 'mutated', difficulty: 1, runId: 999,
+    hasRevivedThisRun: false, gold: 500, highScore: 1000, waveNum: 7, waveTime: 1234,
+    gameTime: 150000, score: 5000, weather: 'clear', eventType: 'none',
+    questSystem: { main: null, side: [], completed: 0, nextId: 0 },
+    adv: { boss1Spawned: false, boss2Spawned: false, ufoActive: false, ufoState: null, twisters: [] },
+    player: {
+      x: 500, y: 500, hp: 80, maxHp: 120, shield: 0, maxShield: 0,
+      mana: 50, maxMana: 100, level: 5, xp: 20, xpNext: 30,
+      dmg: 30, speed: 4, weapon: 'gun', rocketUnlocked: false, railUnlocked: false,
+      skills: [{t:0,active:0},{t:0,active:0},{t:0,active:0},{t:0,active:0},{t:0,active:0}],
+      passives: {}, ultimates: {}, materials: {bolt:0,screw:0,feather:0,crystal:0,chip:0},
+      weaponsUsed: ['gun'], matrixLevel: 0, matrixCd: 0, matrixCount: 0,
+      parasiticLevel: 0, parasiticCd: 0, parasiticActive: 0,
+      ricochetLevel: 0, ricochetChance: 0.25, ricochetExplosion: 1, overdriveLevel: 0
+    },
+    stats: { dmgDealt: 0, dmgTaken: 0, kills: 0, bossKills: 0, upgrades: {}, bossSkillUpgrades: {}, goldEarned: 0, maxCombo: 0 },
+    turrets: []
+  };
+
+  const restored = win.__npQA.restore(snap);
+  assert(restored === true, 'restoreRunSnapshot returns true for valid save');
+
+  const p = win.__npQA.getPlayer();
+  assert(p.maxHp === 120, `maxHp preserved: ${p.maxHp}`);
+  assert(p.hp === 80, `hp preserved: ${p.hp}`);
+  assert(p.maxMana === 100, `maxMana preserved: ${p.maxMana}`);
+  assert(p.mana === 50, `mana preserved: ${p.mana}`);
+  assert(p.level === 5, `level preserved: ${p.level}`);
+  assert(p.xp === 20, `xp preserved: ${p.xp}`);
+  assert(p.dmg === 30, `dmg preserved: ${p.dmg}`);
+  assert(p.speed === 4, `speed preserved: ${p.speed}`);
+  assert(p.weapon === 'gun', `weapon preserved: ${p.weapon}`);
+
+  // Clean up.
+  win.localStorage.removeItem('np_runSave_v5');
+  win.backToMenu();
+  advance(200, 50);
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

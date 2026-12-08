@@ -3583,7 +3583,7 @@ function flashScreen(color,alpha,decay){screenFlash={color,alpha,decay};}
 
 /* ===== DPS TRACKER ===== */
 const dpsWindow=[];let currentDPS=0, _lastDpsCalcTs=0;
-function trackDPS(dmg){const now=performance.now();const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d))dpsWindow.push({t:now,d});}
+function trackDPS(dmg){const now=performance.now();const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d)){dpsWindow.push({t:now,d});if(dpsWindow.length>1000)dpsWindow.shift();}} // cap to prevent unbounded growth when stat panel never opened
 function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.now();if(!Number.isFinite(_lastDpsCalcTs))_lastDpsCalcTs=now;if(now-_lastDpsCalcTs<250)return currentDPS;_lastDpsCalcTs=now;while(dpsWindow.length&&(!dpsWindow[0]||!Number.isFinite(dpsWindow[0].t)||now-dpsWindow[0].t>3000))dpsWindow.shift();
   currentDPS=dpsWindow.reduce((s,d)=>s+(Number.isFinite(d.d)?d.d:0),0)/3;return currentDPS;}
 
@@ -4382,7 +4382,7 @@ craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(
 function closeCraftPanel(){(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');resetInput();state=craftReturnState==='playing'?'playing':'paused';if(state==='playing')resumeGame();last=performance.now();syncMobileUI();}
 function craftRecipe(id){const r=CRAFT_RECIPES.find(x=>x.id===id);if(!r||!player)return;trackQuestEvent('craft',{recipe:r.id});if((turrets||[]).length>=5){floatText(player.x,player.y-32,'MAX 5','#ffd000',false);return;}if(!spendMaterials(r.cost)){SFX.nomana();floatText(player.x,player.y-32,'NO MATERIALS','#ffd000',false);renderCraftPanel();return;}
   const eng=engineerEff(),thp=Math.round((120+player.maxHp*0.6)*eng);turrets.push({type:id,x:player.x,y:player.y,hp:thp,maxHp:thp,cd:0,angle:player.angle,pulse:rand(0,TAU),target:null,healTick:0,eng});burst(player.x,player.y,'#ffd000',18,6,32);SFX.shop();window.closeCraftPanel();}
-function nearestTurretTarget(t,range){let best=null,bd=range*range;for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
+function nearestTurretTarget(t,range){let best=null,bd=range*range;const nearby=typeof gridQuery==='function'?gridQuery(t.x,t.y,range):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
 function updateTurrets(dt){if(!turrets)return;for(let i=turrets.length-1;i>=0;i--){const t=turrets[i],eng=clamp(t.eng||engineerEff(),0.5,STAT_LIMITS.engineer);t.pulse+=dt*0.1;if(t.hp<=0){burst(t.x,t.y,'#ff2b2b',12,5,22);turrets.splice(i,1);continue;}t.cd-=dt*16.67;t.healTick=(t.healTick||0)-dt*16.67;
     if(t.type==='heal'){if(t.healTick<=0){t.healTick=1000;if(dist2(t.x,t.y,player.x,player.y)<200*200&&player.hp<player.maxHp){const heal=5*eng;player.hp=Math.min(player.maxHp,player.hp+heal);floatText(player.x,player.y-32,'+'+Math.round(heal)+' HP','#16c98a',false);}}}
     else if(t.type==='laser'){const e=nearestTurretTarget(t,500);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0){t.cd=5000;const a=t.angle;tracers.push({x1:t.x,y1:t.y,a,len:Math.sqrt(dist2(t.x,t.y,e.x,e.y)),life:220,maxLife:220,col:'rgba(255,50,80,.9)',width:5});sparkLine(t.x,t.y,e.x,e.y,'#ff2b2b',10);hurtEnemy(e,player.dmg*3*eng,cos(a)*7,sin(a)*7,false,'turret');if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}SFX.rail();}}
@@ -6247,6 +6247,7 @@ function segHit(ax,ay,bx,by,rr,cx,cy,cr){const R=rr+cr;const dx=bx-ax,dy=by-ay;c
 function startUFOEvacuation(){
   bossActive=false;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
   enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;bullets.length=0;ebullets.length=0;
+  if(bossLasers)bossLasers.length=0; // clear boss lasers so they don't persist during evacuation
   player.iframe=9999;player.speed=0;
   window.__advUFOState={x:player.x,y:player.y-600,t:0,phase:'approaching'};
   SFX.boss();showBanner('UFO RESCUE INCOMING!','#16c98a');
@@ -8057,9 +8058,10 @@ addEventListener('pagehide',__npHandleAutoSaveOnUnload,{capture:true});
 let last=performance.now();let fpsFrameAcc=0,fpsRealAcc=0,displayFps=60;
 let metricsTimer=0;
 const __npStatPanelEl=document.getElementById('statPanel');
+const __npFpsCounterEl=document.getElementById('fpsCounter'); // cache: avoids DOM lookup every 250ms
 function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isFinite(last))last=now;const rawDtMs=Math.min(Math.max(0,now-last),50);const realDtMs=Math.max(0,now-last); // unclamped real elapsed — used ONLY for honest FPS measurement
 let dt=Math.min(rawDtMs/16.67,3);if(!Number.isFinite(dt))dt=1;last=now;
-  fpsRealAcc+=realDtMs;fpsFrameAcc++;if(fpsRealAcc>=250){displayFps=Math.max(1,Math.round((fpsFrameAcc*1000)/fpsRealAcc));dynParticleCap=displayFps>=55?400:displayFps>=45?300:displayFps>=35?220:160;fpsFrameAcc=0;fpsRealAcc=0;const fpsEl=document.getElementById('fpsCounter');if(fpsEl)fpsEl.textContent=displayFps+' FPS';}
+  fpsRealAcc+=realDtMs;fpsFrameAcc++;if(fpsRealAcc>=250){displayFps=Math.max(1,Math.round((fpsFrameAcc*1000)/fpsRealAcc));dynParticleCap=displayFps>=55?400:displayFps>=45?300:displayFps>=35?220:160;fpsFrameAcc=0;fpsRealAcc=0;if(__npFpsCounterEl)__npFpsCounterEl.textContent=displayFps+' FPS';}
   // Adaptive low quality mode: if FPS stays below 30, disable expensive effects
   if(displayFps<30)lowFpsTimer+=dt;else lowFpsTimer=Math.max(0,lowFpsTimer-dt*0.5);
   const wasLow=lowQuality;lowQuality=lowFpsTimer>60;
@@ -9174,7 +9176,7 @@ function restoreOverdriveTempBoost(backup){
 const __npOriginalFireGun=fireGun;
 fireGun=function(){
   if(!player) return;
-  player.fireTimer=player.gunRate;player.thrust=1;SFX.gun();
+  player.fireTimer=Number.isFinite(player.gunRate)?player.gunRate:230;player.thrust=1;SFX.gun();
   const baseA=player.angle;
   const ricochetActive=player.ricochetLevel>0 && Math.random()<player.ricochetChance;
   let aimA=baseA;
@@ -9924,6 +9926,12 @@ try {
       getMobile(){return mobileMode?mobileInput:null;},
       getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null}:null;},
       getPlayer(){return player;},
+      getBossLasersLen(){return bossLasers?bossLasers.length:0;},
+      getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
+      getBossActive(){return bossActive;},
+      startUFOEvacuation(){if(typeof startUFOEvacuation==='function')startUFOEvacuation();},
+      trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
+      applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
       forceSave(){return saveRunState({force:true});},
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;}
