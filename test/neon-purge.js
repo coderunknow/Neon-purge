@@ -956,6 +956,34 @@ test('killEnemy has null guard for player', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 29. newGame clears __npQuestTimers — prevents cross-run timer leak
+//     (P1 FIX: newGame now calls __npClearQuestTimers() so quest-completion
+//      timers from a previous run cannot fire into the new run)
+// ---------------------------------------------------------------------------
+test('newGame clears __npQuestTimers to prevent cross-run leak', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const ngMatch = html.match(/function newGame\(\)\{[\s\S]*?__npClearQuestTimers\(\);/);
+  assert(ngMatch, 'newGame function found in source');
+  assert(/__npClearQuestTimers\(\);/.test(ngMatch[0]), 'newGame calls __npClearQuestTimers()');
+});
+
+// ---------------------------------------------------------------------------
+// 30. bindHoldButton releases pointer capture — prevents capture leak
+//     (P1 FIX: bindHoldButton now calls releasePointerCapture() in the
+//      pointerup handler so captured pointers are released)
+// ---------------------------------------------------------------------------
+test('bindHoldButton releases pointer capture on pointerup', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const bhbMatch = html.match(/function bindHoldButton\(el, fn\)\{[\s\S]*?releasePointerCapture\(ev\.pointerId\)/);
+  assert(bhbMatch, 'bindHoldButton function found in source');
+  assert(/releasePointerCapture\(ev\.pointerId\)/.test(bhbMatch[0]), 'bindHoldButton releases pointer capture');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

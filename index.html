@@ -4687,6 +4687,8 @@ function newGame(){
   if(typeof SceneManager!=='undefined'){SceneManager.nextState=null;SceneManager.onCommit=null;SceneManager.duration=0;}
   if(window.__bossTimeouts&&window.__bossTimeouts.length){for(const id of window.__bossTimeouts){try{clearTimeout(id);}catch(_){}}window.__bossTimeouts.length=0;}
   if(window.__cgAdTimers&&window.__cgAdTimers.length){for(const id of window.__cgAdTimers){try{clearTimeout(id);}catch(_){}}window.__cgAdTimers.length=0;}
+  // Clear quest-completion timers so they don't fire into the new run (cross-run leak fix)
+  __npClearQuestTimers();
   // Reset adventure-mode spawn flags so bosses don't carry over between runs.
   window.__advBoss1Spawned=false;
   window.__advBoss2Spawned=false;
@@ -5031,7 +5033,7 @@ function setupTouchStick(el, onChange, onRelease, fireStick){
   },{passive:true});
 }
 function bindHoldButton(el, fn){let down=false, pid=null;const fire=(ev)=>{if(!mobileMode||window.__cgIsAdPlaying||window.__cgAdPending||window.__cgInputLocked||window.__cgResuming||state!=='playing')return;if(down)return;down=true;pid=ev.pointerId;el.setPointerCapture(ev.pointerId);fn();ev.preventDefault();};
-  el.addEventListener('pointerdown',fire);const up=(ev)=>{if(ev.pointerId!==pid)return;down=false;pid=null;ev.preventDefault();};
+  el.addEventListener('pointerdown',fire);const up=(ev)=>{if(ev.pointerId!==pid)return;try{el.releasePointerCapture(ev.pointerId);}catch(_){}down=false;pid=null;ev.preventDefault();};
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',()=>{down=false;pid=null;});}
 let minimapFrame=0;
 function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
