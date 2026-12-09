@@ -1505,6 +1505,21 @@ test('mobileUI aria-hidden flips to false when the controls are shown', () => {
 //     "HUD panels open once per tap and return to the game" pressed B/K/TAB
 //     immediately and #shopPanel never received .show.
 // ---------------------------------------------------------------------------
+test('the boot overlay stops intercepting input as soon as it starts fading', () => {
+  // The overlay is z-index 99999 and covers the viewport. It used to stay
+  // hit-testable for the whole 400 ms removal timer (and indefinitely if the
+  // tab throttled timers), swallowing every click on the menu underneath -
+  // which is exactly how three Playwright projects failed with
+  // "<div id=\"loadingScreen\"> intercepts pointer events".
+  const {win: w, doc: d} = bootDesktop();
+  const ls = d.getElementById('loadingScreen');
+  // Boot may already have removed it; if so the contract is trivially met.
+  if(!ls) return;
+  assert(ls.style.pointerEvents === 'none',
+    `loadingScreen must be pointer-events:none while fading (got "${ls.style.pointerEvents}")`);
+  assert(ls.style.opacity === '0', 'loadingScreen fades out');
+});
+
 test('closing a pause-opened panel returns to the pause menu, not a stuck paused state', () => {
   // Regression: openStatPanel()/openCraftPanel() record *ReturnState='paused'
   // when opened from the pause menu, but the close handlers only restored

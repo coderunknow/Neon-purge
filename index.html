@@ -9657,6 +9657,12 @@ window.__cgMarkGameReady = function() {
   if (bar) bar.style.width = '100%';
   const ls = document.getElementById('loadingScreen');
   if (ls) {
+    // Stop intercepting input the moment the fade starts. The element is only
+    // removed by a timer 400 ms later, and a throttled/loaded tab can delay
+    // that timer indefinitely - leaving a fully transparent full-screen
+    // overlay that silently swallows every menu click. pointer-events:none is
+    // synchronous, so the menu is usable even if removal is late.
+    ls.style.pointerEvents = 'none';
     ls.style.transition = 'opacity .35s ease';
     ls.style.opacity = '0';
     setTimeout(() => { try { ls.remove(); } catch (_) {} }, 400);
