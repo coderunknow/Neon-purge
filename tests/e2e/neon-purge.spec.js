@@ -30,6 +30,16 @@ function collectErrors(page) {
 // trusted pointerdown with a captureable pointerId on WebKit, so drive the real
 // pointer sequence the device would produce.
 async function tapMobileMenu(page) {
+  // eslint-disable-next-line no-console
+  console.log('GUARDS', JSON.stringify(await page.evaluate(() => ({
+    mobile: !!window.__npQA.getMobile?.(),
+    state: window.__npQA.getState?.(),
+    locked: window.__cgInputLocked, ad: window.__cgIsAdPlaying,
+    pending: window.__cgAdPending, resuming: window.__cgResuming,
+    hasMobileMode: typeof window.mobileMode,
+    mm: window.mobileMode,
+    disp: getComputedStyle(document.getElementById('mMenu')).display,
+  }))));
   const box = await page.locator('#mMenu').boundingBox();
   if (!box) throw new Error('#mMenu is not visible');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
