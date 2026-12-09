@@ -205,6 +205,9 @@ function checkWorkflowYamlAndDeployGate() {
   if (!/ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha/.test(pages)) {
     problems.push('pages.yml does not check out workflow_run.head_sha (could deploy an unvalidated commit)');
   }
+  // The deploy must fail early and clearly when Pages is not enabled, instead
+  // of surfacing as an opaque deploy-pages 404.
+  if (!/repos\/\$\{\{ github\.repository \}\}\/pages/.test(pages)) problems.push('pages.yml has no Pages-enabled preflight');
   // The local gate list must include lint (it was missing on the manual path).
   if (!/npm run lint/.test(pages)) problems.push('pages.yml does not run npm run lint before deploying');
   // A manual dispatch must be restricted to main. docs/PAGES_RECOVERY.md says no
@@ -231,12 +234,18 @@ const SMOKE_CHECKS = countSmokeChecks();
 const docFiles = ['README.md', 'CHANGELOG.md', 'ROADMAP.md', 'CONTRIBUTING.md', 'docs/TESTING.md'];
 // Counts next to "checks" / "suite" phrasing only; other integers in the docs
 // (viewport sizes, frame budgets) are unrelated.
-const countPattern = /(\d+)\s*(?:\/\1\s*)?checks?\b|\((\d+)\)|(\d+)\/(\d+) passing/g;
+// Also matches the qualified form "77 unit checks" / "9 smoke checks"; the
+// unqualified pattern alone let a stale "77 unit checks" line pass lint.
+const countPattern = /(\d+)\s*(?:\/\1\s*)?(?:unit\s+|smoke\s+)?checks?\b|\((\d+)\)|(\d+)\/(\d+) passing/g;
 let docProblems = 0;
 for (const rel of docFiles) {
   const docPath = path.join(ROOT, rel);
   if (!fs.existsSync(docPath)) continue;
-  const text = fs.readFileSync(docPath, 'utf8');
+  // Released CHANGELOG sections are historical record: the count printed there
+  // was true for that release. Only the living docs and [Unreleased] are checked.
+  const text = rel === 'CHANGELOG.md'
+    ? fs.readFileSync(docPath, 'utf8').split(/^## \[v/m)[0]
+    : fs.readFileSync(docPath, 'utf8');
   for (const m of text.matchAll(countPattern)) {
     const n = Number(m[1] || m[2] || m[3]);
     if (!Number.isFinite(n)) continue;

@@ -37,6 +37,7 @@ function parseArgs(argv) {
     else if (a === '--target') args.target = next();
     else if (a === '--json') args.json = next();
     else if (a === '--ab') { args.ab = [next(), next()]; }
+    else if (a === '--commit') args.commit = next();
     else if (a === '--no-dom-churn') args.domChurn = false;
     else if (a === '--menu-frames') args.menuFrames = Number(next()) || 300;
     else if (a === '--combat-frames') args.combatFrames = Number(next()) || 600;
@@ -54,28 +55,10 @@ function median(values) {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-/**
- * Run `repeat` isolated measurements and reduce them with the median.
- * Best-of is deliberately NOT used: for latency it would cherry-pick.
- */
-function runIsolated(htmlPath, opts, repeat) {
-  const runs = [];
-  for (let i = 0; i < repeat; i++) {
-    const child = spawnSync(
-      process.execPath,
-      [__filename, '--child-measure', htmlPath, '--menu-frames', String(opts.menuFrames),
-        '--combat-frames', String(opts.combatFrames), '--cycles', String(opts.cycles)],
-      { encoding: 'utf8', env: Object.assign({}, process.env, { NP_BENCH_CHILD: '1' }), timeout: 600000, maxBuffer: 32 * 1024 * 1024 }
-    );
-    if (child.status !== 0) {
-      throw new Error(`measurement run ${i + 1}/${repeat} failed (exit ${child.status})\n${child.stderr || ''}${child.stdout || ''}`);
-    }
-    const line = (child.stdout || '').trim().split('\n').filter(Boolean).pop();
-    let parsed;
-    try { parsed = JSON.parse(line); } catch (e) { throw new Error('unparsable child output: ' + line); }
-    runs.push(parsed);
-  }
+/** Reduce one target's per-repetition child results. */
+function reduceRuns(runs) {
   const pick = (fn) => median(runs.map(fn));
+  const best = (fn) => Math.min(...runs.map(fn).filter(Number.isFinite));
   const reduced = {
     runs: runs.length,
     bootMs: pick((r) => r.bootMs),
@@ -89,9 +72,18 @@ function runIsolated(htmlPath, opts, repeat) {
     combatOver16: pick((r) => r.combatOver16 || 0),
     state: runs[0].combatState,
   };
-  if (runs[0].counts && !reduced.death) console.log('  (W4 death screen skipped: state was ' + runs[0].deathState + ')');
+  // "Best" = minimum across repetitions, the value the brief asks for on
+  // lower-is-better metrics. It is reported next to the median, never instead.
+  reduced.best = {
+    bootMs: best((r) => r.bootMs),
+    menuMean: best((r) => r.menu.mean),
+    combatMean: best((r) => r.combat.mean),
+    combatP95: best((r) => r.combat.p95),
+    combatP99: best((r) => r.combat.p99),
+    cyclesMean: best((r) => r.cycles.mean),
+    heapGrowthMB: best((r) => r.heapGrowthMB),
+  };
   if (runs[0].counts) reduced.counts = runs[0].counts;
-  // Best and worst run per metric — surfaced so a noisy box is visible.
   reduced.spread = {
     combatMeanMin: Math.min(...runs.map((r) => r.combat.mean)),
     combatMeanMax: Math.max(...runs.map((r) => r.combat.mean)),
@@ -99,6 +91,38 @@ function runIsolated(htmlPath, opts, repeat) {
     menuMeanMax: Math.max(...runs.map((r) => r.menu.mean)),
   };
   return reduced;
+}
+
+/** One isolated child measurement; throws on any failure (never silently partial). */
+function runChild(htmlPath, opts) {
+  const child = spawnSync(
+    process.execPath,
+    [__filename, '--child-measure', htmlPath, '--menu-frames', String(opts.menuFrames),
+      '--combat-frames', String(opts.combatFrames), '--cycles', String(opts.cycles)],
+    { encoding: 'utf8', env: Object.assign({}, process.env, { NP_BENCH_CHILD: '1' }), timeout: 600000, maxBuffer: 32 * 1024 * 1024 }
+  );
+  if (child.status !== 0) {
+    throw new Error(`measurement of ${htmlPath} failed (exit ${child.status})\n${child.stderr || ''}${child.stdout || ''}`);
+  }
+  const line = (child.stdout || '').trim().split('\n').filter(Boolean).pop();
+  try { return JSON.parse(line); } catch (e) { throw new Error('unparsable child output: ' + line); }
+}
+
+/**
+ * Measure several targets with INTERLEAVED repetitions (A,B,A,B,...). Running
+ * all of A then all of B lets thermal/background drift land on one side only;
+ * interleaving makes both sides see the same machine conditions.
+ * Each repetition is a fresh child process (no JIT/GC/rAF carry-over).
+ */
+function runInterleaved(paths, opts, repeat) {
+  const perTarget = paths.map(() => []);
+  for (let i = 0; i < repeat; i++) {
+    paths.forEach((p, t) => {
+      process.stdout.write(`  rep ${i + 1}/${repeat} ${path.basename(path.dirname(p)) || p}\n`);
+      perTarget[t].push(runChild(p, opts));
+    });
+  }
+  return perTarget.map(reduceRuns);
 }
 
 function pct(before, after, lowerIsBetter) {
@@ -152,23 +176,59 @@ if (args.help) {
   process.exit(0);
 }
 
+/** Source commit for the measured HTML: explicit --commit wins, else git HEAD. */
+function sourceCommit(explicit) {
+  if (explicit) return explicit;
+  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : 'unknown';
+}
+
+function describeEnvironment() {
+  const os = require('os');
+  const cpus = os.cpus();
+  return {
+    node: process.version,
+    cpu: cpus.length ? cpus[0].model.trim() : 'unknown',
+    cores: cpus.length,
+    ramGB: Math.round((os.totalmem() / 1024 ** 3) * 10) / 10,
+    platform: `${os.type()} ${os.release()}`,
+  };
+}
+
 async function main() {
   const targets = args.ab ? args.ab : [args.target || path.resolve(__dirname, '..', 'index.html')];
-  const report = { generatedAt: new Date().toISOString(), node: process.version, repeat: args.repeat, results: {} };
+  const labels = args.ab ? ['baseline', 'candidate'] : ['target'];
+  const abs = targets.map((t) => {
+    const p = path.resolve(t);
+    if (!fs.existsSync(p)) throw new Error('target not found: ' + p);
+    return p;
+  });
+  const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard' };
+  const report = {
+    generatedAt: new Date().toISOString(),
+    commit: sourceCommit(args.commit),
+    config,
+    environment: describeEnvironment(),
+    repeat: args.repeat,
+    results: {},
+  };
 
-  for (const [i, t] of targets.entries()) {
-    const label = args.ab ? (i === 0 ? 'baseline' : 'candidate') : 'target';
-    const abs = path.resolve(t);
-    if (!fs.existsSync(abs)) throw new Error('target not found: ' + abs);
-    const res = runIsolated(abs, args, args.repeat);
-    res.sha256 = require('crypto').createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
-    res.path = abs;
-    if (args.domChurn) {
-      const churn = measureDomChurn(loadBundle(abs), {});
-      res.domChurnPerFrame = churn.perFrame;
-    }
+  const measured = runInterleaved(abs, args, args.repeat);
+  measured.forEach((res, i) => {
+    const label = labels[i];
+    res.path = abs[i];
+    res.sha256 = require('crypto').createHash('sha256').update(fs.readFileSync(abs[i])).digest('hex');
     report.results[label] = res;
-    section(`${label}: ${path.relative(process.cwd(), abs) || abs}`, res);
+  });
+  if (args.domChurn) {
+    // Deterministic counters: one pass per target (no timing noise to repeat away).
+    abs.forEach((p, i) => {
+      report.results[labels[i]].domChurnPerFrame = measureDomChurn(loadBundle(p), {}).perFrame;
+    });
+  }
+  for (const label of labels) {
+    const res = report.results[label];
+    section(`${label}: ${path.relative(process.cwd(), res.path) || res.path}`, res);
     if (res.domChurnPerFrame) {
       const c = res.domChurnPerFrame;
       console.log(`  DOM ops/frame: getElementById ${fmt(c.getElementById, 2)}  querySelector ${fmt(c.querySelector, 2)}  querySelectorAll ${fmt(c.querySelectorAll, 2)}  classList ${fmt(c.classList, 2)}  attributes ${fmt(c.attributes, 2)}  style/text writes ${fmt(c.styleWrites, 2)}  TOTAL ${fmt(c.total, 2)}`);
@@ -178,33 +238,32 @@ async function main() {
   if (args.ab) {
     const a = report.results.baseline;
     const b = report.results.candidate;
-    console.log('\n== A/B comparison (median of ' + args.repeat + ' isolated runs) ==');
+    console.log(`\n== A/B comparison (interleaved, ${args.repeat} reps; median | best-of-run) ==`);
+    console.log(`  baseline commit ${report.commit} sha256 ${a.sha256.slice(0, 12)}…   candidate sha256 ${b.sha256.slice(0, 12)}…`);
     const rows = [
-      ['boot (ms)', a.bootMs, b.bootMs, true, 2],
-      ['menu mean (ms)', a.menu.mean, b.menu.mean, true, 3],
-      ['combat mean (ms)', a.combat.mean, b.combat.mean, true, 3],
-      ['combat p95 (ms)', a.combat.p95, b.combat.p95, true, 3],
-      ['combat p99 (ms)', a.combat.p99, b.combat.p99, true, 3],
-      ['combat max (ms)', a.combat.max, b.combat.max, true, 3],
-      ['cycle mean (ms)', a.cycles.mean, b.cycles.mean, true, 3],
-      ['death mean (ms)', a.death ? a.death.mean : NaN, b.death ? b.death.mean : NaN, true, 3],
-      ['combat >16.67ms frames', a.combatOver16, b.combatOver16, true, 0],
-      ['heap growth (MB)', a.heapGrowthMB, b.heapGrowthMB, true, 2],
-      ['heap final (MB)', a.heapUsedMB, b.heapUsedMB, true, 2],
-      ['rss final (MB)', a.rssMB, b.rssMB, true, 2],
+      ['boot (ms)', a.bootMs, b.bootMs, a.best.bootMs, b.best.bootMs, 2],
+      ['menu mean (ms)', a.menu.mean, b.menu.mean, a.best.menuMean, b.best.menuMean, 3],
+      ['combat mean (ms)', a.combat.mean, b.combat.mean, a.best.combatMean, b.best.combatMean, 3],
+      ['combat p95 (ms)', a.combat.p95, b.combat.p95, a.best.combatP95, b.best.combatP95, 3],
+      ['combat p99 (ms)', a.combat.p99, b.combat.p99, a.best.combatP99, b.best.combatP99, 3],
+      ['cycle mean (ms)', a.cycles.mean, b.cycles.mean, a.best.cyclesMean, b.best.cyclesMean, 3],
+      ['heap growth (MB)', a.heapGrowthMB, b.heapGrowthMB, a.best.heapGrowthMB, b.best.heapGrowthMB, 2],
+      ['combat >16.67ms frames', a.combatOver16, b.combatOver16, NaN, NaN, 0],
     ];
     if (a.domChurnPerFrame && b.domChurnPerFrame) {
-      rows.push(['DOM ops/frame', a.domChurnPerFrame.total, b.domChurnPerFrame.total, true, 2]);
-      rows.push(['  · querySelector/frame', a.domChurnPerFrame.querySelector, b.domChurnPerFrame.querySelector, true, 2]);
-      rows.push(['  · classList ops/frame', a.domChurnPerFrame.classList, b.domChurnPerFrame.classList, true, 2]);
-      rows.push(['  · style/text writes/frame', a.domChurnPerFrame.styleWrites, b.domChurnPerFrame.styleWrites, true, 2]);
-      rows.push(['  · getElementById/frame', a.domChurnPerFrame.getElementById, b.domChurnPerFrame.getElementById, true, 2]);
-      rows.push(['  · attribute ops/frame', a.domChurnPerFrame.attributes, b.domChurnPerFrame.attributes, true, 2]);
+      rows.push(['DOM ops/frame (exact)', a.domChurnPerFrame.total, b.domChurnPerFrame.total, NaN, NaN, 2]);
+      rows.push(['  · querySelector/frame', a.domChurnPerFrame.querySelector, b.domChurnPerFrame.querySelector, NaN, NaN, 2]);
+      rows.push(['  · classList ops/frame', a.domChurnPerFrame.classList, b.domChurnPerFrame.classList, NaN, NaN, 2]);
+      rows.push(['  · style/text writes/frame', a.domChurnPerFrame.styleWrites, b.domChurnPerFrame.styleWrites, NaN, NaN, 2]);
+      rows.push(['  · getElementById/frame', a.domChurnPerFrame.getElementById, b.domChurnPerFrame.getElementById, NaN, NaN, 2]);
+      rows.push(['  · attribute ops/frame', a.domChurnPerFrame.attributes, b.domChurnPerFrame.attributes, NaN, NaN, 2]);
     }
-    const w = 26;
-    for (const [name, av, bv, lower, d] of rows) {
-      console.log(`  ${name.padEnd(w)} ${fmt(av, d).padStart(10)} → ${fmt(bv, d).padStart(10)}   ${pct(av, bv, lower)}`);
+    const w = 28;
+    console.log(`  ${'metric'.padEnd(w)} ${'baseline'.padStart(10)} ${'candidate'.padStart(10)} ${'Δ median'.padStart(12)} ${'base best'.padStart(10)} ${'cand best'.padStart(10)} ${'Δ best'.padStart(12)}`);
+    for (const [name, av, bv, ab, bb, d] of rows) {
+      console.log(`  ${name.padEnd(w)} ${fmt(av, d).padStart(10)} ${fmt(bv, d).padStart(10)} ${pct(av, bv, true).padStart(12)} ${fmt(ab, d).padStart(10)} ${fmt(bb, d).padStart(10)} ${pct(ab, bb, true).padStart(12)}`);
     }
+    report.comparison = Object.fromEntries(rows.map(([name, av, bv, ab, bb]) => [name.trim(), { baseline: av, candidate: bv, baselineBest: ab, candidateBest: bb }]));
   }
 
   if (args.json) {

@@ -131,7 +131,7 @@ function renderShop(){
     const cant=!owned&&gold<nextCost;
     const div=document.createElement('div');
     div.className='shopItem'+(owned?' owned':'')+(cant?' cant':'');
-    div.innerHTML=`<div class="sIco">${item.ico}</div><div class="sNm">${item.nm}${maxLvl>1?` (LVL ${curLvl}/${maxLvl})`:''}</div><div class="sDs">${TT(item.ds)}</div><div class="sCost">${owned?TT('MAXED'):'GOLD '+nextCost}</div><div class="sMeta">${owned?TT('applied every run'):(cant?TT('need')+' '+(nextCost-gold)+' '+TT('GOLD'):TT('tap/click to upgrade'))}</div>`;
+    div.innerHTML=`<div class="sIco">${item.ico}</div><div class="sNm">${item.nm}${maxLvl>1?` (LVL ${curLvl}/${maxLvl})`:''}</div><div class="sDs">${TT(item.ds)}</div><div class="sCost">${owned?TT('MAXED'):TT('GOLD')+' '+nextCost}</div><div class="sMeta">${owned?TT('applied every run'):(cant?TT('need')+' '+(nextCost-gold)+' '+TT('GOLD'):TT('tap/click to upgrade'))}</div>`;
     if(!owned){div.onclick=()=>{
       if(spendGold(nextCost)){shopOwned[item.id]=curLvl+1;if(player)item.apply(player);SFX.shop();saveProfile();window.renderShop();if(typeof updateHUD==='function'&&player)updateHUD();}else{SFX.nomana();floatText(player?player.x:WORLD/2,player?player.y-30:WORLD/2,'NOT ENOUGH GOLD','#ffd000',false);}
     };}

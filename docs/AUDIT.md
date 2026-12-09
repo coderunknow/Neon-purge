@@ -1,0 +1,66 @@
+# Audit: PR #7 state (`e3d238a`) — findings, fixes, evidence, blockers
+
+Scope: the code and tooling on `main` at `e3d238a` (PR #7, the `src/` split), plus
+its CI/CD. Every finding below has a reproduction or a measurement; anything that
+could not be verified is listed under **Blockers** instead of being claimed.
+
+## 1. Plan (executed in this order)
+
+1. Freeze the baseline at `e3d238a` (index.html SHA-256 `4721b65b…`) before changing code.
+2. Audit the code and CI with static analysis, CI logs/annotations and runtime probes.
+3. Fix verified defects; add a regression guard for each one and prove the guard fails on the buggy source (mutation test).
+4. Make the benchmark harness reproducible (interleaved A/B, median + best, provenance).
+5. Re-run the A/B on the final candidate; run the full local CI chain.
+6. Sync docs, open a PR, request a CodeRabbit review, address findings, merge when green.
+
+## 2. Findings
+
+| # | Area | Finding | Evidence | Status |
+|---|------|---------|----------|--------|
+| 1 | Runtime (i18n) | `LANG.vi` declared **twice** in `src/03`; the second block silently shadowed the first, so `SCORE`, `KILLS`, `GOLD_EARNED` showed in English in the Vietnamese session summary. | AST scan: `vi` tables 65 + 64 keys; 3 keys only in the shadowed block. | **Fixed.** Merged into one table; resolved values for all other keys unchanged (compared before/after). Guards: `no object literal in src/ shadows a key`, `en/vi key parity`, `summary labels translated`. |
+| 2 | Runtime (i18n) | Shop shows English `MAXED` and `tap/click to upgrade` in Vietnamese; cost label used a raw `GOLD`. | Static scan of every literal `L()`/`TT()` key against its table: 2 misses. | **Fixed** (strings added to `VI_TEXT`, cost label through `TT`). Guard: `every literal L()/TT() string resolves in its own table`. |
+| 3 | CI/CD | **GitHub Pages is not enabled** for the repository. `gh api repos/coderunknow/Neon-purge/pages` → 404. The `Deploy to GitHub Pages` run on `main` (48291153811) fails at the deploy step. | API 404; PAGES_RECOVERY.md documents this exact failure. | **Blocker (repo setting, owner action).** A preflight now fails with an explicit annotation instead of a bare deploy 404. |
+| 4 | CI/CD | **WebKit E2E failed** on the PR #7 CI run (job 148256035251): `HUD panels open once per tap` (Tab→`#statPanel` never got `show`) and `saves a run … CONTINUE` (no return to `playing`). The same commit's `main` push run passed WebKit. | Check-run annotations (job logs are on a blob host the sandbox cannot reach). | **Not root-caused.** Browsers cannot run in this sandbox (CDN blocked). Mitigation: failures now report state, panel/pause classes, input-ready and ad-lock flags. See hazards below. |
+| 5 | Game logic (hazard) | Panel openers and B/K/Tab are **silently refused** in `levelup` and `dead` (`__npCanOpenGameplayPanel`). An unattended Hard Classic run reached `dead` after **10.3 s** of game time (jsdom probe, no input). The E2E tests idle in a live run between steps. | jsdom probe (script not committed); source of `__npCanOpenGameplayPanel`. | **Documented; not changed.** Changing gameplay gating is a product decision. The E2E tests now expose the state when this happens. |
+| 6 | CI/CD | `playwright.config.js` uses `retries: 2` in CI. A test that passes on retry is green. The CI reporter (`--reporter=line,github`) prints it as flaky in the job log, but its trace is kept only for the first retry and artifacts upload only on `failure()`, so a passing retry leaves no uploaded trace. | `ci.yml` reporter and upload conditions; `playwright.config.js` `trace: 'on-first-retry'`. | **Open.** Kept (it is the only current mitigation for #4). Recommend uploading retry traces or tracking flaky tests. |
+| 7 | Benchmarks | `benchmarks/baseline.json` had **no commit or config**; `BENCHMARK.md` cited commits (`10e5803`, `4c05b9a`, `0498d22`) that are not in this branch's history. | `git cat-file` for those SHAs: absent. | **Fixed.** Baseline re-frozen with provenance; `BENCHMARK.md` rewritten. |
+| 8 | Benchmarks | A/B ran all baseline reps, then all candidate reps, so machine drift landed on one side only. Best-of-run was not reported. | `scripts/bench.js` before this change. | **Fixed.** Interleaved A,B,A,B…; median and best-of-run both reported; JSON records commit, config, environment and SHA-256. |
+| 9 | Dead code | ~20 top-level declarations are never referenced (e.g. `drawRain`, `queueRunSave`, `UPGRADE_RARITY_COLORS`, `BOSS_ULTS`, `MUSIC_REMOTE_URLS`, `readUserTextScale`). | ESLint `no-unused-vars` on the assembled script. | **Open (low value).** Left in place: the source is one-line minified style and removal carries risk for a few KB. |
+| 10 | Tooling | ESLint on the assembled script reports many `no-undef` false positives (`window.X = function…`, `Object.defineProperty(globalThis, …)`). | Manual inspection of each hit. | **Not a bug.** Not added to CI. |
+
+### Verified NOT bugs (checked, no change)
+
+- **Glow sprite cache thrash.** `getGlow` rounds sizes and caps at 256 entries. Measured canvas allocations during a Hard Classic combat run: **0.04 per frame** over 600 frames (24 total). No thrash on this path.
+- **Per-frame DOM churn.** Exact jsdom counters: 4.03 DOM ops/frame (classList 1.0, style/text writes 3.03, others 0). Already within the budget set by PR #5.
+- **Profile (jsdom, 1500 combat frames).** No dominant hotspot: GC 10.2 %, `render` 5.0 %, `glow` 2.6 %, `update` ~3.5 % combined, jsdom internals the rest. Browser canvas and paint cost cannot be measured in this sandbox.
+
+| 11 | Benchmarks | A child-process A/B reported boot −3.4 % and −6.4 %. An in-process interleaved check gave +1.2 % and −5.6 %. | `scripts/bench-boot.js`, `benchmarks/boot-ab-inprocess.json`. | **Not a finding.** Treated as noise; no boot claim is made. |
+| 12 | Benchmarks | `bench-gate.js --update` could record `HEAD` as the commit while measuring uncommitted `index.html`. | Code review of `sourceCommit()` (CodeRabbit). | **Fixed.** `--update` refuses when the working-tree `index.html` differs from `HEAD`, and records `indexHtmlSha256`. |
+| 13 | Benchmarks | The gate measured 10 cycles but compared against a baseline frozen at 15, so the cycle-mean budget compared different runs. | `GATE_CONFIG` vs `benchmarks/baseline.json` config. | **Fixed.** One `GATE_CONFIG` (15 cycles) drives the child run and the record. `bench:check` re-run: OK. |
+| 14 | Benchmarks | `bench-gate.js` **enforces** the PR4 comparison: it fails when a DOM-counter reduction misses its threshold, or when combat mean exceeds 1.5× the PR4 value. The PR4 record was measured at commit `3f240fc` with an older harness (3 processes, not interleaved), so those comparisons are cross-commit and not an A/B of this branch. | `benchmarks/pr4-baseline.json`; `scripts/bench-gate.js` `failures++` on those checks. | **Enforced; gate passes.** The timing checks against PR4 carry that harness caveat. Not used as evidence for a speed claim. |
+| 15 | E2E | Touch-path panel waits used raw `expect`/`waitForFunction` with no bound and no diagnostic. | Review (CodeRabbit). | **Fixed.** Bounded 10 s waits with diagnostics for desktop and touch. Runs in CI only (CDN blocked here). |
+| 16 | Tooling | `scripts/lint.js` doc-count pattern missed the qualified form "77 unit checks", so a stale CHANGELOG count passed lint. | Mutation: `77 unit checks` in `[Unreleased]` → lint CLEAN before the fix. | **Fixed.** Pattern accepts `unit`/`smoke` qualifiers. Mutation now fails with `documents "77 checks"`. |
+| 17 | CI/CD | **Owner decision: Pages stays off.** The repository owner chose to keep GitHub Pages disabled and deploy through Vercel. `pages.yml` therefore fails on each green `main` CI run with the explicit preflight annotation. | Owner answer (PR #8 thread). Vercel project `neon-purge` is linked to this repo; production deploys from `main`. | **Open, accepted by owner.** Options for the owner: disable `pages.yml`, or enable Pages later. Not changed without instruction. |
+| 18 | Tooling | ESLint `no-func-assign` on the assembled script: 6 hits in this run (`resetInput`, `renderBG`, `fireGun`, `killEnemy`, `die`, `update`). An earlier note said 7. | Inspected each site in the assembled file. Each one is a wrapper patch: `resetInput = wrappedResetInput`, `die = function(){ __npOriginalDie.apply(...) }`, and similar. Function declarations are mutable bindings, so this is valid and intentional. | **Not a bug.** Lint suppression left out on purpose; the pattern is the game's patch layer. |
+| 19 | CI/CD | WebKit E2E `HUD panels open once per tap` failed on `dedf5cd` (run 48324509023, check 148376202736) with "Test timeout of 30000ms exceeded" and `diagnose()` = "(page evaluate failed)". The CI command overrode the 60 s config ceiling with `--timeout=30000`, added in e3d238a. `startClassicRun()` can itself wait up to 30 s for input readiness, so on a slow WebKit run the test deadline expired before the bounded 10 s waits could report. | Check-run annotations; `git log -S--timeout=30000 -- .github/workflows/ci.yml` → e3d238a. | **Fixed (CI command).** Removed the override; the config's 60 s ceiling applies. Root cause of the lost diagnostics. Underlying WebKit slowness is not fixed, and the same test passed on the two preceding commits. |
+| 20 | CI/CD | Push-triggered CI run 48326233327 failed the Chromium job in `Install Playwright browsers` after 2 s; the PR run for the same commit passed the same step in 46 s. Test steps did not run. | Job step timings via `gh api actions/runs/<id>/jobs` (log archive unreachable from the sandbox). | **Fixed.** Install retried up to 3 times (`ci.yml`); test steps are not retried by this change. Root cause of the download failure not known. |
+
+## 3. Changes in this PR
+
+- `src/03-storage-i18n-graphics.js`: merged duplicate `vi` table; added `SCORE`, `KILLS`, `GOLD_EARNED`; added `VI_TEXT` entries `MAXED`, `tap/click to upgrade`.
+- `src/06-economy-shop-pools.js`: cost label through `TT('GOLD')`.
+- `test/neon-purge.js`: 4 static guards (duplicate keys, en/vi parity, shadowed labels, L()/TT() resolution). Suite: 77 → 81.
+- `tests/e2e/neon-purge.spec.js`: `diagnose()`, `waitForPlaying()`, `pressAndExpectPanel()` report state on failure.
+- `.github/workflows/pages.yml`: Pages-enabled preflight. `scripts/lint.js` guards it.
+- `scripts/bench.js`: interleaved A/B, best-of-run, provenance in JSON, `--commit`.
+- `scripts/bench-gate.js`: `--update` records commit and config.
+- `scripts/bench-boot.js`: interleaved in-process boot micro-benchmark (new).
+- `benchmarks/baseline.json`: re-frozen with provenance. Records: `benchmarks/ab-e3d238a-vs-candidate.json` (final A/B), `benchmarks/aa-control-e3d238a.json` (A/A noise floor), `benchmarks/boot-ab-inprocess.json`.
+- Docs: README, ROADMAP, CONTRIBUTING, docs/TESTING.md (81 checks), CHANGELOG `[Unreleased]`, BENCHMARK.md, this file. `AUDIT_PLAN.md` (scratch) removed.
+
+## 4. Blockers and open items
+
+1. **GitHub Pages is off by owner decision.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` therefore fails its preflight on each green `main` CI run. Owner options: disable `pages.yml`, or enable Pages (Settings → Pages → Source: *GitHub Actions*). Not changed without instruction. See docs/PAGES_RECOVERY.md.
+2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). Latest evidence: WebKit passed on `26242c2` and `77040e0` (push and PR runs). It failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
+3. **Performance:** no large, measurable runtime win was found in this sandbox. The remaining cost is spread across the combat loop and browser rendering, which the headless proxy cannot measure. This PR makes no speed claim.
+4. Dead-code cleanup (#9) and the E2E time-dependence (#5) are deliberately deferred.

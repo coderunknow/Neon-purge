@@ -2168,6 +2168,109 @@ test('gameplay panels open during the entry transition', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Static guards on the shipped source (no browser needed).
+// ---------------------------------------------------------------------------
+// Generic AST walker over acorn nodes.
+function walkAst(node, visit){
+  visit(node);
+  for(const key of Object.keys(node)){
+    const v = node[key];
+    if(Array.isArray(v)){ for(const c of v){ if(c && typeof c.type === 'string') walkAst(c, visit); } }
+    else if(v && typeof v.type === 'string') walkAst(v, visit);
+  }
+}
+function parseModule(name){
+  const acorn = require('acorn');
+  const code = fs.readFileSync(path.join(REPO, 'src', name), 'utf8');
+  return { code, ast: acorn.parse(code, { ecmaVersion: 2022, sourceType: 'script', allowReturnOutsideFunction: true }) };
+}
+
+test('no object literal in src/ silently shadows a key', () => {
+  // Regression: LANG.vi was declared twice. ES2015+ accepts duplicate keys
+  // without any error, so the second block silently replaced the first and
+  // the Vietnamese session summary fell back to English for SCORE, KILLS and
+  // GOLD_EARNED. Only a static check can catch this class of bug.
+  const offenders = [];
+  for(const f of fs.readdirSync(path.join(REPO, 'src')).filter(n => n.endsWith('.js')).sort()){
+    const { code, ast } = parseModule(f);
+    walkAst(ast, (node) => {
+      if(node.type !== 'ObjectExpression') return;
+      const seen = new Set();
+      for(const p of node.properties){
+        if(p.type !== 'Property' || p.computed || p.kind !== 'init') continue;
+        const k = p.key.type === 'Identifier' ? p.key.name : String(p.key.value);
+        if(seen.has(k)) offenders.push(`${f}:${code.slice(0, p.start).split('\n').length} "${k}"`);
+        seen.add(k);
+      }
+    });
+  }
+  assert(offenders.length === 0, 'duplicate object-literal keys: ' + offenders.join(', '));
+});
+
+test('English and Vietnamese string tables cover exactly the same keys', () => {
+  const { ast } = parseModule('03-storage-i18n-graphics.js');
+  const decl = ast.body.find(n => n.type === 'VariableDeclaration' && n.declarations[0].id.name === 'LANG');
+  assert(decl, 'LANG table present in src/03-storage-i18n-graphics.js');
+  const tables = {};
+  for(const p of decl.declarations[0].init.properties){
+    const lang = p.key.name || p.key.value;
+    assert(!(lang in tables), `language table "${lang}" declared more than once`);
+    tables[lang] = new Set(p.value.properties.map(q => q.key.name || q.key.value));
+  }
+  assert(tables.en && tables.vi, 'both en and vi tables exist');
+  const onlyEn = [...tables.en].filter(k => !tables.vi.has(k));
+  const onlyVi = [...tables.vi].filter(k => !tables.en.has(k));
+  assert(onlyEn.length === 0 && onlyVi.length === 0, `key drift en/vi: only-en=[${onlyEn}] only-vi=[${onlyVi}]`);
+});
+
+test('every literal L() / TT() string resolves in its own translation table', () => {
+  // L(k) reads LANG[lang][k] and TT(s) reads VI_TEXT[s] only (no fallback to
+  // LANG.vi). A key missing from its table silently shows English to Vietnamese
+  // players, which is how MAXED and "tap/click to upgrade" shipped untranslated.
+  const usedL = new Set(), usedTT = new Set();
+  for(const f of fs.readdirSync(path.join(REPO, 'src')).filter(n => n.endsWith('.js')).sort()){
+    walkAst(parseModule(f).ast, (node) => {
+      if(node.type !== 'CallExpression' || node.callee.type !== 'Identifier') return;
+      const arg = node.arguments[0];
+      if(!arg || arg.type !== 'Literal' || typeof arg.value !== 'string') return;
+      if(node.callee.name === 'L') usedL.add(arg.value);
+      if(node.callee.name === 'TT') usedTT.add(arg.value);
+    });
+  }
+  const { ast } = parseModule('03-storage-i18n-graphics.js');
+  const keysOfObject = (obj) => new Set(obj.properties.map(q => q.key.name || q.key.value));
+  const langDecl = ast.body.find(n => n.type === 'VariableDeclaration' && n.declarations[0].id.name === 'LANG');
+  const langTables = {};
+  for(const p of langDecl.declarations[0].init.properties) langTables[p.key.name || p.key.value] = keysOfObject(p.value);
+  const viTextDecl = ast.body.find(n => n.type === 'VariableDeclaration' && n.declarations[0].id.name === 'VI_TEXT');
+  assert(viTextDecl, 'VI_TEXT table present');
+  const viText = keysOfObject(viTextDecl.declarations[0].init);
+  assert(usedL.size > 20 && usedTT.size > 20, `scanner found L=${usedL.size} TT=${usedTT.size} literal keys`);
+  const missEn = [...usedL].filter(k => !langTables.en.has(k));
+  const missViL = [...usedL].filter(k => !langTables.vi.has(k));
+  const missViT = [...usedTT].filter(k => !viText.has(k));
+  assert(missEn.length === 0, `L() keys missing from LANG.en: ${missEn.join(' | ')}`);
+  assert(missViL.length === 0, `L() keys missing from LANG.vi: ${missViL.join(' | ')}`);
+  assert(missViT.length === 0, `TT() keys missing from VI_TEXT: ${missViT.join(' | ')}`);
+});
+
+test('the session-summary labels that were shadowed are translated to Vietnamese', () => {
+  const { ast } = parseModule('03-storage-i18n-graphics.js');
+  const decl = ast.body.find(n => n.type === 'VariableDeclaration' && n.declarations[0].id.name === 'LANG');
+  // JavaScript keeps the LAST value for a duplicated key, so resolve the same
+  // way the runtime does. Taking the first match would pass on the shadowed
+  // build and hide exactly the bug this test exists to catch.
+  const valueOf = (lang, key) => {
+    const t = decl.declarations[0].init.properties.filter(p => (p.key.name || p.key.value) === lang).pop();
+    const q = t.value.properties.filter(q => (q.key.name || q.key.value) === key).pop();
+    return q.value.value;
+  };
+  assert(valueOf('vi', 'SCORE') === 'ĐIỂM', 'vi SCORE');
+  assert(valueOf('vi', 'KILLS') === 'HẠ GỤC', 'vi KILLS');
+  assert(valueOf('vi', 'GOLD_EARNED') === 'VÀNG KIẾM ĐƯỢC', 'vi GOLD_EARNED');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

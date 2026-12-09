@@ -69,14 +69,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
+        # The browser CDN and apt mirrors fail transiently (run 48326233327 died
+        # in this step after 2 s while its PR twin succeeded). Retry the install
+        # only; a test failure is never retried here.
+        run: |
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium firefox webkit; then exit 0; fi
+            echo "::warning::Playwright browser install failed (attempt $attempt of 3); retrying"
+            sleep 20
+          done
+          exit 1
       - name: Production build
         run: npm run build
       - name: Playwright E2E tests
         # `line` keeps the console readable; `github` turns every failure into a
         # check-run annotation, which is visible through the API even when the
         # raw job log is unavailable to the reviewer.
-        run: npx playwright test --project=${{ matrix.project }} --reporter=line,github --timeout=30000
+        # No --timeout override: the per-test ceiling is playwright.config.js's
+        # 60 s. A 30 s CI cap (added in e3d238a) expired before the bounded
+        # diagnostic waits could report, so failures lost their state snapshot.
+        run: npx playwright test --project=${{ matrix.project }} --reporter=line,github
       - name: Summarise E2E failures
         if: failure()
         run: |

@@ -1,130 +1,98 @@
-# NEON PURGE — A/B Benchmark (v1.0.0 optimizations)
+# NEON PURGE — Benchmarks
 
-## Scope and honesty caveats
+## Scope (read first)
 
-These are **headless jsdom + Node simulation benchmarks**, not browser measurements.
+These are **headless jsdom + Node proxy benchmarks**. They measure game-logic cost
+per frame, the DOM-API work per frame, boot time and heap behaviour. They are
+**not** browser FPS, paint, GPU, input-latency or battery numbers. Browser metrics
+need the Playwright E2E job on GitHub Actions; this sandbox cannot run browsers
+(the browser CDN is blocked).
 
-- jsdom does **not** paint, layout, composite, or run a real browser engine.
-- Numbers below are **game-logic cost per frame** (the `update()` pass) plus boot
-  time and heap behavior under the jsdom DOM stub.
-- They are **NOT** browser FPS, GPU time, input latency, paint cost, or battery
-  usage. Browser/real-device metrics are **NOT MEASURABLE** in this sandbox:
-  Playwright browser binaries cannot be installed (CDN blocked: ECONNRESET
-  cdn.playwright.dev), and no physical devices are available.
-- Headless proxy numbers are NOT directly comparable to browser FPS and should
-  not be cited as standalone "optimization" or "regression" evidence.
+Hot-path CPU is noisy on the shared 2-vCPU sandbox. An A/A control (below) shows
+that identical code moves by up to ±12 % between runs, so **only differences larger
+than that floor should be read as signal**.
 
-The DOM-caching optimizations in this release (cached `statPanel`, cached mobile
-skill/dash buttons, removed duplicate `getElementById` calls) target **real
-browser DOM query cost**, which jsdom does not meaningfully simulate. Their
-value will be measured by CI Playwright runs on GitHub Actions (Chromium,
-Firefox, WebKit) once browser binaries are available there.
+## Method (`scripts/bench.js`)
 
-## Method
+- `node scripts/bench.js --ab <baseline.html> <candidate.html> --repeat 5 --commit <sha> --json out.json`
+- **Interleaved**: baseline and candidate alternate (A,B,A,B…), so drift hits both equally.
+- **Fresh child process per repetition**: no JIT, GC or rAF state carried over.
+- Each repetition: boot; 300 menu frames; 600 Hard Classic combat frames (16 ms steps); 15 start/stop cycles (heap growth).
+- Reported per metric: **median** across repetitions (primary). **Best-of-run** = minimum, reported for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn have **median only** (no minimum is reported for them). Best values never replace the median.
+- Deterministic DOM-op counters are read once per target (no timing noise).
+- The JSON records the source commit, config, environment (CPU, cores, Node) and the SHA-256 of each target.
 
-`node scripts/bench.js [index.html]` drives the real `index.html` game bundle
-in jsdom:
+## Frozen baseline
 
-1. **Boot** — stubs + platform script + game bundle eval, measured wall time.
-2. **W1 Menu (render-only)** — 300 frames at the main menu.
-3. **W2 Combat (playing)** — start a Classic run (Hard), drive 600 frames
-   (~10 s simulated) with natural enemy/bullet spawning.
-4. **W3 Sustained repeated runs** — 15 cycles of backToMenu → start run → 80
-   frames, checking for heap growth (leak detection).
+| Field | Value |
+|---|---|
+| Commit | `e3d238ae9ad64f90f75c88fa20f83ca47c724d6b` (`main`, PR #7) |
+| `index.html` SHA-256 | `4721b65b628b4ee1ed166b509d5c593754e6e766f45d3cd1d28a6074d5679a44` |
+| Config | 5 interleaved reps · menu 300 · combat 600 · cycles 15 · step 16 ms · Hard Classic |
+| Environment | Node v22.22.3 · Intel Xeon @ 2.60 GHz · 2 vCPU · 3.8 GB RAM · Linux 6.1 |
+| Record | `benchmarks/baseline.json` (median values; `best{}` holds the minima) |
 
-Frame cost = wall time per `update()` tick, over the frame sample set.
+The previous `baseline.json` had no commit or config and cited commits that are not in
+this branch's history, so it could not be verified and was replaced.
 
-## A/B Results
+## Result: frozen baseline vs. final candidate
 
-### A — BEFORE (HEAD~1 = 10e5803, before optimization changes)
+Candidate = this PR's `index.html` (Vietnamese string-table fixes; no hot-path code changed).
+Record: `benchmarks/ab-e3d238a-vs-candidate.json`.
 
+| Metric | Baseline median | Candidate median | Δ median | Baseline best | Candidate best | Δ best |
+|---|---:|---:|---:|---:|---:|---:|
+| Boot (ms) | 438.78 | 410.84 | -6.4% | 392.86 | 396.91 | +1.0% |
+| Menu mean (ms) | 0.148 | 0.166 | +12.1% | 0.109 | 0.153 | +40.8% |
+| Combat mean (ms) | 0.385 | 0.420 | +8.9% | 0.242 | 0.308 | +27.5% |
+| Combat p95 (ms) | 0.702 | 0.757 | +7.8% | 0.619 | 0.468 | -24.4% |
+| Combat p99 (ms) | 2.436 | 2.458 | +0.9% | 1.175 | 2.330 | +98.2% |
+| Cycle mean (ms) | 15.825 | 16.156 | +2.1% | 13.840 | 15.476 | +11.8% |
+
+Exact (no noise) DOM-op counters per combat frame: **4.03 → 4.03** (classList 1.00, style/text writes 3.03, others 0).
+
+## A/A control (noise floor)
+
+Same frozen file measured as both arms, same harness and conditions.
+Record: `benchmarks/aa-control-e3d238a.json`.
+
+| Metric | Arm A median | Arm A2 median | Δ |
+|---|---:|---:|---:|
+| Boot (ms) | 415.808 | 419.639 | +0.9% |
+| Menu mean (ms) | 0.164 | 0.164 | +0.0% |
+| Combat mean (ms) | 0.416 | 0.428 | +2.8% |
+| Combat p95 (ms) | 0.714 | 0.664 | -7.1% |
+| Combat p99 (ms) | 2.550 | 2.241 | -12.1% |
+| Cycle mean (ms) | 18.029 | 16.060 | -10.9% |
+
+## Verdict
+
+- The candidate and the baseline are **indistinguishable** on this proxy. The observed
+  median differences change sign between runs (combat: −11 % in one A/B, +9 % in the
+  final one) and fall inside the A/A floor.
+- **Boot** looked faster in the two child-process A/Bs (−3.4 % and −6.4 %), but the
+  in-process interleaved boot check (`scripts/bench-boot.js`, record
+  `benchmarks/boot-ab-inprocess.json`) gave **+1.2 %** on one run and **−5.6 %** on a
+  second. The sign flips between runs, so **no boot improvement is claimed**. The
+  file is 4.5 KB smaller (639,848 → 635,304 bytes; −0.7 %).
+- The change is correctness only (string tables and one label), so **no performance
+  claim is made** for this PR.
+- The enforced performance evidence remains the DOM-churn budget and the benchmark gate
+  (`npm run test:perf`, `npm run bench:check`). The gate budgets (2× on timings,
+  tight on exact counters) sit outside the noise floor shown above.
+
+## Profile (jsdom, 1500 combat frames, CPU profiler)
+
+GC 10.2 % · `render` 5.0 % · `glow` 2.6 % · `drawMenuSky` 2.5 % (menu) · `update` ~3.5 % combined ·
+jsdom internals the rest. No single dominant game hotspot. Glow sprite cache: **0.04**
+canvas allocations per combat frame (no thrash). A macro-optimization would need
+browser-level measurement, which is not available in this sandbox.
+
+## Reproduce
+
+```bash
+npm run bench:check                                                         # CI gate vs benchmarks/baseline.json
+git show e3d238a:index.html > /tmp/baseline.html
+node scripts/bench.js --ab /tmp/baseline.html index.html --repeat 5 \
+  --commit e3d238ae9ad64f90f75c88fa20f83ca47c724d6b --json /tmp/ab.json
 ```
-target: index.html
-node: v22.22.3
-boot time (ms): 377.06
-mem heapUsed start (MB): 69.25
-
-== menu (render-only) ==
-  frames: 300  mean/frame: 0.281 ms  median: 0.246 ms  p95: 0.341 ms  p99: 1.156 ms  max: 3.769 ms
-  frames > 16.67 ms (1 frame @60fps): 0
-
-== combat (playing, natural spawn) ==
-  frames: 600  mean/frame: 1.155 ms  median: 1.025 ms  p95: 1.700 ms  p99: 5.033 ms  max: 13.590 ms
-  frames > 16.67 ms (1 frame @60fps): 0
-
-== sustained repeated runs (cycles) ==
-  cycles: 15
-  cycle mean/med/max (ms): 20.527 / 20.232 / 25.926
-  heap growth first->last (MB): 11.64
-  mem heapUsed final (MB): 69.25
-  mem rss final (MB): 160.03
-  state after sustained runs: playing
-```
-
-### B — AFTER (HEAD = 4c05b9a, after all fixes + optimizations)
-
-```
-target: index.html
-node: v22.22.3
-boot time (ms): 365.78
-mem heapUsed start (MB): 66.71
-
-== menu (render-only) ==
-  frames: 300  mean/frame: 0.431 ms  median: 0.349 ms  p95: 0.749 ms  p99: 1.359 ms  max: 5.143 ms
-  frames > 16.67 ms (1 frame @60fps): 0
-
-== combat (playing, natural spawn) ==
-  frames: 600  mean/frame: 1.112 ms  median: 0.933 ms  p95: 1.769 ms  p99: 5.644 ms  max: 9.097 ms
-  frames > 16.67 ms (1 frame @60fps): 0
-
-== sustained repeated runs (cycles) ==
-  cycles: 15
-  cycle mean/med/max (ms): 20.402 / 20.924 / 22.491
-  heap growth first->last (MB): 5.16
-  mem heapUsed final (MB): 66.71
-  mem rss final (MB): 160.98
-  state after sustained runs: playing
-```
-
-## A/B Comparison (headless proxy — treat as indicative only)
-
-| Metric | Before (A) | After (B) | Current (C) | A→B | B→C | Assessment |
-|--------|-----------|-----------|-------------|-----|-----|------------|
-| Boot (ms) | 377.06 | 365.78 | 361.92 | **−3.0%** | −1.1% | Faster boot |
-| Menu mean/frame (ms) | 0.281 | 0.431 | 0.287 | +53.4% | −33.4% | jsdom noise — DOM not rendered |
-| Combat mean/frame (ms) | 1.155 | 1.112 | 1.064 | **−3.7%** | **−4.3%** | Marginally faster |
-| Combat p99/frame (ms) | 5.033 | 5.644 | 5.238 | +12.1% | −7.2% | Within noise |
-| Combat max/frame (ms) | 13.590 | 9.097 | 7.524 | **−33.1%** | **−17.3%** | Fewer worst-case spikes |
-| W3 cycle mean (ms) | 20.527 | 20.402 | 20.549 | −0.6% | +0.7% | Unchanged |
-| Heap growth first→last (MB) | 11.64 | 5.16 | 2.94 | **−55.7%** | **−43.0%** | Better memory stability |
-| Heap final (MB) | 69.25 | 66.71 | 57.40 | −3.7% | −14.0% | Lower steady-state heap |
-| RSS final (MB) | 160.03 | 160.98 | 143.12 | +0.6% | −11.1% | Lower RSS |
-| Frames > 16.67 ms | 0 | 0 | 0 | — | — | No jank frames either way |
-
-## C — CURRENT (HEAD = 0498d22, after 4 additional bug fixes + QA hooks)
-
-```\ntarget: index.html\nnode: v22.22.3\nboot time (ms): 361.92\nmem heapUsed start (MB): 57.41\n\n== menu (render-only) ==\n  frames: 300  mean/frame: 0.287 ms  median: 0.255 ms  p95: 0.347 ms  p99: 1.162 ms  max: 3.981 ms\n  frames > 16.67 ms (1 frame @60fps): 0\n\n== combat (playing, natural spawn) ==\n  frames: 600  mean/frame: 1.064 ms  median: 0.917 ms  p95: 1.825 ms  p99: 5.238 ms  max: 7.524 ms\n  frames > 16.67 ms (1 frame @60fps): 0\n\n== sustained repeated runs (cycles) ==\n  cycles: 15\n  cycle mean/med/max (ms): 20.549 / 20.187 / 26.789\n  heap growth first->last (MB): 2.94\n  mem heapUsed final (MB): 57.40\n  mem rss final (MB): 143.12\n  state after sustained runs: playing\n```
-
-## Interpretation
-
-**What improved (A → C, cumulative):**
-- **Boot time −4.0%** (377.06 → 361.92 ms) — startup is faster
-- **Combat max frame −44.6%** (13.590 → 7.524 ms) — significantly fewer worst-case frame spikes during combat; spatial grid (`gridQuery`) for `nearestTurretTarget()` reduces per-frame enemy search from O(N) to O(1) grid lookup
-- **Heap growth −74.7%** (11.64 → 2.94 MB) — significantly better memory stability across repeated run cycles; `dpsWindow` capped at 1000 entries prevents unbounded growth; timer cleanup fixes reduce retained closures
-- **Heap final −17.0%** (69.25 → 57.40 MB), **RSS final −10.6%** (160.03 → 143.12 MB) — lower steady-state memory
-- **Zero jank frames** in all versions (all frames well under 16.67 ms @60fps)
-
-**What did not change meaningfully:**
-- Menu render, W3 cycle mean — all within jsdom + V8 GC measurement noise
-- Menu mean/frame fluctuates but this is jsdom noise (jsdom does not render DOM, so cached element lookups provide no benefit here)
-
-**What cannot be measured here (deferred to CI):**
-- Real-browser DOM query savings from cached `fpsCounter` / `statPanel` / mobile skill buttons — these only matter in Chromium/Firefox/WebKit where `getElementById` triggers layout queries
-- Browser FPS, paint, input latency — will be measured by Playwright E2E on GitHub Actions
-- Physical device behavior — no devices available
-
-## Optimization value statement
-
-The DOM-caching and spatial-grid optimizations are **correct by construction** (they remove redundant `getElementById` calls and replace O(N) enemy scans with O(1) grid lookups) but their **measurable impact is browser-dependent**. In jsdom they show partial benefit (jsdom's DOM is a stub, but the game logic still runs). In real browsers, eliminating DOM queries per frame reduces main-thread layout work, which is most impactful on mobile devices where CPU is constrained. The spatial grid's O(1) enemy lookup should scale better as enemy counts increase — this will be validated by CI Playwright runs once browser binaries are available on GitHub Actions.
-
-**No unproven optimization claims are made.** All numbers above are actual measured runs; all deltas within jsdom noise are explicitly flagged as such.
