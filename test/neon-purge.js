@@ -1563,6 +1563,42 @@ test('closing a pause-opened panel returns to the pause menu, not a stuck paused
   }
 });
 
+test('choosing the menu keeps you in the menu after the wipe commits', () => {
+  // Regression: starting a run calls
+  //   SceneManager.transitionTo('playing', {onCommit: ... })
+  // which parks nextState='playing'. backToMenu() set formWipe/transitionTimer
+  // directly WITHOUT going through transitionTo(), so it never cleared that
+  // pending state. When the menu wipe reached its lead time, tickSceneTransition
+  // committed the STALE transition and wrote state='playing' - silently
+  // dragging the player back into a run 1.2 s after they chose the menu.
+  //
+  // Exercised from both exits: leaving mid entry-transition, and leaving after
+  // dying (die() also leaves a committed:false formWipe behind).
+  const leaveAndWatch = (killFirst) => {
+    const {win: w, doc: d} = bootDesktop();
+    const fc = desktopStartRun(w, d);
+    if (killFirst) {
+      w.__npQA.finishPlayer();
+      fc.run(w, 30, 16);
+      assert(w.__npQA.getState() === 'dead', 'player is dead');
+    }
+    w.backToMenu();
+    assert(w.__npQA.getState() === 'menu', 'backToMenu sets menu state');
+    // Run well past the 1200 ms wipe (90 frames at 16 ms).
+    for (let i = 0; i < 90; i++) {
+      fc.next(w, 16);
+      const st = w.__npQA.getState();
+      if (st !== 'menu') {
+        assert(false, `${killFirst ? 'from dead' : 'mid-run'}: state flipped back to "${st}" at frame ${i + 1}`);
+      }
+    }
+    assert(d.body.dataset.state === 'menu', 'body data-state stays menu');
+  };
+
+  leaveAndWatch(false); // immediate exit during the start-run transition
+  leaveAndWatch(true);  // exit from the death screen
+});
+
 test('every catalogued upgrade reports its intended rarity', () => {
   // Regression: getUpgradeRarity() was defined TWICE. The later definition
   // overwrote the earlier one at parse time and ignored UPGRADE_RARITY_MAP
