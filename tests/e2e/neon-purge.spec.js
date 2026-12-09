@@ -117,11 +117,21 @@ test.describe('menu + boot', () => {
       await page.locator(closeSel).click();
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
       // shopBack restores the pause menu, closeStatPanel() resumes directly.
-      // Poll until one of the two settled, instead of sampling the class once
-      // (the back-button handler may not have run yet when we look).
-      await page.waitForFunction(() =>
+      // Wait for either, and report the real state when neither arrives.
+      const settled = await page.waitForFunction(() =>
         document.body.dataset.state === 'playing' ||
-        document.getElementById('pause').classList.contains('show'));
+        document.getElementById('pause').classList.contains('show'),
+        null, { timeout: 8000 }).then(() => true, () => false);
+      if (!settled) {
+        const diag = await page.evaluate(() => ({
+          state: document.body.dataset.state,
+          qaState: window.__npQA.getState(),
+          pause: document.getElementById('pause').className,
+          shop: document.getElementById('shopPanel').className,
+          stat: document.getElementById('statPanel').className,
+        }));
+        throw new Error(`${panelSel} back-button left no settled state: ${JSON.stringify(diag)}`);
+      }
       const paused = await page.locator('#pause').evaluate(el => el.classList.contains('show'));
       if (paused) await page.locator('#resumeBtn').click();
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
