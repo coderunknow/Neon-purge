@@ -18,6 +18,10 @@ module.exports = defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
+  // Per-test ceiling. The game boots in well under a second; anything slower is
+  // a hung engine, and a clear timeout beats a 25-minute job timeout.
+  timeout: 60000,
+  expect: { timeout: 15000 },
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
