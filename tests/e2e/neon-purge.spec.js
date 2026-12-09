@@ -53,14 +53,19 @@ test.describe('menu + boot', () => {
     expect(errors).toEqual([]);
   });
 
-  test('pause and resume (keyboard ESC)', async ({ page }) => {
+  test('pause and resume', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/');
     await startClassicRun(page);
-    await page.keyboard.press('Escape');
+    // Touch devices ignore the keyboard by design; the mobile MENU button and
+    // RESUME button are the equivalents there.
+    const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
+    if (isTouch) await page.locator('#mMenu').click();
+    else await page.keyboard.press('Escape');
     await expect(page.locator('#pause')).toHaveClass(/show/);
     await expect(page.locator('#pauseStats')).toContainText(/WAVE/);
-    await page.keyboard.press('Escape');
+    if (isTouch) await page.locator('#resumeBtn').click();
+    else await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.body.dataset.state === 'playing');
     await expect(page.locator('#pause')).toBeHidden();
     expect(errors).toEqual([]);
@@ -84,6 +89,7 @@ test.describe('menu + boot', () => {
       await page.keyboard.press(shortcut);
       await expect(page.locator(panelSel)).toHaveClass(/show/);
       await page.locator(closeSel).click();
+      await expect(page.locator(panelSel)).not.toHaveClass(/show/);
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
     const openTouch = async (pauseBtnSel, panelSel, closeSel) => {
@@ -92,6 +98,11 @@ test.describe('menu + boot', () => {
       await page.locator(pauseBtnSel).click();
       await expect(page.locator(panelSel)).toHaveClass(/show/);
       await page.locator(closeSel).click();
+      // Closing a panel that was opened from the pause menu returns to the
+      // pause menu (state 'paused'), not straight to gameplay.
+      await expect(page.locator(panelSel)).not.toHaveClass(/show/);
+      await expect(page.locator('#pause')).toHaveClass(/show/);
+      await page.locator('#resumeBtn').click();
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
 
