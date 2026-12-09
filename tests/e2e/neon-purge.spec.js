@@ -25,6 +25,19 @@ function collectErrors(page) {
 }
 
 // Start a fresh Classic run on Hard difficulty and wait until playing.
+// #mMenu is wired through bindHoldButton(), which listens for pointerdown and
+// calls setPointerCapture(). A synthetic click() does not reliably produce a
+// trusted pointerdown with a captureable pointerId on WebKit, so drive the real
+// pointer sequence the device would produce.
+async function tapMobileMenu(page) {
+  const box = await page.locator('#mMenu').boundingBox();
+  if (!box) throw new Error('#mMenu is not visible');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(50);
+  await page.mouse.up();
+}
+
 async function startClassicRun(page) {
   await page.locator('#startBtn').click();
   await expect(page.locator('#diff')).toHaveClass(/show/);
@@ -60,7 +73,7 @@ test.describe('menu + boot', () => {
     // Touch devices ignore the keyboard by design; the mobile MENU button and
     // RESUME button are the equivalents there.
     const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
-    if (isTouch) await page.locator('#mMenu').click();
+    if (isTouch) await tapMobileMenu(page);
     else await page.keyboard.press('Escape');
     await expect(page.locator('#pause')).toHaveClass(/show/);
     await expect(page.locator('#pauseStats')).toContainText(/WAVE/);
@@ -93,7 +106,7 @@ test.describe('menu + boot', () => {
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
     const openTouch = async (pauseBtnSel, panelSel, closeSel) => {
-      await page.locator('#mMenu').click();
+      await tapMobileMenu(page);
       await expect(page.locator('#pause')).toHaveClass(/show/);
       await page.locator(pauseBtnSel).click();
       await expect(page.locator(panelSel)).toHaveClass(/show/);
@@ -131,7 +144,7 @@ test.describe('persistence', () => {
     // ignore the keyboard by design, so use the on-screen pause button there.
     const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
     // #mMenu is the in-game mobile MENU button; it pauses (bindHoldButton).
-    if (isTouch) await page.locator('#mMenu').click();
+    if (isTouch) await tapMobileMenu(page);
     else await page.keyboard.press('Escape');
     await expect(page.locator('#pause')).toHaveClass(/show/);
     await page.locator('#menuBtn').click();
