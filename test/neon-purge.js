@@ -336,7 +336,14 @@ test('continue restores mode/map/adventure-flags/quests and does not re-trigger 
   const q = win.__npQA.getQuest();
   assert(q && q.mainCompleted === false,
     'a completed quest is replaced on restore (the main quest line stays alive)');
-  assert(q.mainId !== 'kill_boss', 'the finished quest is not reinstated');
+  // NOTE: do NOT assert that the id changed. generateQuest() picks randomly
+  // from the eligible main-quest pool, so it can legitimately pick the same
+  // quest type again - an id-change assertion is flaky by construction (it did
+  // fail intermittently before this was understood). The invariant that
+  // matters is that a fresh, INCOMPLETE quest is installed and its progress is
+  // reset, which is asserted here.
+  assert(q.mainProgress === 0,
+    `the replacement starts at zero progress (got ${q.mainProgress})`);
   // Clean up the save we injected.
   win.localStorage.removeItem('np_runSave_v5');
 });
@@ -367,7 +374,10 @@ test('restoring a save with a finished quest installs a fresh one and never re-p
   assert(win.__npQA.restore(mkSnap()) === true, 'restore accepts the snapshot');
   const q = win.__npQA.getQuest();
   assert(q.mainCompleted === false, 'main quest is open again, not stuck completed');
-  assert(q.mainId !== 'kills', 'the finished quest was replaced');
+  // See the note in the adventure test: generateQuest() is random, so the new
+  // quest may share an id with the finished one. Progress reset is the real
+  // signal that a fresh quest was installed.
+  assert(q.mainProgress === 0, `replacement progress is zero (got ${q.mainProgress})`);
 
   const after = win.__npQA.getPlayer();
   if (xpBefore !== null && after) {
@@ -1747,6 +1757,35 @@ test('a defeated boss never respawns on restore', () => {
   const fc = HARNESS.frameClock();
   for (let i = 0; i < 5; i++) fc.next(w, 16);
   assert(w.__npQA.getBossActive() === false, 'defeated boss stays dead');
+});
+
+test('isInputReady() reports the truth about the entry transition', () => {
+  // This hook exists so E2E can wait for real input readiness instead of
+  // guessing. startFreshRun() flips data-state to 'playing' at frame 0 of a
+  // 1200 ms wipe during which gameplay input is still discarded, so a hook that
+  // simply mirrored data-state would be useless (and would re-introduce the
+  // dropped-ESC / dropped-panel flakiness the E2E suite used to have).
+  const {win: w, doc: d} = bootDesktop();
+  const fc = HARNESS.frameClock();
+  fc.run(w, 10, 50);
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while (d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(w, 16);
+
+  assert(w.__npQA.isInputReady() === false,
+    'not input-ready at the instant data-state becomes playing');
+
+  let frames = 0;
+  while (!w.__npQA.isInputReady() && frames < 300) { fc.next(w, 16); frames++; }
+  assert(w.__npQA.isInputReady() === true, 'becomes input-ready');
+  assert(frames > 5 && frames < 200,
+    `readiness arrives after the wipe, not instantly (${frames} frames)`);
+
+  // And a paused game is not input-ready either.
+  w.pauseGame();
+  assert(w.__npQA.isInputReady() === false, 'paused is not input-ready');
 });
 
 test('every catalogued upgrade reports its intended rarity', () => {

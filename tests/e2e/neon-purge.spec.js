@@ -44,6 +44,14 @@ async function startClassicRun(page) {
   await page.locator('.dbtn[data-d="2"]').click();
   await page.locator('#diffOkBtn').click();
   await page.waitForFunction(() => document.body.dataset.state === 'playing');
+  // data-state flips to 'playing' at frame 0 of a 1200 ms entry wipe, during
+  // which the game still discards gameplay input (keys and panel openers).
+  // Returning here made every following action race that window: ESC and B/K
+  // were dropped and the test then waited forever for a panel that never
+  // opened. Wait for the transition to actually release input.
+  await page.waitForFunction(
+    () => !!(window.__npQA && window.__npQA.isInputReady && window.__npQA.isInputReady()),
+    null, { timeout: 10000 });
   await expect(page.locator('#wave')).toContainText('WAVE 1');
 }
 

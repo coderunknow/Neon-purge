@@ -10253,7 +10253,7 @@ try {
       getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
       getMobile(){return mobileMode?mobileInput:null;},
-      getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null}:null;},
+      getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null,mainProgress:questSystem.main&&Number.isFinite(questSystem.main.progress)?questSystem.main.progress:0,mainTotal:questSystem.main&&Number.isFinite(questSystem.main.total)?questSystem.main.total:0}:null;},
       getPlayer(){return player;},
       // Entity census for benchmarks/tests. Read-only, no gameplay effect.
       getCounts(){return {enemies:enemies?enemies.length:0,bullets:bullets?bullets.length:0,particles:particles?particles.length:0,orbs:orbs?orbs.length:0,turrets:turrets?turrets.length:0,ebullets:ebullets?ebullets.length:0,walls:walls?walls.length:0};},
@@ -10271,6 +10271,11 @@ try {
       getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
       getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},
       getBossActive(){return bossActive;},
+      // True once the entry transition has released gameplay input. startFreshRun()
+      // flips data-state to 'playing' at frame 0 of a 1200 ms wipe, so waiting on
+      // data-state alone returns while keys are still being discarded. E2E uses
+      // this to wait for genuine input readiness instead of guessing.
+      isInputReady(){return state==='playing'&&!__npTransitionGameplayHold&&!(typeof transitionTimer==='number'&&transitionTimer>0);},
       // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
       // the suite can assert every catalogued upgrade resolves as intended
       // (a duplicate definition once silently shadowed this and mislabelled 59
