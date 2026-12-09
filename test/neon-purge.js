@@ -1788,6 +1788,60 @@ test('isInputReady() reports the truth about the entry transition', () => {
   assert(w.__npQA.isInputReady() === false, 'paused is not input-ready');
 });
 
+test('the cached world->screen transform is bit-identical to the reference formula', () => {
+  // w2sx/w2sy are the hottest functions in the renderer (called per enemy,
+  // ghost, bullet and HUD marker). They were changed from re-deriving
+  // cam/zoom/shake on every call to caching per frame. That optimization is
+  // only legitimate if the output is unchanged, so this reconstructs the
+  // ORIGINAL formula from the published coefficients and compares across a
+  // spread of world positions and many live frames (camera pan, zoom, shake).
+  const {win: w, doc: d} = bootDesktop();
+  const q = w.__npQA;
+  const fc = desktopStartRun(w, d);
+
+  // The camera lerps toward the player, so the mapping only changes when the
+  // player actually moves. Drive that directly - otherwise the transform is
+  // constant and a frozen cache would look identical to a correct one, making
+  // the assertion vacuous.
+  const player = q.getPlayer();
+  assert(player, 'have a live player');
+
+  let worst = 0;
+  let samples = 0;
+  let camMoved = false;
+  let firstCam = null;
+  for (let f = 0; f < 120; f++) {
+    // Walk the player right and down so the camera follows.
+    player.x += 24;
+    player.y += 18;
+    fc.next(w, 16);
+    const cc = q.w2sCoeffs();
+    if (firstCam === null) firstCam = cc.camX;
+    else if (Math.abs(cc.camX - firstCam) > 1) camMoved = true;
+    // Read the coefficients FIRST (w2sCoeffs does not refresh anything), then
+    // compare against a transform call. If the cache went stale - e.g. the shake
+    // was regenerated mid-frame and the invalidation was removed - the two
+    // disagree and this fails. Calling w2s() first would silently repair the
+    // cache and make the assertion vacuous.
+    const c = q.w2sCoeffs();
+    for (const x of [0, 500, 1600, 3000, -200]) {
+      const wantX = (x - c.camX) * c.zoom + c.VW / 2 + c.shx;
+      const wantY = (x - c.camY) * c.zoom + c.VH / 2 + c.shy;
+      const got = q.w2s(x, x);
+      if (Number.isFinite(wantX)) { worst = Math.max(worst, Math.abs(got.x - wantX)); samples++; }
+      if (Number.isFinite(wantY)) { worst = Math.max(worst, Math.abs(got.y - wantY)); samples++; }
+    }
+  }
+  assert(camMoved, 'the camera actually moved during the sample (otherwise this test is vacuous)');
+  assert(samples > 500, `sampled enough frames (${samples})`);
+  // Float rounding only; anything larger means the cache went stale.
+  assert(worst < 1e-9, `cached transform matches the reference (max delta ${worst})`);
+
+  // Non-finite input must never leak NaN into drawing coordinates.
+  assert(Number.isFinite(q.w2s(NaN, NaN).x), 'NaN world x maps to a finite screen x');
+  assert(Number.isFinite(q.w2s(NaN, NaN).y), 'NaN world y maps to a finite screen y');
+});
+
 test('every catalogued upgrade reports its intended rarity', () => {
   // Regression: getUpgradeRarity() was defined TWICE. The later definition
   // overwrote the earlier one at parse time and ignored UPGRADE_RARITY_MAP

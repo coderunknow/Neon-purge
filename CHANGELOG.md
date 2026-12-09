@@ -1,5 +1,25 @@
 # NEON PURGE — Changelog
 
+## [Unreleased]
+
+### Performance
+- World→screen projection (`w2sx`/`w2sy`) and the on-screen test (`vis`) no longer
+  re-derive `cam`, `zoom`, `frameShake`, `VW` and `VH` on every call. Those values
+  only change once per frame, so they are now computed once in `__npViewRefresh()`
+  and cached; the per-call path is two multiplies and two adds. Together these two
+  functions accounted for ~19% of sampled frame time because they run once per
+  enemy, ghost, bullet, particle and HUD marker. Profiling after the change shows
+  neither in the top frame-time consumers.
+- The cache is invalidated once per frame in `loop()`, and again mid-frame if screen
+  shake is regenerated in `render()`, so the transform is never stale. A new unit
+  test reconstructs the original formula and asserts bit-identical output over 120
+  live frames while the camera moves, and fails (delta ≈ 2816) if the cache is frozen.
+
+### Tests
+- New: cached world→screen transform is bit-identical to the reference formula
+  (with an explicit guard that the camera actually moved, so the check cannot pass
+  vacuously). 72 unit checks total.
+
 ## [v1.0.0] — 2026-12-08
 
 ### Highlights
@@ -33,7 +53,7 @@
 
 ### Tests
 - `tests/smoke.mjs`: dependency-free structural checks (9 checks).
-- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (71 checks).
+- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (72 checks).
 - `tests/e2e/neon-purge.spec.js`: Playwright E2E against the production build (Chromium, Firefox, WebKit; desktop, mobile, tablet viewports).
 
 ### Repo

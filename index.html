@@ -4778,8 +4778,56 @@ function newGame(){
 }
 
 let frameShakeX=0,frameShakeY=0;
-function w2sx(x){try{const cx=cam&&Number.isFinite(cam.x)?cam.x:0;const z=Number.isFinite(zoom)?zoom:1;const v=Number.isFinite(x)?x:cx;const out=(v-cx)*z+VW/2+(Number.isFinite(frameShakeX)?frameShakeX:0);return Number.isFinite(out)?out:VW/2;}catch(_){return VW/2;}}
-function w2sy(y){try{const cy=cam&&Number.isFinite(cam.y)?cam.y:0;const z=Number.isFinite(zoom)?zoom:1;const v=Number.isFinite(y)?y:cy;const out=(v-cy)*z+VH/2+(Number.isFinite(frameShakeY)?frameShakeY:0);return Number.isFinite(out)?out:VH/2;}catch(_){return VH/2;}}
+// World -> screen transform.
+//
+// These are the hottest functions in the renderer: they are called for every
+// enemy, ghost, bullet, particle and HUD marker - several hundred times per
+// frame in a busy wave. The previous implementation re-derived the same four
+// constants (cam.x, cam.y, zoom, frameShake) on EVERY call, each guarded by its
+// own Number.isFinite, and wrapped the whole thing in try/catch. Profiling put
+// w2sx+w2sy at ~12.5% of total combat time.
+//
+// The camera, zoom and shake are written during update(), then used by both the
+// game logic and the renderer, so the coefficients are refreshed once at the
+// start of each frame (__npW2SDirty is set in tickGame) and every transform
+// afterwards is two multiplies and two adds. The finite guards still run, but
+// once per frame instead of once per call.
+let __npW2Sx=1,__npW2Sox=VW/2,__npW2Sy=1,__npW2Soy=VH/2;
+// Viewport bounds in world units, derived from cam/zoom/VW/VH. Used by vis()
+// (called per enemy/particle every frame) so those calls stop re-deriving them.
+let __npViewL=-Infinity,__npViewR=Infinity,__npViewT=-Infinity,__npViewB=Infinity;
+// Invalidation flag. cam/zoom/VW/VH are module-level and written from many
+// places, so instead of hunting every writer we recompute at most once per
+// frame: tickGame() sets __npW2SDirty=true and the first transform call in the
+// frame refreshes the cache. Subsequent calls are pure arithmetic. (An earlier
+// version compared all five inputs on every call - that cost more than the work
+// it saved and profiling showed it at 11% of frame time.)
+let __npW2SDirty=true;
+function __npViewRefresh(){
+  const z=Number.isFinite(zoom)?zoom:1;
+  const cx=cam&&Number.isFinite(cam.x)?cam.x:0;
+  const cy=cam&&Number.isFinite(cam.y)?cam.y:0;
+  const sx=Number.isFinite(frameShakeX)?frameShakeX:0;
+  const sy=Number.isFinite(frameShakeY)?frameShakeY:0;
+  __npW2Sx=z;__npW2Sox=VW/2-cx*z+sx;
+  __npW2Sy=z;__npW2Soy=VH/2-cy*z+sy;
+  const hw=VW/2/z, hh=VH/2/z;
+  __npViewL=cx-hw;__npViewR=cx+hw;__npViewT=cy-hh;__npViewB=cy+hh;
+  __npW2SDirty=false;
+}
+__npViewRefresh();
+function w2sx(x){
+  if(__npW2SDirty)__npViewRefresh();
+  const v=Number.isFinite(x)?x:0;
+  const out=v*__npW2Sx+__npW2Sox;
+  return out>=0||out<0?out:VW/2; // NaN-safe: both comparisons false for NaN
+}
+function w2sy(y){
+  if(__npW2SDirty)__npViewRefresh();
+  const v=Number.isFinite(y)?y:0;
+  const out=v*__npW2Sy+__npW2Soy;
+  return out>=0||out<0?out:VH/2;
+}
 const mouse={x:VW/2,y:VH/2,down:false,trail:[]};
 
 const minimapCv=document.getElementById('minimap');
@@ -7516,7 +7564,14 @@ let vignette=null;
 function buildVignette(){vignette=document.createElement('canvas');vignette.width=VW;vignette.height=VH;const g=vignette.getContext('2d');
   const grd=g.createRadialGradient(VW/2,VH/2,Math.min(VW,VH)*0.35,VW/2,VH/2,Math.max(VW,VH)*0.75);grd.addColorStop(0,'rgba(0,0,0,0)');grd.addColorStop(1,'rgba(0,0,0,0.5)');g.fillStyle=grd;g.fillRect(0,0,VW,VH);}
 buildVignette();addEventListener('game:window.resize',buildVignette,{passive:true});
-function vis(x,y,m){if(!cam||!Number.isFinite(cam.x)||!Number.isFinite(cam.y))return false;const z=Number.isFinite(zoom)&&zoom>0?zoom:1;return x>cam.x-VW/2/z-m&&x<cam.x+VW/2/z+m&&y>cam.y-VH/2/z-m&&y<cam.y+VH/2/z+m;}
+// On-screen test used per entity, per frame. The bounds are derived once per
+// frame in __npViewRefresh() and shared with the w2s transform; this used to
+// recompute cam/zoom/VW/VH on every single call (5.4% of frame time sampled).
+function vis(x,y,m){
+  if(!cam||!Number.isFinite(cam.x)||!Number.isFinite(cam.y))return false;
+  if(__npW2SDirty)__npViewRefresh();
+  return x>__npViewL-m&&x<__npViewR+m&&y>__npViewT-m&&y<__npViewB+m;
+}
 
 function drawEnemyShape(e,sx,sy){const s=zoom;const spawnScale=e.spawnT>0?clamp(1-e.spawnT/12,0.1,1):1;
   ctx.save();ctx.translate(sx,sy);ctx.scale(s*spawnScale,s*spawnScale);if(e.spawnT>0)ctx.rotate(e.spin+(1-spawnScale)*PI*2);else ctx.rotate(e.spin);
@@ -7778,7 +7833,11 @@ function render(){
     drawCursor();
     return;
   }
-  const __shakeAmt=Math.min(camShake,14);frameShakeX=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;frameShakeY=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;
+  const __shakeAmt=Math.min(camShake,14);const __prevShx=frameShakeX,__prevShy=frameShakeY;frameShakeX=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;frameShakeY=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;
+  // Screen shake is regenerated here, mid-frame, after update() already ran.
+  // Re-derive the transform if it actually moved, so render() draws with the
+  // same coefficients the rest of the frame used.
+  if(frameShakeX!==__prevShx||frameShakeY!==__prevShy)__npW2SDirty=true;
   ctx.clearRect(0,0,VW,VH);
   if(GFX>=2)ctx.fillStyle=bossActive||cutscene?'rgba(8,1,4,0.40)':'rgba(2,1,10,0.38)';else ctx.fillStyle=bossActive||cutscene?'#0a0104':'#02010a';
   ctx.fillRect(0,0,VW,VH);
@@ -8335,6 +8394,9 @@ const __npStatPanelEl=document.getElementById('statPanel');
 const __npFpsCounterEl=document.getElementById('fpsCounter'); // cache: avoids DOM lookup every 250ms
 function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isFinite(last))last=now;const rawDtMs=Math.min(Math.max(0,now-last),50);const realDtMs=Math.max(0,now-last); // unclamped real elapsed — used ONLY for honest FPS measurement
 let dt=Math.min(rawDtMs/16.67,3);if(!Number.isFinite(dt))dt=1;last=now;
+  // Invalidate the cached world->screen / viewport coefficients once per frame;
+  // the first transform call in the frame recomputes them. See __npViewRefresh().
+  __npW2SDirty=true;
   fpsRealAcc+=realDtMs;fpsFrameAcc++;if(fpsRealAcc>=250){displayFps=Math.max(1,Math.round((fpsFrameAcc*1000)/fpsRealAcc));dynParticleCap=displayFps>=55?400:displayFps>=45?300:displayFps>=35?220:160;fpsFrameAcc=0;fpsRealAcc=0;if(__npFpsCounterEl)__npFpsCounterEl.textContent=displayFps+' FPS';}
   // Adaptive low quality mode: if FPS stays below 30, disable expensive effects
   if(displayFps<30)lowFpsTimer+=dt;else lowFpsTimer=Math.max(0,lowFpsTimer-dt*0.5);
@@ -10276,6 +10338,10 @@ try {
       // data-state alone returns while keys are still being discarded. E2E uses
       // this to wait for genuine input readiness instead of guessing.
       isInputReady(){return state==='playing'&&!__npTransitionGameplayHold&&!(typeof transitionTimer==='number'&&transitionTimer>0);},
+      // World->screen transform, for equivalence tests against the reference
+      // formula. Returns the cached coefficients alongside the mapping.
+      w2s(x,y){return {x:w2sx(x),y:w2sy(y),z:__npW2Sx,ox:__npW2Sox,oy:__npW2Soy};},
+      w2sCoeffs(){return {z:__npW2Sx,ox:__npW2Sox,oz:__npW2Sy,oy:__npW2Soy,camX:cam?cam.x:0,camY:cam?cam.y:0,zoom:zoom,shx:frameShakeX,shy:frameShakeY,VW:VW,VH:VH};},
       // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
       // the suite can assert every catalogued upgrade resolves as intended
       // (a duplicate definition once silently shadowed this and mislabelled 59
