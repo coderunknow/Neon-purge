@@ -6,6 +6,7 @@
 - **Vietnamese session summary**: `LANG.vi` was declared twice in `src/03-storage-i18n-graphics.js`. The second block silently replaced the first, so `SCORE`, `KILLS` and `GOLD_EARNED` fell back to English in the game-over/session summary. The two blocks are merged; the effective values of every other key are unchanged (verified by comparing the resolved tables before and after).
 - **Vietnamese shop**: owned items showed English `MAXED` and the hint `tap/click to upgrade`; the cost label concatenated a raw `GOLD` instead of translating it. Added the two strings to `VI_TEXT` and routed the label through `TT()`.
 - **CI (Pages)**: `pages.yml` now has a preflight that checks GitHub Pages is enabled and fails with an explicit annotation pointing at `docs/PAGES_RECOVERY.md`, instead of an opaque `deploy-pages` 404.
+- **CI (E2E timeout)**: the per-test ceiling is the config's 60 s again. A 30 s CI override expired before the bounded diagnostic waits could report.
 - **E2E diagnostics**: the desktop and touch panel-open/close waits and the return-to-play waits are bounded (10 s) and report the game state, panel/pause classes, input-readiness and ad-lock flags when they fail (`tests/e2e/neon-purge.spec.js`). Other `expect` assertions are unchanged.
 
 ### Tests
