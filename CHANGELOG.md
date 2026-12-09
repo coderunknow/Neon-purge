@@ -14,6 +14,11 @@
   shake is regenerated in `render()`, so the transform is never stale. A new unit
   test reconstructs the original formula and asserts bit-identical output over 120
   live frames while the camera moves, and fails (delta ≈ 2816) if the cache is frozen.
+  A second case drives a boss-death cutscene, which is the only runtime path that
+  changes `zoom` (it lerps to 1.5); the transform stays bit-exact there too
+  (measured delta 0 across the whole animation). Freezing `zoom` at 1 in the cache
+  makes it fail with delta ≈ 1742, so the assertion genuinely covers the zoom term
+  and not just camera panning.
 
   Evidence, stated honestly. The profiler result is large and reproducible: across
   three independent 2000-frame samples the combined self-time of `w2sx`, `w2sy` and

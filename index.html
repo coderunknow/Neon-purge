@@ -10365,6 +10365,14 @@ try {
         bosses:enemies.filter(e=>e&&e.type==='boss').map(e=>({enc:e.advEncounter,r:e.r})),
       };},
       startBossWave(enc){startBossWave(enc);},
+      // Start a boss-death cutscene (the only runtime path that changes zoom).
+      // Used to prove the cached world->screen transform tracks zoom, not just
+      // camera panning.
+      startCutscene(){
+        if(!player)return false;
+        cutscene={t:4000,x:player.x+300,y:player.y+300};
+        return true;
+      },
       // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
       // observe the entity without waiting on jsdom timers.
       spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},

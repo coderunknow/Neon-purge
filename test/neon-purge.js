@@ -1845,6 +1845,27 @@ test('the cached world->screen transform is bit-identical to the reference formu
   // Non-finite input must never leak NaN into drawing coordinates.
   assert(Number.isFinite(q.w2s(NaN, NaN).x), 'NaN world x maps to a finite screen x');
   assert(Number.isFinite(q.w2s(NaN, NaN).y), 'NaN world y maps to a finite screen y');
+
+  // Camera panning alone does not exercise the zoom term. A boss-death cutscene
+  // lerps zoom to 1.5, so re-check there: if the cache only tracked cam.x/cam.y
+  // and not zoom, the transform would drift as the zoom animates.
+  assert(q.startCutscene(), 'started a boss-death cutscene');
+  const zoomBefore = q.w2sCoeffs().zoom;
+  let zoomDrift = 0;
+  let zoomSamples = 0;
+  for (let f = 0; f < 150; f++) {
+    fc.next(w, 16);
+    const c = q.w2sCoeffs();
+    const wantX = (0 - c.camX) * c.zoom + c.VW / 2 + c.shx;
+    zoomDrift = Math.max(zoomDrift, Math.abs(q.w2s(0, 0).x - wantX));
+    zoomSamples++;
+  }
+  const zoomAfter = q.w2sCoeffs().zoom;
+  assert(Math.abs(zoomAfter - zoomBefore) > 0.01,
+    `zoom actually animated during the sample (${zoomBefore.toFixed(2)} -> ${zoomAfter.toFixed(2)})`);
+  assert(zoomSamples === 150, `sampled the whole cutscene (${zoomSamples})`);
+  assert(zoomDrift < 1e-9,
+    `cached transform tracks zoom, not just camera pan (max delta ${zoomDrift})`);
 });
 
 test('the cached viewport bounds match vis() for every zoom, including degenerates', () => {
