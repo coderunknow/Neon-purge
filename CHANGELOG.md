@@ -18,7 +18,14 @@
 ### Tests
 - New: cached world→screen transform is bit-identical to the reference formula
   (with an explicit guard that the camera actually moved, so the check cannot pass
-  vacuously). 72 unit checks total.
+  vacuously).
+- New: cached viewport bounds match `vis()` across positions inside, on and
+  beyond the edge at the live zoom, and the published bounds are centred on the
+  camera with the right span. Also pins that `vis()` keeps its stricter
+  `zoom > 0` guard while the transform keeps accepting any finite zoom — the
+  unified cache had silently loosened the former, which would have made every
+  entity count as on-screen when zoom was 0.
+- 73 unit checks total.
 
 ## [v1.0.0] — 2026-12-08
 
@@ -53,7 +60,7 @@
 
 ### Tests
 - `tests/smoke.mjs`: dependency-free structural checks (9 checks).
-- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (72 checks).
+- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (73 checks).
 - `tests/e2e/neon-purge.spec.js`: Playwright E2E against the production build (Chromium, Firefox, WebKit; desktop, mobile, tablet viewports).
 
 ### Repo

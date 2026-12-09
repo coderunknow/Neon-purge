@@ -4811,7 +4811,12 @@ function __npViewRefresh(){
   const sy=Number.isFinite(frameShakeY)?frameShakeY:0;
   __npW2Sx=z;__npW2Sox=VW/2-cx*z+sx;
   __npW2Sy=z;__npW2Soy=VH/2-cy*z+sy;
-  const hw=VW/2/z, hh=VH/2/z;
+  // The viewport bounds need a strictly positive zoom: the visible half-width is
+  // VW/2/z, so z===0 would make it Infinity and vis() would call everything
+  // on-screen. w2s() historically accepted any finite zoom while vis() required
+  // a positive one; keep that distinction rather than quietly loosening vis().
+  const zv=z>0?z:1;
+  const hw=VW/2/zv, hh=VH/2/zv;
   __npViewL=cx-hw;__npViewR=cx+hw;__npViewT=cy-hh;__npViewB=cy+hh;
   __npW2SDirty=false;
 }
@@ -10341,7 +10346,9 @@ try {
       // World->screen transform, for equivalence tests against the reference
       // formula. Returns the cached coefficients alongside the mapping.
       w2s(x,y){return {x:w2sx(x),y:w2sy(y),z:__npW2Sx,ox:__npW2Sox,oy:__npW2Soy};},
-      w2sCoeffs(){return {z:__npW2Sx,ox:__npW2Sox,oz:__npW2Sy,oy:__npW2Soy,camX:cam?cam.x:0,camY:cam?cam.y:0,zoom:zoom,shx:frameShakeX,shy:frameShakeY,VW:VW,VH:VH};},
+      w2sCoeffs(){return {z:__npW2Sx,ox:__npW2Sox,oz:__npW2Sy,oy:__npW2Soy,camX:cam?cam.x:0,camY:cam?cam.y:0,zoom:zoom,shx:frameShakeX,shy:frameShakeY,VW:VW,VH:VH,viewL:__npViewL,viewR:__npViewR,viewT:__npViewT,viewB:__npViewB};},
+      // On-screen test, for tests of the cached viewport bounds.
+      vis(x,y,m){return vis(x,y,m);},
       // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
       // the suite can assert every catalogued upgrade resolves as intended
       // (a duplicate definition once silently shadowed this and mislabelled 59

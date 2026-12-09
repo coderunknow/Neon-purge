@@ -39,7 +39,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the static lint, smoke checks (9), the jsdom suite (72 checks), the DOM-churn budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR.
+`.github/workflows/ci.yml` runs the static lint, smoke checks (9), the jsdom suite (73 checks), the DOM-churn budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR.
 
 `.github/workflows/pages.yml` additionally verifies the build before deploying to GitHub Pages — gated on CI `workflow_run` success, with pre-deploy quality gates (smoke + unit + build + version + audit) and a post-deployment smoke test against the live Pages URL.
 

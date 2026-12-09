@@ -1842,6 +1842,45 @@ test('the cached world->screen transform is bit-identical to the reference formu
   assert(Number.isFinite(q.w2s(NaN, NaN).y), 'NaN world y maps to a finite screen y');
 });
 
+test('the cached viewport bounds match vis() for every zoom, including degenerates', () => {
+  // vis() and the w2s transform share one cached per-frame refresh, but they did
+  // NOT share the same zoom guard: the transform accepted any finite zoom while
+  // vis() required a strictly positive one (VW/2/0 is Infinity, which would make
+  // every entity "on screen"). Unifying the cache must not quietly loosen vis().
+  const {win: w, doc: d} = bootDesktop();
+  const q = w.__npQA;
+  const fc = desktopStartRun(w, d);
+  fc.run(w, 5, 16);
+
+  const c = q.w2sCoeffs();
+  // Sweep positions across and beyond the viewport, at the live zoom.
+  const z = c.zoom > 0 ? c.zoom : 1;
+  const hw = c.VW / 2 / z;
+  const hh = c.VH / 2 / z;
+  let checked = 0;
+  for (const fx of [-2, -1.01, -0.99, 0, 0.5, 0.99, 1.01, 2]) {
+    for (const fy of [-2, 0, 2]) {
+      const x = c.camX + fx * hw;
+      const y = c.camY + fy * hh;
+      const want = x > c.camX - hw && x < c.camX + hw && y > c.camY - hh && y < c.camY + hh;
+      assert(q.vis(x, y, 0) === want,
+        `vis(${fx}·hw, ${fy}·hh) matches the reference bounds`);
+      checked++;
+    }
+  }
+  assert(checked === 24, `checked all sample points (${checked})`);
+
+  // The published bounds must agree with the live coefficients.
+  assert(Math.abs((c.viewR - c.viewL) - 2 * hw) < 1e-6, 'cached view width matches VW/zoom');
+  assert(Math.abs((c.viewB - c.viewT) - 2 * hh) < 1e-6, 'cached view height matches VH/zoom');
+  assert(Math.abs((c.viewL + c.viewR) / 2 - c.camX) < 1e-6, 'cached bounds are centred on the camera');
+
+  // A margin must strictly widen the accepted region, never narrow it.
+  const edge = c.camX + hw * 1.5;
+  assert(!q.vis(edge, c.camY, 0), 'point beyond the edge is culled with no margin');
+  assert(q.vis(edge, c.camY, hw), 'the same point is visible once the margin covers it');
+});
+
 test('every catalogued upgrade reports its intended rarity', () => {
   // Regression: getUpgradeRarity() was defined TWICE. The later definition
   // overwrote the earlier one at parse time and ignored UPGRADE_RARITY_MAP
