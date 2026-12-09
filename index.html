@@ -5223,9 +5223,15 @@ addEventListener('keydown', e => {
   if (isEditableTarget(e.target)) return;
   if (e.isComposing || e.key==='Process' || e.keyCode===229 || __npCompositionActive) return;
   const k = keyId(e);
-  if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending || __npTransitionGameplayHold || transitionTimer > 0) {
+  if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) {
     if(k!=='escape') e.preventDefault();
     return;
+  }
+  if (__npTransitionGameplayHold || transitionTimer > 0) {
+    // Gameplay keys stay blocked while the scene transition plays, but escape
+    // must still work: pauseGame()/resumeGame() finish the transition first.
+    if(k!=='escape') e.preventDefault();
+    if(k!=='escape') return;
   }
   if (mobileMode || !k) return;
   if (isGameKey(k)) e.preventDefault();
@@ -5611,7 +5617,15 @@ function toggleWeapon(){if(!player)return;const weapons=['gun','sword'];
   window.setWeapon(weapons[idx]);}
 function openShopFromGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;const sp=document.getElementById('shopPanel');if(state==='paused'&&sp&&sp.classList.contains('show')&&shopFrom==='game')return; // already open from gameplay — one interaction, one action
 shopFrom='game';state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();}
-function pauseGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player)return;state='paused';mouse.down=false;resetInput();const s=Math.floor(gameTime/1000);document.getElementById('pauseStats').innerHTML=`${L('WAVE')} <span>${waveNum}</span> · ${TT('TIME')} <span>${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}</span><br>${TT('SCORE')} <span>${score}</span> · ${TT('LEVEL')} <span>${player.level}</span> · ${TT('KILLS')} <span>${stats.kills}</span> · ${TT('GOLD')} <span>${gold}</span>`;
+function pauseGame(){
+  if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending)return;
+  if(!player)return;
+  // A run starts in state 'playing' while its 1200 ms entry transition is still
+  // playing. Input was previously ignored for that window, so pressing ESC right
+  // after the HUD appeared did nothing at all. Finish the entry transition
+  // instead of dropping the keypress.
+  if(__npTransitionGameplayHold||transitionTimer>0){transitionTimer=0;__npTransitionGameplayHold=false;formWipe=null;SceneManager.commit();}
+  state='paused';mouse.down=false;resetInput();const s=Math.floor(gameTime/1000);document.getElementById('pauseStats').innerHTML=`${L('WAVE')} <span>${waveNum}</span> · ${TT('TIME')} <span>${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}</span><br>${TT('SCORE')} <span>${score}</span> · ${TT('LEVEL')} <span>${player.level}</span> · ${TT('KILLS')} <span>${stats.kills}</span> · ${TT('GOLD')} <span>${gold}</span>`;
   const detailedStatsEl = document.getElementById('pauseDetailedStats');
   if (detailedStatsEl) {
     detailedStatsEl.innerHTML = `
@@ -5627,7 +5641,11 @@ function pauseGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window._
     `;
   }
   saveRunState();(document.getElementById('pause')||__npNullEl).classList.add('show');syncMobileUI();}
-function resumeGame(){(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');(document.getElementById('statPanel')||__npNullEl).classList.remove('show');resetInput();state='playing';last=performance.now();syncSplashVisibility();syncMobileUI();}
+function resumeGame(){
+  // Mirror of pauseGame(): resolving a pause during a transition window must
+  // also settle the transition so the HUD cannot be left mid-wipe.
+  if(__npTransitionGameplayHold||transitionTimer>0){transitionTimer=0;__npTransitionGameplayHold=false;formWipe=null;SceneManager.commit();}
+  (document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');(document.getElementById('statPanel')||__npNullEl).classList.remove('show');resetInput();state='playing';last=performance.now();syncSplashVisibility();syncMobileUI();}
 function backToMenu(){const d=1200;formWipe={t:0,duration:d};transitionTimer=d;SceneManager.duration=d;if(state==='playing'||state==='paused')saveRunState({force:true});else if(state==='dead')clearRunSave(); // leaving a run always checkpoints it, even on short runs (saveRunState is otherwise throttled to 15s)
 // Clear all pending timers so no quest/boss/ad callbacks fire while in menu state.
 try{__npClearQuestTimers();}catch(_){}

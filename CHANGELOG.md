@@ -33,7 +33,7 @@
 
 ### Tests
 - `tests/smoke.mjs`: dependency-free structural checks (9 checks).
-- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (55 checks).
+- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (58 checks).
 - `tests/e2e/neon-purge.spec.js`: Playwright E2E against the production build (Chromium, Firefox, WebKit; desktop, mobile, tablet viewports).
 
 ### Repo

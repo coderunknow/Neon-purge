@@ -26,6 +26,10 @@ const DEFAULT_HTML_PATH = path.join(REPO_ROOT, 'index.html');
 // evaluated, so feature detection sees a usable environment.
 // ---------------------------------------------------------------------------
 const STUBS = `(function installTestStubs(){
+  // jsdom defines window.ontouchstart, which the game's mobile detection reads
+  // as a coarse pointer. Deleting it makes jsdom match a real desktop browser,
+  // so keyboard-driven tests exercise the desktop input path.
+  if(window.__npForceDesktop){ try{ delete window.ontouchstart; }catch(_){ } }
   const noop=function(){};
   // ResizeObserver: the game constructs it unconditionally at boot.
   if(typeof window.ResizeObserver==='undefined'){
@@ -175,6 +179,7 @@ function createWindow(bundle, opts) {
     runScripts: 'dangerously',
     pretendToBeVisual: true,
   });
+  if (opts.desktop) dom.window.__npForceDesktop = true;
   const win = dom.window;
   // Install the body markup (bundle stripped) so DOM queries resolve before eval.
   win.document.body.innerHTML = bundle.bodyMarkup;
@@ -189,6 +194,7 @@ function createWindow(bundle, opts) {
  */
 function bootGame(win, bundle, opts) {
   opts = opts || {};
+  if (opts.desktop) win.__npForceDesktop = true;
   const errs = [];
   win.addEventListener('error', (e) => { errs.push(String(e.message || e)); }, true);
   win.addEventListener('unhandledrejection', (e) => { errs.push(String(e.reason || e)); }, true);

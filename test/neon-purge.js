@@ -1375,6 +1375,72 @@ test('slow-motion vignette class is written only on transitions', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 56. Pause is honoured immediately after the HUD appears.
+//     Regression: state becomes 'playing' at the START of the 1200 ms entry
+//     transition, but the keydown listener (and pauseGame) ignored every key
+//     while __npTransitionGameplayHold/transitionTimer were set. Pressing ESC
+//     right after the HUD appeared therefore did nothing — which is exactly
+//     what the Playwright "pause and resume" and "saves a run on return to
+//     menu" specs do, and why they timed out waiting for #pause.show.
+//
+//     These tests need a DESKTOP window: jsdom reports window.ontouchstart, so
+//     the shared window boots in mobileMode where keyboard input is disabled by
+//     design. A real desktop browser (fine pointer) uses the keyboard path.
+// ---------------------------------------------------------------------------
+function bootDesktop(){
+  const d = new JSDOM(buildTestHTML(), {
+    url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
+  });
+  const w = d.window;
+  const res = HARNESS.bootGame(w, BUNDLE, {desktop: true});
+  if(res.thrown) throw res.thrown;
+  return { dom: d, win: w, doc: w.document };
+}
+function desktopStartRun(w, d){
+  const fc = HARNESS.frameClock();
+  fc.run(w, 10, 50);
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while(d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(w, 16);
+  return fc;
+}
+function pressEscape(w, d){
+  d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Escape', code:'Escape', keyCode:27, bubbles:true, cancelable:true}));
+}
+
+test('desktop window is not in mobile mode', () => {
+  const {win: w} = bootDesktop();
+  assert(w.__npQA.getMobile() === null, 'desktop boot must not enable mobile input');
+});
+
+test('pause is honoured during the entry transition', () => {
+  const {win: w, doc: d} = bootDesktop();
+  desktopStartRun(w, d);
+  assert(w.__npQA.getState() === 'playing', 'reached playing');
+  pressEscape(w, d);   // the HUD is up but the wipe is still running
+  assert(w.__npQA.getState() === 'paused', `ESC must pause immediately, state=${w.__npQA.getState()}`);
+  assert(d.getElementById('pause').classList.contains('show'), '#pause is shown');
+  pressEscape(w, d);
+  assert(w.__npQA.getState() === 'playing', 'ESC resumes');
+  assert(!d.getElementById('pause').classList.contains('show'), '#pause hidden after resume');
+});
+
+test('pause to MAIN MENU during the entry transition returns to the menu', () => {
+  const {win: w, doc: d} = bootDesktop();
+  const fc = desktopStartRun(w, d);
+  assert(w.__npQA.getState() === 'playing', 'reached playing');
+  pressEscape(w, d);
+  const menuBtn = d.getElementById('menuBtn');
+  assert(!!menuBtn, '#menuBtn exists');
+  assert(d.getElementById('pause').classList.contains('show'), 'pause panel is open so MAIN MENU is clickable');
+  menuBtn.click();
+  fc.run(w, 200, 50);
+  assert(w.__npQA.getState() === 'menu', `back at the menu, state=${w.__npQA.getState()}`);
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');
