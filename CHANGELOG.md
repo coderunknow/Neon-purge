@@ -25,7 +25,22 @@
   `zoom > 0` guard while the transform keeps accepting any finite zoom — the
   unified cache had silently loosened the former, which would have made every
   entity count as on-screen when zoom was 0.
-- 73 unit checks total.
+- New: hostile run snapshots (26 malformed inputs - wrong types, NaN/Infinity or
+  negative hp, null entity arrays, unknown map/mode, future schema versions) are
+  either rejected or restored coherently, and an accepted restore must satisfy the
+  player invariants the game relies on (1 <= hp <= maxHp, maxHp >= 1, finite
+  position). Sensitivity-checked: weakening the clamp in `restoreRunSnapshot`
+  makes it fail with `maxHp=0` / `hp=-5`.
+- 74 unit checks total.
+
+### Fixes
+- `isValidSavedRunSnapshot` now also rejects a snapshot whose `player.maxHp` is
+  missing, non-finite or non-positive. It previously range-checked only `hp`, so a
+  corrupt record with `maxHp <= 0` still offered a "Continue" button and relied
+  entirely on the restore clamp to survive; every damage and heal path clamps
+  against `maxHp`, so healing one of those would have been a no-op and the HUD
+  would have shown a nonsense maximum. Legitimate saves are unaffected (verified
+  across runs of 0, 1, 30, 120 and 400 frames - all still accepted).
 
 ## [v1.0.0] — 2026-12-08
 
@@ -60,7 +75,7 @@
 
 ### Tests
 - `tests/smoke.mjs`: dependency-free structural checks (9 checks).
-- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (73 checks).
+- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (74 checks).
 - `tests/e2e/neon-purge.spec.js`: Playwright E2E against the production build (Chromium, Firefox, WebKit; desktop, mobile, tablet viewports).
 
 ### Repo

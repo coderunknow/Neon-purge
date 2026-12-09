@@ -1881,6 +1881,114 @@ test('the cached viewport bounds match vis() for every zoom, including degenerat
   assert(q.vis(edge, c.camY, hw), 'the same point is visible once the margin covers it');
 });
 
+test('hostile run snapshots are rejected or restored coherently, never crashed', () => {
+  // Restore is the one path that consumes data from persistent storage, so it is
+  // the most exposed to malformed input: an old build, a hand-edited entry, or a
+  // half-written record after a storage-quota failure. Each case below is fed to
+  // a fresh game. The contract is: never throw, and if the snapshot IS accepted
+  // the resulting run must be coherent (finite positive HP, finite position, a
+  // real max HP) so the player cannot be dropped into a broken game.
+  const build = () => {
+    const g = bootDesktop();
+    const fc = desktopStartRun(g.win, g.doc);
+    return { ...g, fc };
+  };
+
+  const seed = build();
+  const template = seed.win.__npQA.buildRunSnapshot();
+  assert(template && typeof template === 'object', 'produced a reference snapshot');
+
+  const mutate = (fn) => { const c = JSON.parse(JSON.stringify(template)); fn(c); return c; };
+  const cases = {
+    'null snapshot': null,
+    'non-object snapshot': 42,
+    'empty object': {},
+    'hp = 0': mutate((s) => { s.player.hp = 0; }),
+    'hp = "NaN"': mutate((s) => { s.player.hp = 'NaN'; }),
+    'hp = "Infinity"': mutate((s) => { s.player.hp = 'Infinity'; }),
+    'skills = []': mutate((s) => { s.player.skills = []; }),
+    'skills = null': mutate((s) => { s.player.skills = null; }),
+    'wave = -1': mutate((s) => { s.waveNum = -1; }),
+    'wave = "x"': mutate((s) => { s.waveNum = 'x'; }),
+    'enemies = null': mutate((s) => { s.enemies = null; }),
+    'enemies = [null]': mutate((s) => { s.enemies = [null]; }),
+    'enemies = [{}]': mutate((s) => { s.enemies = [{}]; }),
+    'walls = null': mutate((s) => { s.walls = null; }),
+    'quest = null': mutate((s) => { s.quest = null; }),
+    'map = "../etc/passwd"': mutate((s) => { s.selectedAdventureMap = '../etc/passwd'; }),
+    'mode = "nonsense"': mutate((s) => { s.gameMode = 'nonsense'; }),
+    'schema version 999': mutate((s) => { s.v = 999; }),
+    'player already dead': mutate((s) => { s.player.dead = true; }),
+    // These pass isValidSavedRunSnapshot (it only range-checks hp, not maxHp) and
+    // therefore reach the repair path. A non-positive maxHp would make the player
+    // die instantly - or, if repair trusted it, leave hp/maxHp inverted so every
+    // damage calculation misreads. Verified: with the clamp removed from restore,
+    // maxHp=-5 survives into the live game (hp=-5, maxHp=-5).
+    'maxHp = 0': mutate((s) => { s.player.maxHp = 0; }),
+    'maxHp = -5': mutate((s) => { s.player.maxHp = -5; }),
+    'hp far above maxHp': mutate((s) => { s.player.hp = s.player.maxHp * 100; }),
+  };
+
+  const failures = [];
+  let accepted = 0;
+  let rejected = 0;
+
+  for (const [name, snap] of Object.entries(cases)) {
+    const g = build();
+    const q = g.win.__npQA;
+    try {
+      const result = q.restoreRunSnapshot(snap);
+      g.fc.run(g.win, 40, 16); // must keep ticking without throwing
+      if (result === false) { rejected++; continue; }
+      accepted++;
+      const pl = q.getPlayer();
+      const st = q.getState();
+      if (!pl) failures.push(`${name}: accepted but no player`);
+      else {
+        if (!Number.isFinite(pl.hp) || pl.hp <= 0) failures.push(`${name}: accepted with hp=${pl.hp}`);
+        if (!Number.isFinite(pl.x) || !Number.isFinite(pl.y)) failures.push(`${name}: accepted with non-finite position`);
+        if (!Number.isFinite(pl.maxHp) || pl.maxHp <= 0) failures.push(`${name}: accepted with maxHp=${pl.maxHp}`);
+      }
+      if (st !== 'playing' && st !== 'dead') failures.push(`${name}: accepted in state "${st}"`);
+    } catch (e) {
+      failures.push(`${name}: threw ${e.message}`);
+    }
+    g.dom.window.close();
+  }
+  seed.dom.window.close();
+
+  assert(accepted + rejected === Object.keys(cases).length,
+    `every case resolved (${accepted} accepted, ${rejected} rejected)`);
+  assert(rejected > 0, 'malformed snapshots are actually rejected, not silently accepted');
+  assert(failures.length === 0, `no hostile snapshot crashed or corrupted the run:\n  ${failures.join('\n  ')}`);
+
+  // Loosening isValidSavedRunSnapshot makes MORE snapshots reach the restore
+  // path, so "accepted inputs are coherent" alone is not a strong enough
+  // assertion - the repair code will clamp them back into range either way.
+  // Assert the repair contract itself: whatever the input, the live player must
+  // satisfy the invariants the rest of the game relies on. If restore ever
+  // started trusting a stored hp/x/y instead of sanitising it, these catch it.
+  for (const [name, snap] of Object.entries(cases)) {
+    if (!snap || typeof snap !== 'object') continue;
+    const g = build();
+    const q = g.win.__npQA;
+    try {
+      q.restoreRunSnapshot(snap);
+      const pl = q.getPlayer();
+      if (pl) {
+        assert(pl.hp >= 1 && pl.hp <= pl.maxHp,
+          `${name}: hp clamped into [1, maxHp] (got ${pl.hp}/${pl.maxHp})`);
+        assert(pl.maxHp >= 1, `${name}: maxHp is at least 1 (got ${pl.maxHp})`);
+        assert(Number.isFinite(pl.x) && Number.isFinite(pl.y),
+          `${name}: player position stays finite`);
+      }
+    } catch (e) {
+      assert(false, `${name}: repair pass threw ${e.message}`);
+    }
+    g.dom.window.close();
+  }
+});
+
 test('every catalogued upgrade reports its intended rarity', () => {
   // Regression: getUpgradeRarity() was defined TWICE. The later definition
   // overwrote the earlier one at parse time and ignored UPGRADE_RARITY_MAP

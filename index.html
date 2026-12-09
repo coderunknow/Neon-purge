@@ -8812,8 +8812,14 @@ function isValidSavedRunSnapshot(snap){
   if(snap.dead===true||snap.state!=='playing')return false;
   if(!snap.player||typeof snap.player!=='object')return false;
   if(snap.player.dead===true)return false;
-  const hp=Number(snap.player.hp),wave=Number(snap.waveNum),scoreOk=Number.isFinite(Number(snap.score)),goldOk=Number.isFinite(Number(snap.gold));
+  const hp=Number(snap.player.hp),maxHp=Number(snap.player.maxHp),wave=Number(snap.waveNum),scoreOk=Number.isFinite(Number(snap.score)),goldOk=Number.isFinite(Number(snap.gold));
   if(!Number.isFinite(hp)||hp<=0)return false;
+  // A snapshot whose maxHp is missing or non-positive cannot describe a live
+  // player: every damage/heal path divides or clamps against it, so restoring
+  // one would either kill the player instantly or invert hp/maxHp. Restore also
+  // sanitises these, but rejecting them here keeps corrupt records out of the
+  // "Continue" path entirely (and out of the save bubble shown in the menu).
+  if(!Number.isFinite(maxHp)||maxHp<=0)return false;
   if(!Number.isFinite(wave)||wave<1)return false;
   if(!scoreOk||!goldOk)return false;
   if(!Array.isArray(snap.player.skills)||snap.player.skills.length<5)return false;
