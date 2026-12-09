@@ -5869,14 +5869,19 @@ function pickSpawnType(){const t=gameTime,roll=Math.random();
   if(roll<0.30)return'fast';return'grunt';}
 function spawnWaveBatch(n){if(!player)return;for(let i=0;i<n&&enemies.length<CAP_ENEMIES;i++){const ang=rand(0,TAU),rad=rand(620,900);let x=clamp(player.x+Math.cos(ang)*rad,80,WORLD-80),y=clamp(player.y+Math.sin(ang)*rad,80,WORLD-80);spawnAt(pickSpawnType(),x,y);}}
 
-function spawnBoss(variantId){
+function spawnBoss(variantId,encounterOverride){
   // The Adventure mode is capped at two deliberate boss encounters. Remember
   // which one this entity is, so its death records the defeat against the boss
   // that actually died: the *Spawned flags say "an encounter has begun", and the
   // second one can begin while the first is still alive (it spawns on a timer at
   // the four-minute mark), so inferring identity from them at kill time blamed
   // the wrong encounter.
-  const __advEncounter = (gameMode==='adventure' && !window.__advBoss1Defeated && window.__advBoss1Spawned) ? 1
+  //
+  // The restore path passes an explicit number, because it sets the *Spawned flag
+  // immediately before requesting the spawn - by the time the boss appears, the
+  // flags alone no longer say which encounter is being resumed.
+  const __advEncounter = (gameMode==='adventure' && Number.isFinite(encounterOverride) && encounterOverride>0) ? encounterOverride
+    : (gameMode==='adventure' && window.__advBoss1Spawned && !window.__advBoss1Defeated) ? 1
     : (gameMode==='adventure' && window.__advBoss2Spawned && !window.__advBoss2Defeated) ? 2 : 0;
   if(!player)return;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
   const D=DIFF[difficulty];const scale=1+waveNum*0.18;
@@ -6569,7 +6574,7 @@ function update(dt){
     if(window.__npResumeBoss&&!bossActive){
       const which=window.__npResumeBoss;window.__npResumeBoss=0;
       if(which===1)window.__advBoss1Spawned=true;else window.__advBoss2Spawned=true;
-      startBossWave();
+      startBossWave(which);
     }
     if(gameTime>=120000&&!window.__advBoss1Spawned){window.__advBoss1Spawned=true;startBossWave();}
     if(gameTime>=240000&&!window.__advBoss2Spawned){window.__advBoss2Spawned=true;startBossWave();}
@@ -6994,7 +6999,7 @@ function damagePlayer(dmg){if(!player)return;if(player.armor > 0 && dmg >= 3) { 
     else if(player.extraLife){player.extraLife=false;player.hp=player.maxHp*0.5;player.iframe=60;showBanner('NANO REVIVE!','#16c98a');burst(player.x,player.y,'#16c98a',40,10,60);ring(player.x,player.y,'#16c98a',10,200,30);return;}
     die();}}
 
-function startBossWave(){const thisRun=runId;const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
+function startBossWave(encounter){const thisRun=runId;const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
   // Cycle through boss variants based on kill count.
   const bossIdx=stats.bossKills||0;
   const variant=BOSS_VARIANTS[bossIdx%BOSS_VARIANTS.length];
@@ -7003,7 +7008,7 @@ function startBossWave(){const thisRun=runId;const dg=document.getElementById('d
   // during the 1.4s warning and then continued could have BOTH the original timer
   // and the resumed spawn fire, producing two bosses. Registering it with
   // __bossTimeouts lets clearBossTimeouts() cancel it on menu exit and on restore.
-  const __spawnId=setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);
+  const __spawnId=setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id,encounter);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);
   if(!window.__bossTimeouts)window.__bossTimeouts=[];
   window.__bossTimeouts.push(__spawnId);
 }
@@ -10359,7 +10364,10 @@ try {
         pendingTimers:(window.__bossTimeouts||[]).length,
         bosses:enemies.filter(e=>e&&e.type==='boss').map(e=>({enc:e.advEncounter,r:e.r})),
       };},
-      startBossWave(){startBossWave();},
+      startBossWave(enc){startBossWave(enc);},
+      // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
+      // observe the entity without waiting on jsdom timers.
+      spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
       getState(){return state;},

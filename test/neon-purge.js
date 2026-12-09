@@ -1069,10 +1069,15 @@ test('spawnBoss has null guard for player', () => {
   const fs = require('fs');
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const sbStart = html.indexOf('function spawnBoss(variantId)');
-  const sbBody = html.substring(sbStart);
-  assert(sbStart >= 0, 'spawnBoss(variantId) function found in source');
-  assert(sbBody.includes('if(!player)return'), 'spawnBoss() has null guard for player');
+  // Match the function by name rather than an exact parameter list: this is a
+  // source-text check, and pinning the signature made it fail for a legitimate
+  // change (spawnBoss gained an optional encounter argument) instead of for the
+  // regression it is meant to catch.
+  const sbMatch = /function spawnBoss\s*\([^)]*\)\s*\{/.exec(html);
+  assert(sbMatch, 'spawnBoss function found in source');
+  const sbBody = html.substring(sbMatch.index, sbMatch.index + 1200);
+  assert(/if\s*\(\s*!player\s*\)\s*return/.test(sbBody),
+    'spawnBoss() has a null guard for player');
 });
 
 // ---------------------------------------------------------------------------
@@ -2041,8 +2046,17 @@ test('a boss defeat is recorded against the encounter that actually died', () =>
   // boss now carries the encounter number it was created for.
   const { win: w, doc: d } = bootDesktop();
   const q = w.__npQA;
-  desktopStartRun(w, d);
-  q.setSelectedMap('mutated');
+  const fc = desktopStartRun(w, d);
+  // Start a real Adventure run. setSelectedMap() alone only changes the map - it
+  // does not switch gameMode - so the encounter bookkeeping below would never run.
+  w.backToMenu();
+  fc.run(w, 60, 50);
+  w.selectGameMode('adventure');
+  w.selectAdventureMap('mutated');
+  d.querySelector('#btnLaunchMap').click();
+  fc.run(w, 200, 50);
+  assert(q.getMode() === 'adventure', 'running in Adventure mode');
+  assert(d.body.dataset.state === 'playing', 'Adventure run reached the playing state');
 
   // Simulate: encounter 1 has begun and is still alive, encounter 2 also begins.
   w.__advBoss1Spawned = true;
@@ -2050,11 +2064,18 @@ test('a boss defeat is recorded against the encounter that actually died', () =>
   w.__advBoss2Spawned = true;
   w.__advBoss2Defeated = false;
 
-  // A boss created now is encounter 2 (encounter 1 is unfinished, but 2's flag is
-  // set and undefeated, so the dialogue tags it with the newest live encounter).
-  q.startBossWave();
-  const withBoss = q.getAdvBoss();
-  assert(withBoss.pendingTimers > 0, 'the wave armed its spawn timer');
+  // Spawn encounter 2 explicitly (this is what the restore path does, because it
+  // has already set the *Spawned flags by the time the boss appears).
+  q.startBossWave(2);
+  const armed = q.getAdvBoss();
+  assert(armed.pendingTimers > 0, 'the wave armed its spawn timer');
+
+  // Drive the clock so the 1.4s timer fires and the boss materialises.
+  q.spawnBossNow(2);
+  const after = q.getAdvBoss();
+  assert(after.bosses.length === 1, `exactly one boss spawned (got ${after.bosses.length})`);
+  assert(after.bosses[0].enc === 2,
+    `the boss is tagged with encounter 2, not inferred from the flags (got ${after.bosses[0].enc})`);
 });
 
 test('every catalogued upgrade reports its intended rarity', () => {

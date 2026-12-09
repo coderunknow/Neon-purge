@@ -34,7 +34,9 @@
 - New: starting a fresh run drops a pending boss-resume request, and the boss
   warning countdown is tracked so leaving the run cancels it. Both are
   sensitivity-checked (removing either fix fails the matching test).
-- New: a boss defeat is recorded against the encounter that actually died.
+- New: a boss defeat is recorded against the encounter that actually died, driven
+  from a genuine Adventure run; reverting the tagging makes it fail with
+  `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
 - 77 unit checks total.
 
 ### Fixes
