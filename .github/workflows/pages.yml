@@ -135,13 +135,28 @@ jobs:
             exit 1
           fi
           echo "OK: $PAGE_URL/ returned HTTP 200"
-          # Verify the built index.html references assets correctly
-          curl -s "$PAGE_URL/" | grep -o 'Assets/[^"'\'' ]*' | head -5 | while read -r asset; do
-            ASSET_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$PAGE_URL/$asset")
-            if [ "$ASSET_CODE" != "200" ]; then
-              echo "FAIL: Asset $asset returned HTTP $ASSET_CODE"
-              exit 1
-            fi
-            echo "OK: Asset $asset returned HTTP 200"
-          done
+          # Verify the built index.html references assets correctly.
+          #
+          # Extract COMPLETE quoted asset paths. The previous pattern
+          #   Assets/[^"' ]*
+          # stopped at the first space, so "Assets/Favela Cyberware.m4a" became
+          # "Assets/Favela" (a 404), and it also matched prose and HTML comments
+          # such as "Assets/ folder" and "Assets/;", failing a valid deploy.
+          # Quoting keeps whole filenames and never matches a comment.
+          curl -s "$PAGE_URL/" \
+            | grep -oE "['\"][^'\"]*Assets/[^'\"]*\.[A-Za-z0-9]{1,5}['\"]" \
+            | tr -d "'\"" | sort -u | head -5 > /tmp/np_assets.txt
+          if [ -s /tmp/np_assets.txt ]; then
+            while IFS= read -r asset; do
+              ENCODED=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$asset")
+              ASSET_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$PAGE_URL/$ENCODED")
+              if [ "$ASSET_CODE" != "200" ]; then
+                echo "FAIL: Asset $asset returned HTTP $ASSET_CODE"
+                exit 1
+              fi
+              echo "OK: Asset $asset returned HTTP 200"
+            done < /tmp/np_assets.txt
+          else
+            echo "NOTE: no quoted asset paths found to verify"
+          fi
           echo "Post-deployment smoke test passed."

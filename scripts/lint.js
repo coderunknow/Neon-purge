@@ -207,6 +207,22 @@ function checkWorkflowYamlAndDeployGate() {
   }
   // The local gate list must include lint (it was missing on the manual path).
   if (!/npm run lint/.test(pages)) problems.push('pages.yml does not run npm run lint before deploying');
+  // A manual dispatch must be restricted to main. docs/PAGES_RECOVERY.md says no
+  // other branch may deploy, but a bare `event_name == 'workflow_dispatch'`
+  // condition accepts whatever branch the user selected.
+  if (!/github\.ref\s*==\s*'refs\/heads\/main'/.test(pages)) {
+    problems.push("pages.yml manual dispatch is not restricted to refs/heads/main");
+  }
+  // Checkout must not use the mutable github.ref - it can advance past the SHA
+  // the gate validated.
+  if (/ref:\s*\$\{\{[^}]*\|\|\s*github\.ref\s*\}\}/.test(pages)) {
+    problems.push('pages.yml checks out github.ref (mutable) instead of the validated SHA');
+  }
+  // The post-deploy asset probe must not truncate filenames at spaces nor match
+  // prose/comments: assert it extracts quoted paths rather than `Assets/[^" ]*`.
+  if (/grep -o 'Assets\//.test(pages)) {
+    problems.push('pages.yml asset probe uses the space-truncating Assets/[^" ]* pattern');
+  }
   return problems;
 }
 const DEPLOY_PROBLEMS = checkWorkflowYamlAndDeployGate();
