@@ -4984,7 +4984,7 @@ for(const v of [30,60,90,120]){
   const b=document.getElementById('fpsCap'+v);if(!b)continue;
   b.onclick=()=>setFpsCap(v);
 }
-function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));if(typeof requestResize==='function')requestResize();const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
+function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));try{if(typeof requestResize==='function')requestResize();}catch(_){}/* native Chrome embedded-sizing API; throws outside an embedded context */const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
 function updateSettingsButtons(){
   const lpBtn=document.getElementById('mobileLowPerfToggle');if(lpBtn){lpBtn.textContent=TT(mobileLowPerf?'LOW PERF ON':'LOW PERF OFF');lpBtn.classList.toggle('on',mobileLowPerf);lpBtn.style.display=mobileMode?'inline-block':'none';}
   const mS=document.getElementById('mCombatSettingsRow');if(mS){mS.style.display=mobileMode?'flex':'none';}

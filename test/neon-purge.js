@@ -1505,6 +1505,21 @@ test('mobileUI aria-hidden flips to false when the controls are shown', () => {
 //     "HUD panels open once per tap and return to the game" pressed B/K/TAB
 //     immediately and #shopPanel never received .show.
 // ---------------------------------------------------------------------------
+test('applying settings never throws when the native requestResize is unusable', () => {
+  // Chrome exposes a native window.requestResize() for embedded responsive
+  // sizing. It exists on ordinary pages too but throws there:
+  //   "Requesting resize is allowed only from HTML documents with
+  //    `responsive-embedded-sizing` meta tags."
+  // applySettingsVisuals() called it behind a bare typeof check, so any
+  // settings change raised an uncaught error (caught by the Playwright
+  // pageerror listener on the Chromium projects).
+  const {win: w} = bootDesktop();
+  assert(typeof w.applySettingsVisuals === 'function', 'applySettingsVisuals exists');
+  // Simulate the native API that throws outside an embedded context.
+  w.requestResize = () => { throw new Error('Requesting resize is allowed only from HTML documents with `responsive-embedded-sizing` meta tags.'); };
+  w.applySettingsVisuals(); // must not throw
+});
+
 test('the boot overlay stops intercepting input as soon as it starts fading', () => {
   // The overlay is z-index 99999 and covers the viewport. It used to stay
   // hit-testable for the whole 400 ms removal timer (and indefinitely if the
