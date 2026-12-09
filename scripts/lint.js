@@ -234,7 +234,9 @@ const SMOKE_CHECKS = countSmokeChecks();
 const docFiles = ['README.md', 'CHANGELOG.md', 'ROADMAP.md', 'CONTRIBUTING.md', 'docs/TESTING.md'];
 // Counts next to "checks" / "suite" phrasing only; other integers in the docs
 // (viewport sizes, frame budgets) are unrelated.
-const countPattern = /(\d+)\s*(?:\/\1\s*)?checks?\b|\((\d+)\)|(\d+)\/(\d+) passing/g;
+// Also matches the qualified form "77 unit checks" / "9 smoke checks"; the
+// unqualified pattern alone let a stale "77 unit checks" line pass lint.
+const countPattern = /(\d+)\s*(?:\/\1\s*)?(?:unit\s+|smoke\s+)?checks?\b|\((\d+)\)|(\d+)\/(\d+) passing/g;
 let docProblems = 0;
 for (const rel of docFiles) {
   const docPath = path.join(ROOT, rel);

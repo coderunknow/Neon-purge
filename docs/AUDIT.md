@@ -39,6 +39,8 @@ could not be verified is listed under **Blockers** instead of being claimed.
 | 13 | Benchmarks | The gate measured 10 cycles but compared against a baseline frozen at 15, so the cycle-mean budget compared different runs. | `GATE_CONFIG` vs `benchmarks/baseline.json` config. | **Fixed.** One `GATE_CONFIG` (15 cycles) drives the child run and the record. `bench:check` re-run: OK. |
 | 14 | Benchmarks | The `pr4-baseline.json` "improvement" lines compare against commit `3f240fc` (older harness: 3 processes, not interleaved). They describe the earlier refactor sequence, not this branch. | `benchmarks/pr4-baseline.json`. | **Not attributed to this branch.** Printed as context only. |
 | 15 | E2E | Touch-path panel waits used raw `expect`/`waitForFunction` with no bound and no diagnostic. | Review (CodeRabbit). | **Fixed.** Bounded 10 s waits with diagnostics for desktop and touch. Runs in CI only (CDN blocked here). |
+| 16 | Tooling | `scripts/lint.js` doc-count pattern missed the qualified form "77 unit checks", so a stale CHANGELOG count passed lint. | Mutation: `77 unit checks` in `[Unreleased]` → lint CLEAN before the fix. | **Fixed.** Pattern accepts `unit`/`smoke` qualifiers. Mutation now fails with `documents "77 checks"`. |
+| 17 | CI/CD | **Owner decision: Pages stays off.** The repository owner chose to keep GitHub Pages disabled and deploy through Vercel. `pages.yml` therefore fails on each green `main` CI run with the explicit preflight annotation. | Owner answer (PR #8 thread). Vercel project `neon-purge` is linked to this repo; production deploys from `main`. | **Open, accepted by owner.** Options for the owner: disable `pages.yml`, or enable Pages later. Not changed without instruction. |
 
 ## 3. Changes in this PR
 
