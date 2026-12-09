@@ -116,9 +116,14 @@ test.describe('menu + boot', () => {
       await expect(page.locator(panelSel)).toHaveClass(/show/);
       await page.locator(closeSel).click();
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
-      if (await page.locator('#pause').evaluate(el => el.classList.contains('show'))) {
-        await page.locator('#resumeBtn').click();
-      }
+      // shopBack restores the pause menu, closeStatPanel() resumes directly.
+      // Poll until one of the two settled, instead of sampling the class once
+      // (the back-button handler may not have run yet when we look).
+      await page.waitForFunction(() =>
+        document.body.dataset.state === 'playing' ||
+        document.getElementById('pause').classList.contains('show'));
+      const paused = await page.locator('#pause').evaluate(el => el.classList.contains('show'));
+      if (paused) await page.locator('#resumeBtn').click();
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
 
