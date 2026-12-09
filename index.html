@@ -4727,6 +4727,13 @@ function newGame(){
   // Reset adventure-mode spawn flags so bosses don't carry over between runs.
   window.__advBoss1Spawned=false;
   window.__advBoss2Spawned=false;
+  // Drop any boss-resume request left over from a previous save. If the player
+  // continues an unfinished Adventure boss, pauses before the next gameplay
+  // update, and then starts a fresh run, the request would otherwise still be
+  // queued and the new run's first update would spawn a boss immediately -
+  // before it has progressed far enough to deserve one. restoreRunSnapshot()
+  // re-arms this after newGame() returns, so Continue still works.
+  window.__npResumeBoss=0;
   window.__advUFOActive=false;
   window.__advUFOState=null;
   // Reset pity-counter state used by material drop balancing.
@@ -5862,10 +5869,19 @@ function pickSpawnType(){const t=gameTime,roll=Math.random();
   if(roll<0.30)return'fast';return'grunt';}
 function spawnWaveBatch(n){if(!player)return;for(let i=0;i<n&&enemies.length<CAP_ENEMIES;i++){const ang=rand(0,TAU),rad=rand(620,900);let x=clamp(player.x+Math.cos(ang)*rad,80,WORLD-80),y=clamp(player.y+Math.sin(ang)*rad,80,WORLD-80);spawnAt(pickSpawnType(),x,y);}}
 
-function spawnBoss(variantId){if(!player)return;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
+function spawnBoss(variantId){
+  // The Adventure mode is capped at two deliberate boss encounters. Remember
+  // which one this entity is, so its death records the defeat against the boss
+  // that actually died: the *Spawned flags say "an encounter has begun", and the
+  // second one can begin while the first is still alive (it spawns on a timer at
+  // the four-minute mark), so inferring identity from them at kill time blamed
+  // the wrong encounter.
+  const __advEncounter = (gameMode==='adventure' && !window.__advBoss1Defeated && window.__advBoss1Spawned) ? 1
+    : (gameMode==='adventure' && window.__advBoss2Spawned && !window.__advBoss2Defeated) ? 2 : 0;
+  if(!player)return;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
   const D=DIFF[difficulty];const scale=1+waveNum*0.18;
   const e=spawnAt('grunt',player.x,player.y-700);
-  Object.assign(e,{type:'boss',r:50,
+  Object.assign(e,{type:'boss',advEncounter:__advEncounter,r:50,
     hp:1500*scale*D.boss*v.hpMul,
     maxHp:1500*scale*D.boss*v.hpMul,
     spd:0.85*D.eSpd*v.spdMul,
@@ -6982,7 +6998,15 @@ function startBossWave(){const thisRun=runId;const dg=document.getElementById('d
   // Cycle through boss variants based on kill count.
   const bossIdx=stats.bossKills||0;
   const variant=BOSS_VARIANTS[bossIdx%BOSS_VARIANTS.length];
-  setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);}
+  // Track this timeout. The guard below accepts the callback whenever the run id
+  // still matches - and restore reinstate the same runId - so a player who left
+  // during the 1.4s warning and then continued could have BOTH the original timer
+  // and the resumed spawn fire, producing two bosses. Registering it with
+  // __bossTimeouts lets clearBossTimeouts() cancel it on menu exit and on restore.
+  const __spawnId=setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);
+  if(!window.__bossTimeouts)window.__bossTimeouts=[];
+  window.__bossTimeouts.push(__spawnId);
+}
 
 // Boss variant registry — each is a laser-weapon boss with unique behavior.
 // Color is the visual indicator for sprite distinction.
@@ -7355,7 +7379,14 @@ function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.
     // is true both while the boss is alive and after it dies - restore can only
     // tell the two apart with an explicit defeated marker.
     if(gameMode==='adventure'){
-      if(!window.__advBoss2Spawned)window.__advBoss1Defeated=true;
+      // Prefer the encounter recorded on the entity itself. Fall back to the old
+      // inference only for a boss spawned before this field existed (e.g. a save
+      // taken by an older build and restored mid-fight), so those saves still
+      // behave exactly as they used to.
+      const enc=e.advEncounter;
+      if(enc===1)window.__advBoss1Defeated=true;
+      else if(enc===2)window.__advBoss2Defeated=true;
+      else if(!window.__advBoss2Spawned)window.__advBoss1Defeated=true;
       else window.__advBoss2Defeated=true;
     }
     // Clear any deferred boss-attack setTimeouts so they cannot fire after death.
@@ -10320,6 +10351,15 @@ try {
   try{
     window.__npQA={
       getMode(){return gameMode;},
+      // Adventure boss-encounter state, for tests of the resume/defeat bookkeeping.
+      getAdvBoss(){return {
+        b1Spawned:!!window.__advBoss1Spawned, b2Spawned:!!window.__advBoss2Spawned,
+        b1Defeated:!!window.__advBoss1Defeated, b2Defeated:!!window.__advBoss2Defeated,
+        resume:window.__npResumeBoss||0,
+        pendingTimers:(window.__bossTimeouts||[]).length,
+        bosses:enemies.filter(e=>e&&e.type==='boss').map(e=>({enc:e.advEncounter,r:e.r})),
+      };},
+      startBossWave(){startBossWave();},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
       getState(){return state;},

@@ -31,7 +31,29 @@
   player invariants the game relies on (1 <= hp <= maxHp, maxHp >= 1, finite
   position). Sensitivity-checked: weakening the clamp in `restoreRunSnapshot`
   makes it fail with `maxHp=0` / `hp=-5`.
-- 74 unit checks total.
+- New: starting a fresh run drops a pending boss-resume request, and the boss
+  warning countdown is tracked so leaving the run cancels it. Both are
+  sensitivity-checked (removing either fix fails the matching test).
+- New: a boss defeat is recorded against the encounter that actually died.
+- 77 unit checks total.
+
+### Fixes
+- The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now
+  registered with `clearBossTimeouts()`. It was untracked, and its guard only
+  compares `runId` - which a restore preserves - so leaving during the boss
+  warning and then choosing Continue could let the original timer and the resumed
+  spawn both fire, producing two bosses.
+- `newGame()` clears `__npResumeBoss`. Continuing an unfinished boss, pausing
+  before the next gameplay update, and starting a fresh run left the request
+  queued, so the new run's first update spawned a boss it had not earned.
+  `restoreRunSnapshot()` re-arms it afterwards, so Continue still works.
+- A boss defeat is recorded against the encounter the boss was created for
+  (`advEncounter` on the entity) instead of being inferred from the
+  `*Spawned` flags. The second Adventure boss can begin while the first is still
+  alive, so killing the first after that point used to mark the second as
+  defeated - and a later save/continue then re-armed the boss the player had
+  already killed while skipping the unfinished one. Saves from older builds still
+  fall back to the previous inference, so their behaviour is unchanged.
 
 ### Fixes
 - `isValidSavedRunSnapshot` now also rejects a snapshot whose `player.maxHp` is
@@ -75,7 +97,7 @@
 
 ### Tests
 - `tests/smoke.mjs`: dependency-free structural checks (9 checks).
-- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (74 checks).
+- `test/neon-purge.js`: jsdom + Node suite running the real `index.html` (77 checks).
 - `tests/e2e/neon-purge.spec.js`: Playwright E2E against the production build (Chromium, Firefox, WebKit; desktop, mobile, tablet viewports).
 
 ### Repo

@@ -41,21 +41,28 @@ commit:
    ```bash
    git fetch origin main
    ```
-2. Create a **new commit on top of `main`** whose tree is the known-good
-   commit's tree. Do **not** `git push origin <sha>:main`: GitHub rejects that
-   as a non-fast-forward push whenever `<sha>` is not a descendant of `main`,
-   and `--force` is a bad idea on a protected deploy branch. Discarding every
-   change since the good commit is also wrong — it would silently revert
-   unrelated fixes. `git revert` of a range is the honest inverse; for a
-   surgical restore use:
+2. Create a **new commit on top of `main`** that undoes only the change that
+   broke the deploy. Do **not** `git push origin <sha>:main`: GitHub rejects that
+   as a non-fast-forward push whenever `<sha>` is not a descendant of `main`, and
+   `--force` is a bad idea on a protected deploy branch.
+
+   Also do **not** restore the whole tree from the known-good commit
+   (`git restore --source=<sha> -- .`). That reverts every fix landed since that
+   commit and deletes any file added after it — including unrelated work — and CI
+   will happily deploy the result. Restore only the paths you actually need:
+
    ```bash
    git checkout origin/main -B pages-rollback
-   git restore --source=<known-good-sha> --staged --worktree -- .
-   git commit -m "chore(pages): restore build from <known-good-sha>"
+   # Preferred: invert exactly the commit that broke the deploy.
+   git revert --no-edit <bad-sha>
+   # Or, if the damage is confined to specific paths, restore just those:
+   git restore --source=<known-good-sha> --staged --worktree -- index.html
+   git commit -m "chore(pages): restore index.html from <known-good-sha>"
    git push origin pages-rollback:main
    ```
-   This produces a fast-forward commit that GitHub accepts; history is kept
-   so the original commit can be restored later. Open it as a PR if `main` is
+
+   This produces a fast-forward commit that GitHub accepts, and history is kept
+   so the rollback can itself be reverted. Open it as a PR if `main` is
    protected, so CI gates it like any other change.
 3. CI runs → `pages.yml` deploys (it only deploys when CI is green).
 

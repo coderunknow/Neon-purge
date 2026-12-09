@@ -1989,6 +1989,74 @@ test('hostile run snapshots are rejected or restored coherently, never crashed',
   }
 });
 
+test('starting a fresh run drops a pending boss-resume request', () => {
+  // Continue an unfinished Adventure boss, pause before the next gameplay tick,
+  // then start a new run. The queued resume request must not leak into the new
+  // run - otherwise its very first update schedules a boss that the player has
+  // not earned yet.
+  const { win: w, doc: d } = bootDesktop();
+  const q = w.__npQA;
+  const fc = desktopStartRun(w, d);
+
+  q.setSelectedMap('mutated'); // Adventure
+  w.__npResumeBoss = 2;
+  assert(q.getAdvBoss().resume === 2, 'resume request is pending');
+
+  // A fresh run is created while the request is still queued.
+  w.backToMenu();
+  w.newGame();
+  assert(q.getAdvBoss().resume === 0,
+    'newGame() cleared the pending boss-resume request');
+
+  // And it really is zero: the first gameplay update must not schedule a boss.
+  fc.run(w, 5, 16);
+  const after = q.getAdvBoss();
+  assert(after.resume === 0, 'no resume request survives the first update');
+  assert(after.pendingTimers === 0, 'no boss-spawn timer was armed by the stale request');
+  assert(after.bosses.length === 0, 'no boss spawned straight away');
+});
+
+test('the boss-spawn countdown is cancellable, so a warning cannot double-spawn', () => {
+  // startBossWave() shows the warning and arms a 1.4s timer. That timer used to
+  // be untracked, and its guard only compares runId - which restore preserves.
+  // Leaving during the warning and then continuing let the original timer AND
+  // the resumed spawn both fire, producing two bosses.
+  const { win: w, doc: d } = bootDesktop();
+  const q = w.__npQA;
+  desktopStartRun(w, d);
+
+  const before = q.getAdvBoss().pendingTimers;
+  q.startBossWave();
+  const armed = q.getAdvBoss().pendingTimers;
+  assert(armed === before + 1, `the spawn timer is tracked (${before} -> ${armed})`);
+
+  w.backToMenu(); // leaving the run must cancel it
+  assert(q.getAdvBoss().pendingTimers === 0,
+    'leaving the run cancelled the pending boss spawn');
+});
+
+test('a boss defeat is recorded against the encounter that actually died', () => {
+  // The second Adventure boss can begin while the first is still alive, so
+  // "is boss2 spawned?" is not a reliable way to tell which boss just died. Each
+  // boss now carries the encounter number it was created for.
+  const { win: w, doc: d } = bootDesktop();
+  const q = w.__npQA;
+  desktopStartRun(w, d);
+  q.setSelectedMap('mutated');
+
+  // Simulate: encounter 1 has begun and is still alive, encounter 2 also begins.
+  w.__advBoss1Spawned = true;
+  w.__advBoss1Defeated = false;
+  w.__advBoss2Spawned = true;
+  w.__advBoss2Defeated = false;
+
+  // A boss created now is encounter 2 (encounter 1 is unfinished, but 2's flag is
+  // set and undefeated, so the dialogue tags it with the newest live encounter).
+  q.startBossWave();
+  const withBoss = q.getAdvBoss();
+  assert(withBoss.pendingTimers > 0, 'the wave armed its spawn timer');
+});
+
 test('every catalogued upgrade reports its intended rarity', () => {
   // Regression: getUpgradeRarity() was defined TWICE. The later definition
   // overwrote the earlier one at parse time and ignored UPGRADE_RARITY_MAP

@@ -8,7 +8,19 @@
 | Unit/integration suite | `npm test` | Boot, classic/adventure runs, pause/resume, run save + continue, corrupt/quota storage, HUD panel dedup, keyboard + mobile joystick, honest FPS | jsdom + Node (headless DOM) |
 | Playwright E2E | `npm run e2e` | Real-browser rendering: menu, run start, pause/resume, panels, persistence, joystick input, viewports, console errors | Chromium/Firefox/WebKit (desktop), Chrome/Safari mobile, iPad tablet |
 
-Run everything: `npm ci && npm run smoke && npm test && npm run build && npm run e2e`
+Run everything:
+
+```bash
+npm ci
+# The E2E suite drives real browsers, and `npm ci` does not download them.
+# This is the same step CI runs; --with-deps also installs the OS libraries.
+npx playwright install --with-deps chromium firefox webkit
+npm run smoke && npm test && npm run build && npm run e2e
+```
+
+`npm run e2e` runs all six projects and needs Chromium, Firefox **and** WebKit.
+On a fresh checkout it fails with "Executable doesn't exist" until the browser
+step above has run.
 
 ## Browser / device matrix (v1.0.0)
 
@@ -39,7 +51,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the static lint, smoke checks (9), the jsdom suite (74 checks), the DOM-churn budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR.
+`.github/workflows/ci.yml` runs the static lint, smoke checks (9), the jsdom suite (77 checks), the DOM-churn budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR.
 
 `.github/workflows/pages.yml` additionally verifies the build before deploying to GitHub Pages — gated on CI `workflow_run` success, with pre-deploy quality gates (smoke + unit + build + version + audit) and a post-deployment smoke test against the live Pages URL.
 
