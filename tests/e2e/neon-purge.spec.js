@@ -115,11 +115,17 @@ test.describe('mobile + tablet input', () => {
 
   test('resizes canvas and reports joystick move/aim/release (Pixel 5)', async ({ page }) => {
     const errors = collectErrors(page);
+    // Wait for boot to finish: data-state is set by syncUIState() on the first
+    // frame, and the mobile controls are CSS-hidden while state === 'menu'
+    // (body[data-state="menu"] #mobileUI { display: none !important }).
+    // Asserting visibility before the run starts asserts the menu, where the
+    // controls are intentionally hidden.
     await page.goto('/');
+    await page.waitForFunction(() => document.body.dataset.state === 'menu');
     await expect(page.locator('#game')).toHaveAttribute('width', /[1-9]/);
-    await expect(page.locator('#moveJoy')).toBeVisible();
 
     await startClassicRun(page);
+    await expect(page.locator('#moveJoy')).toBeVisible();
 
     const moveJoy = page.locator('#moveJoy');
     const box = await moveJoy.boundingBox();
@@ -143,9 +149,19 @@ test.describe('mobile + tablet input', () => {
     expect(errors).toEqual([]);
   });
 
-  test('mobile viewport shows mobile controls', async ({ page }) => {
+  test('mobile viewport hides the PC control bar and shows mobile controls in-game', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/');
+    await page.waitForFunction(() => document.body.dataset.state === 'menu');
+
+    // At the menu the mobile controls are deliberately hidden by CSS
+    // (body[data-state="menu"] #mobileUI { display: none !important }), and the
+    // PC-only HUD button bar must never be shown in mobile mode.
+    await expect(page.locator('#hudBtns')).toBeHidden();
+    await expect(page.locator('body')).toHaveClass(/mobile-mode/);
+
+    // During a run the mobile controls replace them.
+    await startClassicRun(page);
     await expect(page.locator('#mobileUI')).toBeVisible();
     await expect(page.locator('#hudBtns')).toBeHidden();
     expect(errors).toEqual([]);

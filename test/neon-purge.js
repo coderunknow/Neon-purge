@@ -1441,6 +1441,39 @@ test('pause to MAIN MENU during the entry transition returns to the menu', () =>
 });
 
 // ---------------------------------------------------------------------------
+// 58. #mobileUI advertises its real visibility through aria-hidden.
+//     Regression: the attribute was hard-coded to "true" in the markup and never
+//     cleared, so the on-screen mobile controls were announced as hidden by
+//     assistive technology — and Playwright's visibility check treats
+//     aria-hidden as hidden, which is why the mobile E2E assertions failed.
+//     This test forces the one state where the element must be visible and
+//     asserts the attribute flips, so removing the sync makes it fail.
+// ---------------------------------------------------------------------------
+test('mobileUI aria-hidden flips to false when the controls are shown', () => {
+  const d = new JSDOM(buildTestHTML(), {
+    url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
+  });
+  const w = d.window;
+  const r = HARNESS.bootGame(w, BUNDLE, {});
+  if(r.thrown) throw r.thrown;
+  const ui = w.document.getElementById('mobileUI');
+  const fc = HARNESS.frameClock();
+  fc.run(w, 20, 50);
+  // jsdom reports a coarse pointer, so the game boots in mobile mode. At the
+  // menu the controls are CSS-hidden, so aria-hidden must be "true".
+  assert(ui.getAttribute('aria-hidden') === 'true', `expects "true" at the menu, got ${ui.getAttribute('aria-hidden')}`);
+  // Start a run and wait out the entry transition: controls become visible.
+  d.window.document.querySelector('#startBtn').click();
+  d.window.document.querySelector('.dbtn[data-d="2"]').click();
+  d.window.document.querySelector('#diffOkBtn').click();
+  fc.run(w, 200, 50);
+  assert(w.__npQA.getState() === 'playing', 'playing');
+  assert(ui.style.display === 'block', `mobile UI displayed in-game, got ${ui.style.display}`);
+  assert(ui.getAttribute('aria-hidden') === 'false',
+    `displayed mobile UI must not be aria-hidden, got ${ui.getAttribute('aria-hidden')}`);
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

@@ -4795,7 +4795,15 @@ function syncElementDisplays() {
     }
   }
   const showMobile = mobileMode && state === 'playing' && !panelOpen;
-  if(ui) ui.style.display = showMobile ? 'block' : 'none';
+  if(ui){
+    ui.style.display = showMobile ? 'block' : 'none';
+    // Keep aria-hidden in sync with what is actually reachable. It was
+    // hard-coded to "true" in the markup and never cleared, so assistive tech
+    // (and Playwright's visibility check) treated the visible in-game mobile
+    // controls as hidden.
+    const ariaHidden = showMobile ? 'false' : 'true';
+    if(ui.getAttribute('aria-hidden') !== ariaHidden) ui.setAttribute('aria-hidden', ariaHidden);
+  }
   
   const hud = document.getElementById('hud');
   const bars = document.getElementById('bars');
