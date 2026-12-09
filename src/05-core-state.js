@@ -1,0 +1,265 @@
+const CAP_ENEMIES=160,CAP_GHOSTS=44,CAP_ORBS=280;
+let dynParticleCap=400;
+let lowQuality=false,lowFpsTimer=0;
+function capP(){const load=Math.min(1,enemies.length/CAP_ENEMIES);return Math.round(dynParticleCap*maxParticleMul()*(1-load*0.4));}
+
+const DIFF=[{name:'EASY',eHp:0.75,eSpd:0.85,eDmg:0.7,spawn:1.3,boss:0.9},{name:'NORMAL',eHp:1.0,eSpd:1.0,eDmg:1.0,spawn:1.0,boss:1.0},{name:'HARD',eHp:1.45,eSpd:1.18,eDmg:1.4,spawn:0.75,boss:1.5},{name:'HELL',eHp:2.0,eSpd:1.35,eDmg:1.8,spawn:0.5,boss:2.2}];
+let difficulty=1;
+const WAVE_LEN=35000,BOSS_EVERY=3;
+
+let plasmaTargeting = false;
+function resetPlasmaTargeting(){plasmaTargeting=false;try{const cancelBtn=document.getElementById('mPlasmaCancel');if(cancelBtn)cancelBtn.classList.remove('show');}catch(_){}}
+let __npCompositionActive = false;
+let __npTransitionGameplayHold = false;
+let state='menu';
+let particles,bullets,ebullets,enemies,orbs,ghosts,slashes,shocks,floaters,walls,tracers,hazards,pickups,turrets;
+let bossLasers=[]; // thick boss laser beams rendered separately
+let player,cam,camShake,hitStop,spawnTimer,gameTime,waveTime,waveNum,bgPulse;
+let bossActive,bossRef,upgradeChoices,bossReward,stats,runId=0;
+// Single authoritative version — kept in sync with package.json "version"
+// and validated by CI on every build (scripts/build.js).
+const GAME_VERSION='1.0.0';
+window.GAME_VERSION=GAME_VERSION;
+let streakCount,streakTimer,firstStrike,aceWindow,aceKills;
+let cutscene,slowmo=1,zoom=1,isNight=true;
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   🔐 GAMEPLAY SAFETY / INPUT GUARD HELPERS
+   Đóng gói toàn bộ biến quan trọng (Máu, Tiền, Điểm số) vào không gian ẩn.
+   Sử dụng biến vô nghĩa (_0x1a2b, _0x3c4d) và Anti-Console tampering check.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function _0x9f8e(){
+  // S-CRIT-1 FIX: stripped the inline comments that leaked each variable's purpose.
+  let _0x1a2b = 0;
+  let _0x3c4d = 0;
+  let _0x5e6f = 0;
+  let _0x7a8b = 0;
+  let _0x9c0d = 0;
+  const _0x1357 = 0x7E3B9A2F;
+
+  function _0xa(v){ return (v ^ _0x1357); }
+
+  _0x1a2b = loadNumber(STORE.gold, 0);
+  _0x7a8b = _0xa(_0x1a2b);
+  _0x5e6f = loadNumber(STORE.highscore, 0);
+  // S-CRIT-5 FIX: initialize shadow score so reading `score` before the first
+  // setter returns 0 (instead of _0xa(0) = 0x7E3B9A2F = 2,118,186,031).
+  _0x3c4d = 0;
+  _0x9c0d = _0xa(0);
+
+  // S-CRIT-2 FIX: removed dead _0xb shadow consistency check. The XOR mirror
+  // adds zero real protection when value and shadow are always written together
+  // (any tamper script that sets gold will set both via the setter). Keep the
+  // XOR mirror only as a tamper-detection signal — see _0xaudit below.
+  function _0xaudit(name, val, shadow) {
+    if (_0xa(shadow) !== val) {
+      // Detected external tamper — silently restore from the shadow and refuse the write.
+      // Logging is intentionally suppressed to not leak detection signals.
+      return _0xa(shadow);
+    }
+    return val;
+  }
+
+  // S-CRIT-4 FIX: sliding-window rate limit on gold increases.
+  // A single write >50000 was bypassable via 20× 49999. We now also reject
+  // any write sequence where the cumulative gain over the last 1s exceeds
+  // 25% of the current balance (or a flat 5000, whichever is larger).
+  const _0xgoldHistory = []; // {ts, delta}
+  const _0xGOLD_WINDOW_MS = 1000;
+  function _0xgoldRateLimited(curr, next) {
+    if (next <= curr) return next; // decreases are always allowed
+    const now = (typeof performance!=='undefined' && performance.now) ? performance.now() : Date.now();
+    // drop expired entries
+    for (let i = _0xgoldHistory.length - 1; i >= 0; i--) {
+      if (now - _0xgoldHistory[i].ts > _0xGOLD_WINDOW_MS) _0xgoldHistory.splice(i, 1);
+    }
+    const delta = next - curr;
+    const cap = Math.max(5000, curr * 0.25);
+    let sum = 0;
+    for (let i = 0; i < _0xgoldHistory.length; i++) sum += _0xgoldHistory[i].delta;
+    if (sum + delta > cap) {
+      // Rate limit exceeded — reject the entire write.
+      return curr;
+    }
+    _0xgoldHistory.push({ ts: now, delta });
+    return next;
+  }
+
+  Object.defineProperty(globalThis, 'gold', {
+    get: function() { return _0xaudit('g', _0x1a2b, _0x7a8b); },
+    set: function(_0xv) {
+      if (!Number.isFinite(_0xv)) return; // S-CRIT-4 FIX: reject NaN/Infinity
+      // BUGFIX: clamp (not reject) oversized writes. Rejecting destroyed any
+      // legitimate single reward above the threshold (boss jackpot / event
+      // bonus) while addGold still counted it into stats.goldEarned, so the
+      // stats screen showed gold the player never received. Clamping keeps
+      // the tamper rate limit intact (max +5000 per write) without silently
+      // eating legitimate income.
+      if (_0xv - _0x1a2b > 5000) _0xv = _0x1a2b + 5000;
+      _0xv = _0xgoldRateLimited(_0x1a2b, Math.min(_0xv, 999999));
+      _0x1a2b = _0xv; _0x7a8b = _0xa(_0xv);
+    },
+    configurable: false, enumerable: true
+  });
+
+  Object.defineProperty(globalThis, 'score', {
+    get: function() { return _0xaudit('s', _0x3c4d, _0x9c0d); },
+    set: function(_0xv) {
+      if (!Number.isFinite(_0xv)) return;
+      // BUGFIX: clamp instead of reject so a legitimate large score award is
+      // not silently zeroed (same rationale as gold above).
+      if (_0xv - _0x3c4d > 10000) _0xv = _0x3c4d + 10000; // S-CRIT-4 FIX: tightened from 100000
+      _0xv = Math.min(_0xv, 99999999);
+      _0x3c4d = _0xv; _0x9c0d = _0xa(_0xv);
+    },
+    configurable: false, enumerable: true
+  });
+
+  Object.defineProperty(globalThis, 'highScore', {
+    get: function() { return _0x5e6f; },
+    set: function(_0xv) {
+      // S-CRIT-3 FIX: cap + finite check + monotonic increase (no downgrade from tamper).
+      if (!Number.isFinite(_0xv)) return;
+      _0xv = Math.max(0, Math.min(_0xv, 99999999));
+      if (_0xv < _0x5e6f) return; // ignore downgrade attempts
+      _0x5e6f = _0xv;
+    },
+    configurable: false, enumerable: true
+  });
+
+  const _0xorigNewGame = window.newGame;
+  window.newGame = function() {
+    const _0xret = _0xorigNewGame ? _0xorigNewGame.apply(this, arguments) : null;
+    if (typeof player !== 'undefined' && player && !player._0xsecured) {
+      player._0xsecured = true;
+      let _0xhp = player.hp || 100;
+      let _0xshp = _0xa(Math.floor(_0xhp));
+      Object.defineProperty(player, 'hp', {
+        get: function() { return _0xhp; },
+        set: function(_0xv) {
+          if (!Number.isFinite(_0xv)) return;
+          // L-HIGH-3 FIX: tighten threshold from 5x to 1.5x maxHp — still allows
+          // legitimate overheal/buff stacks but blocks console `player.hp = 9999`.
+          if (player.maxHp && _0xv > player.maxHp * 1.5) _0xv = player.maxHp;
+          _0xhp = _0xv; _0xshp = _0xa(Math.floor(_0xv));
+        },
+        configurable: false, enumerable: true
+      });
+    }
+    return _0xret;
+  };
+
+  // DevTools blocking removed for CrazyGames QA/debug friendliness.
+})();
+
+// FPS cap — render is throttled, game logic runs full speed.
+let fpsCap=Number.isFinite(savedSettings.fpsCap)?savedSettings.fpsCap:60;
+let lastRenderTs=0;
+let formWipe=null; // boss form-transition laser glitch wipe
+let transitionTimer=0;
+const SceneManager={
+  nextState:null,
+  onCommit:null,
+  duration:0,
+  transitionTo(nextState, opts={}){
+    const duration=clamp(Number.isFinite(opts.duration)?opts.duration:1200,400,1500);
+    this.nextState=nextState;
+    this.onCommit=typeof opts.onCommit==='function'?opts.onCommit:null;
+    this.duration=duration;
+    transitionTimer=duration;
+    __npTransitionGameplayHold=true;
+    formWipe={t:0,duration:duration,lead:Math.max(150,Math.min(260,Math.round(duration*0.14))),committed:false};
+  },
+  commit(){
+    if(typeof this.onCommit==='function'){
+      const fn=this.onCommit;
+      this.onCommit=null;
+      try{fn();}catch(e){}
+    }
+    if(this.nextState){state=this.nextState;}
+    this.nextState=null;
+  }
+};
+
+function tickSceneTransition(dt){
+  if(transitionTimer>0){
+    transitionTimer=Math.max(0,transitionTimer-dt*16.67);
+    if(__npTransitionGameplayHold && formWipe && !formWipe.committed && transitionTimer<=formWipe.lead){
+      __npTransitionGameplayHold=false;
+      formWipe.committed=true;
+      SceneManager.commit();
+    }else if(transitionTimer<=0){
+      __npTransitionGameplayHold=false;
+      SceneManager.commit();
+    }
+  }
+  if(formWipe){
+    formWipe.t+=dt*16.67;
+    if(formWipe.t>=formWipe.duration)formWipe=null;
+  }
+}
+// pending pool of boss-skill offers// pending pool of boss-skill offers
+let pendingBossPool=[];
+let lastOfferFromPool=[];
+// reroll state
+let rerollCount=0;
+const REROLL_BASE_COST=30; // lowered because boss-only gold income
+const STAT_LIMITS={dodge:0.85,critChance:0.9,armor:60,lifesteal:8,shieldRegen:5,manaRegen:5,engineer:3,speed:8,thorns:1.5};
+function capPlayerStats(){if(!player)return;player.dodge=clamp(player.dodge||0,0,STAT_LIMITS.dodge);player.critChance=clamp(player.critChance||0,0,STAT_LIMITS.critChance);player.armor=clamp(player.armor||0,0,STAT_LIMITS.armor);player.lifesteal=clamp(player.lifesteal||0,0,STAT_LIMITS.lifesteal);player.shieldRegen=clamp(player.shieldRegen||0,0,STAT_LIMITS.shieldRegen);player.manaRegen=clamp(player.manaRegen||0,0,STAT_LIMITS.manaRegen);player.engineer=clamp(player.engineer||1,0.5,STAT_LIMITS.engineer);player.speed=clamp(player.speed||3.4,1,STAT_LIMITS.speed);player.thorns=clamp(player.thorns||0,0,STAT_LIMITS.thorns);}
+function engineerEff(){return clamp(player&&player.engineer||1,0.5,STAT_LIMITS.engineer);}
+let _phantomWasActive=false; // tracks Phantom Rush active state for wall push-out
+let weather='clear',weatherTimer=0,lightningFlash=0;
+let eliteChance=0,pendingLevelUpCount=0;
+
+// Achievements
+const achievements={};
+const ACHIEVE_LIST=[
+  {id:'first_strike',name:'FIRST STRIKE',desc:'Complete your first takedown'},
+  {id:'wave5',name:'SURVIVOR',desc:'Reach wave 5'},
+  {id:'wave10',name:'VETERAN',desc:'Reach wave 10'},
+  {id:'boss1',name:'BOSS BREAKER',desc:'Defeat your first boss'},
+  {id:'combo10',name:'COMBO MASTER',desc:'Get a 10x combo'},
+  {id:'gold100',name:'WEALTHY',desc:'Earn 100 gold total'},
+  {id:'level10',name:'ASCENDED',desc:'Reach level 10'},
+  {id:'score5000',name:'HIGH SCORER',desc:'Score 5000 points'},
+  {id:'rocket_unlock',name:'HEAVY ARMS',desc:'Unlock the Rocket Launcher'},
+  {id:'rail_unlock',name:'LIGHTNING ROD',desc:'Unlock the Railgun'},
+  {id:'no_hit_wave',name:'UNTOUCHABLE',desc:'Complete a wave without taking damage'},
+  {id:'wave20',name:'IMMORTAL',desc:'Reach wave 20'},
+  {id:'kills500',name:'OVERRUN',desc:'Defeat 500 enemies in one run'},
+  {id:'score10000',name:'LEGENDARY',desc:'Score 10000 points'},
+  {id:'all_weapons',name:'ARSENAL',desc:'Use every unlocked weapon in one run'},
+  {id:'combo20',name:'UNSTOPPABLE',desc:'Get a 20x combo'},
+];
+function unlockAchievement(id){if(achievements[id])return;achievements[id]=true;
+  const a=ACHIEVE_LIST.find(x=>x.id===id);if(!a)return;
+  SFX.achieve();
+  const el=document.getElementById('achieveToast');
+  el.textContent=a.name+' — '+a.desc;
+  el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
+  saveJSON(STORE.achieve,achievements);}
+Object.assign(achievements,loadJSON(STORE.achieve,{}));
+function updateHighscoreDisplay(extra){
+  const el=document.getElementById('highscoreDisplay');if(!el)return;
+  if(highScore>0){el.classList.remove('hidden');el.textContent=TT('BEST SCORE')+': '+highScore+(extra||'');}
+  else{el.classList.add('hidden');}
+}
+updateHighscoreDisplay();
+function submitCrazyGamesScoreSafe(currentScore){
+  try{
+    // Leaderboard intentionally disabled in this build. Cloud-save high score only.
+    if(window.__PLATFORM__!=='crazygames'||!window.__cgSDKReady)return;
+    const sdk=window.CrazyGames&&window.CrazyGames.SDK;
+    // S-HIGH-3 FIX: enforce a hard upper cap (matches the highScore setter cap) and
+    // refuse NaN/Infinity. Previously a tampered `score` value (e.g. 99999999) could
+    // be submitted to the CrazyGames cloud-save via this function even when the
+    // anti-cheat setter had rejected the in-memory write. Now both paths share the
+    // same ceiling.
+    const raw=Number(currentScore);
+    if(!Number.isFinite(raw))return;
+    const scoreToSend=Math.max(0,Math.min(Math.floor(raw),99999999));
+    if(!sdk||!sdk.data||typeof sdk.data.setItem!=='function')return;
+    try{sdk.data.setItem('high_score',String(scoreToSend));}catch(_){}
+  }catch(_){}
+}
+

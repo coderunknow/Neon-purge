@@ -1,5 +1,6 @@
 // NEON PURGE — production build script
-// Copies the single-file runtime + assets to dist/ and validates the build.
+// Re-inlines the modular src/ sources into index.html, then copies the
+// single-file runtime + assets to dist/ and validates the build.
 //
 // Usage: node scripts/build.js   (exits non-zero on any validation failure)
 // CI runs this on every push to main before GitHub Pages deployment.
@@ -18,6 +19,19 @@ function fail(msg) { failures++; console.error(`  FAIL ${msg}`); }
 function ok(msg) { console.log(`  ok   ${msg}`); }
 
 console.log(`NEON PURGE production build v${EXPECTED_VERSION}`);
+
+// ---------------------------------------------------------------------------
+// 0. Assemble: regenerate index.html from the ordered src/ modules so the
+//    built artifact always reflects the modular source. The assembly is
+//    byte-for-byte, so this is a no-op when src/ and index.html are in sync.
+// ---------------------------------------------------------------------------
+const { assemble } = require('./lib/assemble');
+try {
+  assemble();
+  ok('assembled src/ modules into index.html');
+} catch (e) {
+  fail(`assemble src/ modules: ${e.message}`);
+}
 
 // ---------------------------------------------------------------------------
 // 1. Version consistency: package.json version == runtime GAME_VERSION
