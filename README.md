@@ -84,10 +84,10 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 
 ## CI/CD & Deployment
 
-- **GitHub Pages** is the sole production host (project-site path `/Neon-purge/`).
-- **Vercel** is used exclusively for PR preview deployments — never production.
+- **Production** is served by **Vercel** (project `neon-purge`, production branch `main`). GitHub Pages is **disabled** by owner decision; the `pages.yml` deploy job fails its preflight until it is disabled or Pages is enabled. See `docs/PAGES_RECOVERY.md`.
+- **Vercel** also builds PR preview deployments.
 - CI runs on every push/PR: lint → smoke checks (9) → jsdom unit tests (81) → DOM-churn budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects).
-- GitHub Pages deployment is gated on CI `workflow_run` success — an unverified build is never deployed.
+- The `pages.yml` deploy is gated on CI `workflow_run` success, so an unverified build is never deployed to Pages.
 - Post-deployment smoke test validates HTTP 200 + asset loading on the live Pages URL.
 - See `docs/PAGES_RECOVERY.md` for deployment recovery and rollback procedure.
 

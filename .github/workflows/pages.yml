@@ -2,8 +2,9 @@ name: Deploy to GitHub Pages
 
 # Deploys the production build to GitHub Pages ONLY after the CI workflow
 # completes successfully on main. This guarantees an unverified build is
-# never deployed. Vercel is used exclusively for PR previews; production
-# is always GitHub Pages.
+# never deployed. Owner decision: GitHub Pages is currently disabled and
+# production is served by Vercel (project neon-purge, branch main). This
+# workflow deploys to Pages only once Pages is enabled for the repository.
 #
 # Triggers:
 #   - workflow_run: after CI succeeds on main (automatic production deploy)
