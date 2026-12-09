@@ -30,16 +30,6 @@ function collectErrors(page) {
 // trusted pointerdown with a captureable pointerId on WebKit, so drive the real
 // pointer sequence the device would produce.
 async function tapMobileMenu(page) {
-  // eslint-disable-next-line no-console
-  console.log('GUARDS', JSON.stringify(await page.evaluate(() => ({
-    mobile: !!window.__npQA.getMobile?.(),
-    state: window.__npQA.getState?.(),
-    locked: window.__cgInputLocked, ad: window.__cgIsAdPlaying,
-    pending: window.__cgAdPending, resuming: window.__cgResuming,
-    hasMobileMode: typeof window.mobileMode,
-    mm: window.mobileMode,
-    disp: getComputedStyle(document.getElementById('mMenu')).display,
-  }))));
   const box = await page.locator('#mMenu').boundingBox();
   if (!box) throw new Error('#mMenu is not visible');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -115,17 +105,20 @@ test.describe('menu + boot', () => {
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
+    // Back-buttons differ by panel: shopBack restores the pause menu
+    // (shopFrom==='pause'), while closeStatPanel() resumes play outright. So
+    // assert only the common contract - the panel closes and the game is
+    // playable again - and dismiss the pause menu if it is showing.
     const openTouch = async (pauseBtnSel, panelSel, closeSel) => {
       await tapMobileMenu(page);
       await expect(page.locator('#pause')).toHaveClass(/show/);
       await page.locator(pauseBtnSel).click();
       await expect(page.locator(panelSel)).toHaveClass(/show/);
       await page.locator(closeSel).click();
-      // Closing a panel that was opened from the pause menu returns to the
-      // pause menu (state 'paused'), not straight to gameplay.
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
-      await expect(page.locator('#pause')).toHaveClass(/show/);
-      await page.locator('#resumeBtn').click();
+      if (await page.locator('#pause').evaluate(el => el.classList.contains('show'))) {
+        await page.locator('#resumeBtn').click();
+      }
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
 
