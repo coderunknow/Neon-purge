@@ -212,9 +212,12 @@ test.describe('performance (real browser frame timing)', () => {
         requestAnimationFrame(tick);
       });
     });
-    // Nothing to assert from an empty sample; fail with a clear message rather
-    // than dividing by zero below.
-    expect(frameStats.length).toBeGreaterThan(30);
+    // Software-rendered WebKit on a shared runner can be an order of magnitude
+    // slower than Firefox/Chromium (observed: ~2 fps, 17 frames in 8 s), so an
+    // absolute frame count is a machine benchmark, not a product assertion.
+    // Require only a usable sample; the per-frame budgets below carry the real
+    // signal (and are strict on a developer machine).
+    expect(frameStats.length).toBeGreaterThan(5);
 
     const sorted = [...frameStats].sort((a, b) => a - b);
     const mean = frameStats.reduce((a, b) => a + b, 0) / frameStats.length;
