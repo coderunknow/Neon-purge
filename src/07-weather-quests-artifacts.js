@@ -1,0 +1,166 @@
+const _weatherOverlay=document.getElementById('weatherOverlay');
+const _slowVignette=document.getElementById('slowVignette');
+// Mirror of _slowVignette's 'on' class, kept next to the node it shadows.
+// Only __npSetSlowVignette may write the class, for the same reason as the
+// low-HP vignette above.
+let __npSlowVignetteOn=null;
+function __npSetSlowVignette(on){
+  on=!!on;
+  if(__npSlowVignetteOn===on)return;
+  _slowVignette.classList.toggle('on',on);
+  __npSlowVignetteOn=on;
+}
+let _prevWeather='';
+const WEATHER_NAMES={clear:'WEATHER CLEAR',rain:'NEON RAIN',fog:'DENSE FOG',storm:'ION STORM',meteor:'METEOR STORM',snow:'SNOWFALL',blizzard:'BLIZZARD',thunderstorm:'THUNDERSTORM',acidrain:'ACID RAIN'};
+function weatherColor(w){return w==='acidrain'?'#7bd13a':(w==='snow'||w==='blizzard'?'#bff7ff':(w==='thunderstorm'||w==='storm'?'#8dfcff':'#1fb6c9'));}
+function weatherDamage(amount){if(!player||amount<=0)return;if(player.shield>0){const a=Math.min(player.shield,amount);player.shield-=a;amount-=a;}if(amount>0){player.hp-=amount;stats.dmgTaken+=amount;waveDmgTaken+=amount;if(player.hp<=0)die();}}
+function weatherLightningStrike(x,y){x=clamp(x,60,WORLD-60);y=clamp(y,60,WORLD-60);lightningFlash=Math.max(lightningFlash,0.75);flashScreen('#dff8ff',0.22,0.04);ring(x,y,'#8dfcff',10,145,22);burst(x,y,'#8dfcff',28,10,36);tracers.push({x1:x,y1:Math.max(0,y-700),a:PI/2,len:700,life:180,maxLife:180,col:'rgba(210,250,255,.95)',width:7});shake(11);SFX.rail();
+  if(!player)return; // defensive null guard — skip damage logic without player
+  if(dist2(player.x,player.y,x,y)<115*115&&player.iframe<=0)damagePlayer(16);
+  for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(dist2(e.x,e.y,x,y)<150*150){hurtEnemy(e,player.dmg*1.6,0,0,false);if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}}}}
+function updateWeather(dt){
+  weatherTimer-=dt*16.67;if(lightningFlash>0)lightningFlash=Math.max(0,lightningFlash-dt*0.06);
+  if(selectedAdventureMap==='sahara'){
+    weather='sandstorm';
+    weatherTimer=Infinity;
+    if(weather!==_prevWeather){_prevWeather=weather;_weatherOverlay.className='';_weatherOverlay.classList.add('sandstorm');if(player)setPhase();}
+    if(player&&state==='playing'){player.x=clamp(player.x-dt*1.2,player.r,WORLD-player.r);}
+    return;
+  }
+  if(weatherTimer<=0){
+    const r=Math.random();
+    if(r<0.22)weather='clear';
+    else if(r<0.38)weather='rain';
+    else if(r<0.50)weather='fog';
+    else if(r<0.62)weather='snow';
+    else if(r<0.73)weather='storm';
+    else if(r<0.82)weather='thunderstorm';
+    else if(r<0.90)weather='blizzard';
+    else if(r<0.96)weather='acidrain';
+    else weather='meteor';
+    weatherTimer=rand(22000,52000);
+  }
+  if(weather!==_prevWeather){_prevWeather=weather;_weatherOverlay.className='';
+    if(['rain','storm','thunderstorm','acidrain','snow','blizzard','fog'].includes(weather))_weatherOverlay.classList.add(weather);
+    if(state==='playing'&&weather!=='clear')showBanner(TT(WEATHER_NAMES[weather]||'ANOMALY'),weatherColor(weather));if(player)setPhase();}
+  if(player&&weather==='thunderstorm'&&Math.random()<0.0022*dt){const a=rand(0,TAU),r=rand(80,460);weatherLightningStrike(player.x+cos(a)*r,player.y+sin(a)*r);} 
+  // P-HIGH-2 FIX: use getParticle() pool instead of pushing a new object literal each tick.
+  if(player&&weather==='acidrain'&&state==='playing'){weatherDamage(0.012*dt);if(Math.random()<0.02*dt&&particles.length<capP()){const p=getParticle();p.x=player.x+rand(-18,18);p.y=player.y-rand(6,28);p.vx=rand(-.4,.4);p.vy=rand(.2,1);p.life=18;p.maxLife=18;p.color='#7bd13a';p.r=2;p.spark=true;particles.push(p);}}
+}
+
+/* ===== RANDOM WAVE EVENTS ===== */
+let eventType='none',eventTimer=0,eventCooldown=25000;
+const EVENT_NAMES={meteor:'METEOR STORM',loot:'LOOT RUSH',frenzy:'FRENZY WAVE',dark:'DARK ZONE',elite:'ELITE SURGE'};
+function startEvent(type){eventType=type;eventTimer=rand(16000,24000);showBanner(TT(EVENT_NAMES[type]||'ANOMALY'),'#ffd000');flashScreen(type==='dark'?'#100020':'#ffd000',0.12,0.02);if(type==='dark')weather='fog';if(type==='elite')eliteChance=Math.min(0.38,eliteChance+0.12);}
+function spawnMeteor(x,y,hostile=true){if(hazards.length>8)return;hazards.push({x:clamp(x,80,WORLD-80),y:clamp(y,80,WORLD-80),r:rand(70,120),type:'meteor',life:1450,delay:950,pulse:0,hostile});}
+function updateWaveEvent(dt){const ms=dt*16.67;if(eventTimer>0){eventTimer-=ms;if(eventType==='dark')weather='fog';if(player&&eventType==='meteor'&&Math.random()<0.026*dt)spawnMeteor(player.x+rand(-520,520),player.y+rand(-360,360),true);if(player&&eventType==='loot'&&Math.random()<0.006*dt)spawnPickup(player.x+rand(-450,450),player.y+rand(-320,320));if(eventTimer<=0){showBanner(TT('EVENT CLEARED'),'#16c98a');eventType='none';eventCooldown=rand(42000,65000);}}
+  else if(!bossActive){eventCooldown-=ms;if(eventCooldown<=0){const pool=['meteor','loot','frenzy','dark','elite'];startEvent(pool[randi(0,pool.length)]);}}}
+
+// Hazard zones
+function spawnHazard(){
+  if(hazards.length>5)return;
+  const x=rand(200,WORLD-200),y=rand(200,WORLD-200);
+  hazards.push({x,y,r:rand(60,120),type:Math.random()<0.5?'fire':'electric',life:rand(8000,15000),pulse:0});
+}
+
+// Pickup items
+function spawnPickup(x,y){
+  if(pickups.length>8)return;
+  const types=['health','mana','shield','speed','damage'];
+  const type=types[randi(0,types.length)];
+  pickups.push({x,y,type,life:12000,pulse:0});
+}
+
+
+/* ===== QUEST SYSTEM ===== */
+const QUEST_POOL={
+  kill_any:{id:'kill_any',type:'kill',target:'any',base:8,scale:1.35,main:true},
+  kill_gun:{id:'kill_gun',type:'kill',target:'gun',base:5,scale:1.25,req:()=>true,main:true},
+  kill_sword:{id:'kill_sword',type:'kill',target:'sword',base:5,scale:1.25,req:()=>true,main:true},
+  kill_rocket:{id:'kill_rocket',type:'kill',target:'rocket',base:4,scale:1.2,req:()=>player&&player.rocketUnlocked,main:true},
+  kill_rail:{id:'kill_rail',type:'kill',target:'rail',base:4,scale:1.2,req:()=>player&&player.railUnlocked,main:true},
+  kill_elite:{id:'kill_elite',type:'kill',target:'elite',base:2,scale:1.15,req:()=>waveNum>=3,main:false},
+  kill_miniboss:{id:'kill_miniboss',type:'kill',target:'miniboss',base:1,scale:1.1,req:()=>waveNum>=4,main:false},
+  kill_boss:{id:'kill_boss',type:'kill',target:'boss',base:1,scale:1.0,req:()=>waveNum>=3,main:true},
+  kill_skill:{id:'kill_skill',type:'kill',target:'skill',base:3,scale:1.2,main:false},
+  dash_use:{id:'dash_use',type:'dash',target:'use',base:5,scale:1.3,main:false},
+  dash_hit:{id:'dash_hit',type:'dash',target:'hit',base:3,scale:1.2,req:()=>player&&player.dashDmg,main:false},
+  skill_use:{id:'skill_use',type:'skill_use',target:'any',base:4,scale:1.25,main:false},
+  pickup_mat:{id:'pickup_mat',type:'pickup',target:'material',base:5,scale:1.3,main:false},
+  craft_turret:{id:'craft_turret',type:'craft',target:'turret',base:2,scale:1.2,main:false},
+  craft_mine:{id:'craft_mine',type:'craft',target:'mine',base:2,scale:1.2,main:false},
+  survive_wave:{id:'survive_wave',type:'survive',target:'wave',base:1,scale:1.0,main:true},
+  combo_reach:{id:'combo_reach',type:'combo',target:'reach',base:5,scale:1.35,main:false},
+};
+let questSystem={main:null,side:[],completed:0,nextId:0};
+function questDiffScale(){const D=DIFF[difficulty]||DIFF[1];const base=1+(waveNum-1)*0.12+(gameTime/60000)*0.08+questSystem.completed*0.05;return base*D.spawn;}
+function calcQuestCount(q){return Math.max(1,Math.floor(q.base*questDiffScale()*q.scale));}
+function generateQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.req||q.req());const mainPool=pool.filter(q=>q.main);if(!mainPool.length)return null;const pick=(arr)=>{const q=arr[randi(0,arr.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:q.main,title:questTitle(q.id),reward:questReward(q)};};
+  return pick(mainPool);}
+function generateSideQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.main&&(!q.req||q.req()));if(!pool.length)return null;return generateSideQuestFrom(pool);}
+function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:false,title:questTitle(q.id),reward:questReward(q)};}
+function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
+function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main?25:12)*scale*(1+questSystem.completed*0.1));let mats={};if(scale>=1.5||questSystem.completed>=3){const tier=Math.random()<0.3?'rare':'common';if(tier==='rare'){const id=MAT_RARE[randi(0,MAT_RARE.length)];mats[id]=1;}else{const id=MAT_COMMON[randi(0,MAT_COMMON.length)];mats[id]=Math.max(1,Math.floor(scale*0.8));}}return{xp,mats};}
+function trackQuestEvent(type,payload){if(!questSystem)return;const advance=(q)=>{if(!q||q.completed)return;if(q.type!==type)return;if(type==='kill'){if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;else if(q.target==='elite'&&payload.elite)q.progress++;else if(q.target==='miniboss'&&payload.miniboss)q.progress++;else if(q.target==='boss'&&payload.boss)q.progress++;else if(q.target==='skill'&&payload.skill)q.progress++;}else if(type==='dash'){if(q.target==='use'&&payload.use)q.progress++;if(q.target==='hit'&&payload.hit)q.progress++;}else if(type==='skill_use'&&q.target==='any'){q.progress+=payload.count||1;}else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;else if(type==='craft'&&q.target===payload.recipe)q.progress++;else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;checkQuestComplete(q);};if(questSystem.main)advance(questSystem.main);questSystem.side.forEach(advance);updateQuestUI();}
+const __npQuestTimers=new Set();
+function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
+function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}
+// Replace a finished quest with a fresh one and refill the side-quest slots.
+// Extracted so restoreRunSnapshot() can finish a replacement that was still
+// pending when the run was saved - the rewards were already granted inside
+// checkQuestComplete(), so this must never re-award them.
+function __npReplaceCompletedQuest(q){
+  if(!questSystem)return;
+  if(q&&q.main)questSystem.main=generateQuest();
+  else if(q)questSystem.side=questSystem.side.filter(x=>x!==q);
+  if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}
+  updateQuestUI();
+}
+function updateQuestUI(){const el=document.getElementById('questWidget');if(!el)return;el.innerHTML='';const items=[];if(questSystem.main)items.push(questSystem.main);items.push(...questSystem.side);for(const q of items){if(!q||q.completed)continue;const pct=Math.min(100,(q.progress/q.total)*100);const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');div.innerHTML='<div class="qTitle">'+q.title+'</div>'+(q.main?'MAIN':'SIDE')+' · '+q.progress+'/'+q.total+'<div class="qBarWrap"><div class="qBarFill" style="width:'+pct+'%"></div></div>';if(q.reward.xp>0||Object.keys(q.reward.mats).length){const rw=[];if(q.reward.xp>0)rw.push('+'+Math.round(q.reward.xp)+' XP');for(const[id,n] of Object.entries(q.reward.mats)){if(n>0)rw.push(TT(MATERIALS[id].name)+' +'+n);}div.innerHTML+='<div class="qReward">'+rw.join(' · ')+'</div>';}el.appendChild(div);}}
+function setQuestPanelOpen(open){const el=document.getElementById('questWidget'),btn=document.getElementById('questToggle');if(!el||!btn)return;el.classList.toggle('open',!!open);btn.textContent=open?'>':'<';btn.setAttribute('aria-expanded',open?'true':'false');}
+function initQuestSystem(){__npClearQuestTimers();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
+
+const ARTIFACTS_DATA = {
+  mutated: { id: 'mutated', nm: 'MUTATED CORE', ds: '+15% Max HP', buff: p => { p.maxHp *= 1.15; p.hp = p.maxHp; } },
+  sahara: { id: 'sahara', nm: 'SAHARA EYE', ds: '+15% Movement Speed', buff: p => { p.speed *= 1.15; } }
+};
+
+function getUnlockedArtifacts(){
+  return loadJSON('np_artifacts', []);
+}
+
+function unlockArtifact(mapId){
+  const unlocked = getUnlockedArtifacts();
+  if(!unlocked.includes(mapId)){
+    unlocked.push(mapId);
+    saveJSON('np_artifacts', unlocked);
+    const art = ARTIFACTS_DATA[mapId];
+    if(art) showBanner(`UNLOCK ARTIFACT: ${art.nm} ${art.ds}`, '#ffd000');
+  }
+}
+
+function applyArtifacts(){
+  if(!player) return;
+  const unlocked = getUnlockedArtifacts();
+  unlocked.forEach(id => {
+    const art = ARTIFACTS_DATA[id];
+    if(art) art.buff(player);
+  });
+}
+
+function renderArtifacts(){
+  const grid = document.getElementById('artifactGrid');
+  if(!grid) return;
+  grid.innerHTML = '';
+  const unlocked = getUnlockedArtifacts();
+  Object.values(ARTIFACTS_DATA).forEach(art => {
+    const isUnlocked = unlocked.includes(art.id);
+    const card = document.createElement('div');
+    card.className = `artifactCard ${isUnlocked ? '' : 'locked'}`;
+    card.innerHTML = `<span class="artIco">${art.id==='mutated'?'☣️':'🏜️'}</span>
+                      <div class="artNm">${art.nm}</div>
+                      <div class="artDs">${art.ds}</div>`;
+    grid.appendChild(card);
+  });
+}
+

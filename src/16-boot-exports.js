@@ -1,0 +1,692 @@
+installSpringButtons();
+requestAnimationFrame(loop);
+// Menu is built and the render loop is running → the game is interactive.
+// Mark readiness even if the SDK wrapper is defined later; the CrazyGames
+// bootstrap will consume this flag after SDK init resolves.
+window.__cgGameReady = true;
+if (typeof window.__cgMarkGameReady === 'function') window.__cgMarkGameReady();
+
+/* ==========================================================================
+   CRAZYGAMES SDK v3 INTEGRATION
+   ========================================================================== */
+
+let __cgSDKInitialized = false;   // true ONLY after init() resolves
+let __cgHasAdblock = false;       // true if adblocker is active
+let __cgSDKEnv = 'unknown';       // 'local' | 'crazygames' | 'disabled'
+let __cgHasRevivedThisRun = false;
+let __cgAdSkipTimer = null;
+let __cgGameplayActive = false;   // mirrors whether SDK thinks gameplay is running
+let __cgLoadingStarted = false;
+let __cgLoadingStopped = false;
+let __cgPortalMute = false;
+let __cgAdMute = false;
+let __cgSettingsListener = null;
+
+function __cgGetSDK(){
+  try{return window.CrazyGames&&window.CrazyGames.SDK?window.CrazyGames.SDK:null;}catch(_){return null;}
+}
+function __cgGetGameModule(){
+  try{const sdk=__cgGetSDK();return sdk&&sdk.game?sdk.game:null;}catch(_){return null;}
+}
+function __cgRefreshAudioMute(){
+  const muted=!!(__cgPortalMute||__cgAdMute);
+  window.__cgAudioMutedBySDK=muted;
+  try{
+    if(sfxGain)sfxGain.gain.value=muted?0:sfxVol*0.56;
+  }catch(_){}
+  try{
+    if(musicEl){
+      musicEl.volume=muted?0:vol;
+      if(muted){
+        if(!musicEl.paused)window.__cgMusicWasPlaying=true;
+        musicEl.pause();
+      }else if(window.__cgMusicWasPlaying&&musicWanted&&state==='playing'&&!window.__cgIsAdPlaying&&!window.__cgAdPending){
+        musicEl.play().catch(()=>{});
+      }
+    }
+  }catch(_){}
+  if(!muted)window.__cgMusicWasPlaying=false;
+}
+function __cgSetPortalMute(on){__cgPortalMute=!!on;__cgRefreshAudioMute();}
+function __cgSetAdMute(on){__cgAdMute=!!on;__cgRefreshAudioMute();}
+function __cgApplySettings(settings){
+  try{__cgSetPortalMute(!!(settings&&settings.muteAudio));}catch(_){}
+}
+function __cgApplyLocaleFromSystemInfo(){
+  try{
+    if(savedSettings && (savedSettings.lang==='vi'||savedSettings.lang==='en'))return;
+    const info=window.CrazyGames&&window.CrazyGames.SDK&&window.CrazyGames.SDK.user&&window.CrazyGames.SDK.user.systemInfo;
+    const loc=(info&&(info.locale||info.language))||'';
+    if(String(loc).toLowerCase().startsWith('vi')&&currentLang!=='vi'){
+      currentLang='vi';
+      window.applyLang&&window.applyLang();
+      window.updateSettingsButtons&&window.updateSettingsButtons();
+      window.saveSettings&&window.saveSettings();
+    }
+  }catch(_){}
+}
+
+// ──────────────────────────────────────────────
+// loadingStart() / loadingStop() — bracket REAL asset/init work.
+//   loadingStart() is fired as soon as the SDK is ready (game still booting
+//   fonts/music/canvas/save-restore); loadingStop() is fired only once the
+//   playable menu is actually on screen (see __cgMarkGameReady()).
+// ──────────────────────────────────────────────
+function __cgLoadingStart() {
+  if (__cgLoadingStarted) return;
+  __cgLoadingStarted = true;
+  const g=__cgGetGameModule();
+  try { if (g&&typeof g.loadingStart==='function') g.loadingStart(); } catch (_) {}
+}
+function __cgLoadingStop() {
+  if (__cgLoadingStopped) return;
+  __cgLoadingStopped = true;
+  const g=__cgGetGameModule();
+  try { if (g&&typeof g.loadingStop==='function') g.loadingStop(); } catch (_) {}
+}
+// Called by the game when the menu is interactive. May run before OR after
+// the SDK finishes init(); both orderings are handled.
+window.__cgMarkGameReady = function() {
+  window.__cgGameReady = true;
+  if (__cgSDKInitialized) { __cgLoadingStart(); __cgLoadingStop(); }
+  // Hide the boot loading overlay now that the menu is interactive.
+  const bar = document.getElementById('loadingBar');
+  if (bar) bar.style.width = '100%';
+  const ls = document.getElementById('loadingScreen');
+  if (ls) {
+    // Stop intercepting input the moment the fade starts. The element is only
+    // removed by a timer 400 ms later, and a throttled/loaded tab can delay
+    // that timer indefinitely - leaving a fully transparent full-screen
+    // overlay that silently swallows every menu click. pointer-events:none is
+    // synchronous, so the menu is usable even if removal is late.
+    ls.style.pointerEvents = 'none';
+    ls.style.transition = 'opacity .35s ease';
+    ls.style.opacity = '0';
+    setTimeout(() => { try { ls.remove(); } catch (_) {} }, 400);
+  }
+};
+// __cgGameReady có thể đã được set trước khi hàm này được khai báo.
+// Gọi lại ngay để loading overlay chắc chắn được tắt ở cả local và CrazyGames.
+if (window.__cgGameReady) window.__cgMarkGameReady();
+
+// ──────────────────────────────────────────────
+// gameplayStart() / gameplayStop() — driven centrally from the game loop
+// via __cgSyncGameplayState(active) so EVERY pause path (ESC, shop, craft,
+// stats, level-up, game-over, ad) is reported correctly.
+// ──────────────────────────────────────────────
+window.__cgSyncGameplayState = function(active) {
+  // BUG #007 fix: early return on non-CG platforms to avoid per-frame overhead
+  if (window.__PLATFORM__ !== 'crazygames') return;
+  // During post-ad resuming buffer, don't toggle gameplay state
+  if (window.__cgResuming) return;
+  active = !!active;
+  if (active === __cgGameplayActive) return;
+  __cgGameplayActive = active;
+  const g=__cgGetGameModule();
+  if (!__cgSDKInitialized || !g) return;
+  try {
+    if (active && typeof g.gameplayStart==='function') g.gameplayStart();
+    else if (!active && typeof g.gameplayStop==='function') g.gameplayStop();
+  } catch (_) {}
+};
+
+// ──────────────────────────────────────────────
+// 1.  ASYNC SDK INIT + ADBLOCK DETECTION + LOADING LIFE CYCLE
+// ──────────────────────────────────────────────
+function __cgWaitForSDK(timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const start = performance.now();
+    (function poll() {
+      if (window.CrazyGames && window.CrazyGames.SDK) return resolve(window.CrazyGames.SDK);
+      if (performance.now() - start >= timeoutMs) return reject(new Error('CrazyGames SDK load timeout'));
+      setTimeout(poll, 50);
+    })();
+  });
+}
+
+(async function __cgBootstrap() {
+  try {
+    if (window.__PLATFORM__ !== 'crazygames') {
+      __cgSDKEnv = 'disabled';
+      __cgHasAdblock = false;
+      return;
+    }
+
+    // The SDK script is injected asynchronously in <head>. Do not mark adblock
+    // just because the inline game bundle reached this point first.
+    await __cgWaitForSDK(10000);
+
+    await window.CrazyGames.SDK.init();
+    __cgSDKInitialized = true;
+    window.__cgSDKReady = true;
+    __cgSDKEnv = window.CrazyGames.SDK.environment || 'unknown';
+    try{__cgMigrateLocalStorageToData&&__cgMigrateLocalStorageToData();reloadProfileFromCrazyGamesData&&reloadProfileFromCrazyGamesData();}catch(_){}
+    try{__cgApplyLocaleFromSystemInfo&&__cgApplyLocaleFromSystemInfo();}catch(_){}
+
+    // Official SDK v3 Game Settings. muteAudio MUST override in-game audio toggles.
+    try{
+      const game=__cgGetGameModule();
+      if(game){
+        __cgApplySettings(game.settings||{});
+        if(typeof game.addSettingsChangeListener==='function'){
+          __cgSettingsListener=(newSettings)=>__cgApplySettings(newSettings||{});
+          game.addSettingsChangeListener(__cgSettingsListener);
+        }
+      }
+    }catch(_){}
+
+    // Signal loading start now; stop will fire once the menu is ready
+    // (or immediately if the game already reported ready before init resolved).
+    __cgLoadingStart();
+    if (window.__cgGameReady) __cgLoadingStop();
+
+    try {
+      const hasAdblock = await window.CrazyGames.SDK.ad.hasAdblock();
+      __cgHasAdblock = !!hasAdblock;
+    } catch (adBlockErr) {
+      __cgHasAdblock = true;
+    }
+    // CrazyGames SDK v3: do NOT manually request an interstitial on boot.
+    // The portal controls preroll/initial monetization around loadingStart/loadingStop.
+    // Manual `requestAd('midgame')` during bootstrap can be interpreted as an
+    // interstitial outside a player-friendly break and may be rejected.
+    // Mid-rolls are requested only from requestMidgameAd() at throttled wave breaks.
+
+    // BUG #005 fix: Notify user if adblock is detected (CrazyGames policy requirement)
+    if (window.CG_ADS_ENABLED !== false && __cgHasAdblock) {
+      // Delay 3s so the notification appears after the loading screen fades
+      setTimeout(() => {
+        if (typeof window.showAdblockWarning === 'function') {
+          window.showAdblockWarning();
+        }
+      }, 3000);
+    }
+  } catch (err) {
+    __cgSDKInitialized = false;
+    window.__cgSDKReady = false;
+    __cgSDKEnv = window.__PLATFORM__ === 'crazygames' ? 'crazygames' : 'disabled';
+    __cgHasAdblock = window.__PLATFORM__ === 'crazygames';
+  }
+})();
+
+// ──────────────────────────────────────────────
+// 2.  HOOK  window.newGame / window.backToMenu
+// ──────────────────────────────────────────────
+// NOTE: gameplayStart()/gameplayStop() are NOT called here directly.
+// They are driven centrally every frame by __cgSyncGameplayState() (installed
+// in the game loop) which inspects `state` + ad flags, so pause/shop/craft/
+// stats/level-up/game-over all report correctly. These hooks only manage the
+// per-run revive flag and the reward-ad UI.
+const __cgOrigNewGame = window.newGame;
+window.newGame = function() {
+  __cgHasRevivedThisRun = false;
+  hideRewardAdUI();
+  return __cgOrigNewGame.apply(this, arguments);
+};
+
+const __cgOrigBackToMenu = window.backToMenu;
+window.backToMenu = function() {
+  __cgHasRevivedThisRun = false;
+  hideRewardAdUI();
+  return __cgOrigBackToMenu.apply(this, arguments);
+};
+
+// ──────────────────────────────────────────────
+// 3.  REVIVE PLAYER
+// ──────────────────────────────────────────────
+function __cgRevivePlayer() {
+  if(!player) return;
+  player.revivesUsed = (player.revivesUsed || 0) + 1;
+  // Audio is resumed by the rewarded-ad callback (resumeAudio) before this runs;
+  // re-assert resume here defensively in case the context was still suspended.
+  if (!window.__cgAudioMutedBySDK && AC && AC.state === 'suspended') AC.resume().catch(() => {});
+  if (!window.__cgAudioMutedBySDK && musicWanted && musicEl) {
+    // FIX I: Clear _lastSrcKey so setMusicSource forces a fresh load after ad
+    if (musicEl.paused || musicEl.ended) {
+      musicEl._lastSrcKey = null;
+      setMusicSource(currentMusicIndex);
+      musicEl.play().catch(() => {});
+    }
+  }
+
+  state = 'playing';
+  hideRewardAdUI();
+  hideDeathOverlay&&hideDeathOverlay();
+
+  const sp = document.getElementById('splash');
+  if (sp) sp.classList.add('hide');
+  syncSplashVisibility();
+
+  if (player) {
+    player.dead = false;
+    player.hp = player.maxHp || 100;
+    player.shield = player.maxShield || 0;
+    player.iframe = 180;
+  }
+
+  if (Array.isArray(ebullets)) ebullets.length = 0;
+  // L-HIGH-2 FIX: boss lasers use bl.life / bl._hit for lifecycle, NOT bl.active.
+  // Setting bl.active=0 was a no-op; clear the array outright so no laser survives revive.
+  if (Array.isArray(bossLasers)) bossLasers.length = 0;
+  // Also cancel any pending boss timeouts so no scheduled laser/beam fires after revive.
+  if (window.__bossTimeouts && window.__bossTimeouts.length) {
+    for (const id of window.__bossTimeouts) { try { clearTimeout(id); } catch(_) {} }
+    window.__bossTimeouts.length = 0;
+  }
+
+  if (Array.isArray(enemies) && player) {
+    for (const e of enemies) {
+      if (!e || e.dead) continue;
+      const dx = e.x - player.x, dy = e.y - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 350 && d > 0.001) {
+        const push = (350 - d) * 0.8;
+        e.x += (dx / d) * push;
+        e.y += (dy / d) * push;
+      }
+    }
+  }
+
+  last = performance.now();
+  // Rewarded revive restores the run only; no extra gold/score bonus.
+  saveProfileSoon&&saveProfileSoon();
+
+  showBanner('REWARD REVIVE!', '#16c98a');
+  if (player) {
+    burst(player.x, player.y, '#ffd000', 60, 12, 100);
+    ring(player.x, player.y, '#16c98a', 10, 250, 40);
+  }
+  // L-CRIT-1 FIX: mark revived so triggerGameOverAdUI/requestReviveAd won't offer another revive
+  __cgHasRevivedThisRun = true;
+  updateHUD();
+  syncMobileUI();
+}
+
+// ──────────────────────────────────────────────
+// 4.  HIDE  reward-ad UI
+// ──────────────────────────────────────────────
+function hideRewardAdUI() {
+  const sec = document.getElementById('rewardAdSection');
+  if (sec) { sec.classList.remove('reward-visible'); sec.style.display = 'none'; }
+  const goldBtn=document.getElementById('goldReviveBtn');
+  if(goldBtn){goldBtn.style.display='none';goldBtn.disabled=true;}
+  if (__cgAdSkipTimer) { clearTimeout(__cgAdSkipTimer); __cgAdSkipTimer = null; }
+  setUIAvailability(['.splashActionRow', '#deathMenuBtn', '#tutorialBtn', '#menuShopBtn', '#menuSettingsBtn', '#deathRetryBtn', '#deathMenuBtn2'],'1','auto');
+}
+
+// ──────────────────────────────────────────────
+// 5.  SHOW  reward-ad button on Game Over screen
+// ──────────────────────────────────────────────
+function triggerGameOverAdUI() {
+  if (__cgHasRevivedThisRun || window.__PLATFORM__ === 'itch') return;
+
+  const sec = document.getElementById('rewardAdSection');
+  const mount=document.getElementById('rewardAdMount');
+  if (!sec) return;
+  if(mount && sec.parentElement!==mount) mount.insertBefore(sec, mount.firstChild);
+
+  const goldBtn=document.getElementById('goldReviveBtn');
+  if(goldBtn){
+    const alreadyRevived=!!(__cgHasRevivedThisRun || (player&&player.revivesUsed>=1));
+    const canGold=!alreadyRevived && gold>=80;
+    goldBtn.style.display='inline-block';
+    goldBtn.disabled=!canGold;
+    goldBtn.textContent=canGold?(currentLang==='vi'?'HỒI SINH (80 VÀNG)':'REVIVE (80 GOLD)'):(currentLang==='vi'?'CẦN 80 VÀNG':'NEED 80 GOLD');
+  }
+
+  if(window.CG_ADS_ENABLED === false){
+    sec.classList.remove('reward-visible');
+    sec.style.display='none';
+    const txtNoAds=document.getElementById('adLoadingText');
+    if(txtNoAds){txtNoAds.style.display='none';txtNoAds.textContent='';}
+    setUIAvailability(['#deathRetryBtn','#deathMenuBtn2','#goldReviveBtn'],'1','auto');
+    return;
+  }
+
+  const onCrazyGames = window.__PLATFORM__ === 'crazygames' || __cgSDKEnv === 'crazygames';
+  const isAdblocked = onCrazyGames && (!__cgSDKInitialized || __cgHasAdblock);
+  const canOfferAd = __cgCanOfferReviveAd();
+  const btnTxt = document.getElementById('rewardReviveBtnTxt');
+  const btn = document.getElementById('rewardReviveBtn');
+  const bar  = document.getElementById('adLoadingBar');
+  const wrap = document.getElementById('adLoadingBarWrap');
+  const txt  = document.getElementById('adLoadingText');
+
+  // On non-CrazyGames platforms and during revive-ad cooldown, keep only the gold/retry alternatives visible.
+  if(!onCrazyGames || !canOfferAd){
+    sec.classList.remove('reward-visible');
+    sec.style.display='none';
+    if(txt){txt.style.display='block';txt.style.color='#b8b8b8';txt.textContent=canOfferAd?'':(currentLang==='vi'?'Hồi sinh bằng quảng cáo sẽ xuất hiện sau.':'Ad revive will be available later.');}
+    return;
+  }
+
+  sec.classList.add('reward-visible');
+  sec.style.cssText = 'display:flex!important;visibility:visible!important;opacity:1!important;z-index:1000!important;pointer-events:auto!important;flex-direction:column;align-items:center;margin:18px 0 10px;width:100%;';
+
+  if (isAdblocked) {
+    if (btnTxt) btnTxt.textContent = currentLang === 'vi' ? 'KHÓA HỒI SINH (TẮT ADBLOCK)' : 'REVIVE LOCKED (DISABLE ADBLOCK)';
+    if (btn) btn.style.cssText = 'display:flex;opacity:0.6;cursor:not-allowed;pointer-events:auto;';
+    if (wrap) wrap.style.display = 'none';
+    if (txt) {txt.style.display='block';txt.style.color='#ff5555';txt.textContent=currentLang==='vi'?'Vui lòng tắt Adblocker để dùng tính năng này.':'Please disable Adblocker to use this feature.';}
+  } else {
+    if (btnTxt) btnTxt.textContent = currentLang === 'vi' ? 'XEM QUẢNG CÁO ĐỂ HỒI SINH' : 'WATCH AD TO REVIVE';
+    if (btn) btn.style.cssText = 'display:flex;opacity:1;cursor:pointer;pointer-events:auto;';
+    if (wrap) wrap.style.display = 'none';
+    if (txt) {txt.style.display='block';txt.style.color='#b8b8b8';txt.textContent=currentLang==='vi'?'Tùy chọn · Bạn cũng có thể thử lại hoặc dùng vàng.':'Optional · You can also retry or use gold.';}
+    if (bar) {bar.style.transition='none';bar.style.width='0%';}
+  }
+  setUIAvailability(['#deathRetryBtn','#deathMenuBtn2','#goldReviveBtn'],'1','auto');
+}
+
+// ──────────────────────────────────────────────
+// 6.  REQUEST REWARDED AD
+// ──────────────────────────────────────────────
+// requestReviveAd: định nghĩa thật là AdFlow ở cuối file (single source of truth).
+// Khối này đã được gỡ để tránh chồng lớp ad manager.
+
+// ──────────────────────────────────────────────
+// 7.  REQUEST MIDGAME AD (MID-ROLL)
+// ──────────────────────────────────────────────
+// Frequency policy for mid-roll ads: CrazyGames requires a healthy gap between
+// interstitials. We self-throttle so wave transitions never spam ads:
+//   • never before wave 3,
+//   • at most once every MIN_MIDGAME_GAP_MS (180s),
+//   • and only on every 3rd wave boundary.
+// If a request is skipped, the wave transition still proceeds immediately.
+const MIN_MIDGAME_GAP_MS = 180000;
+let __cgLastMidgameAdTs = -Infinity;
+const REVIVE_AD_COOLDOWN_MS=10*60*1000;
+let __cgNextReviveAdTs=loadNumber('np_next_revive_ad_ts',0);
+function __cgCanOfferReviveAd(){return Date.now()>=__cgNextReviveAdTs && (typeof waveNum==='undefined'||waveNum>=3);}
+function __cgMarkReviveAdCooldown(){__cgNextReviveAdTs=Date.now()+REVIVE_AD_COOLDOWN_MS;__cgSetUserData('np_next_revive_ad_ts',String(__cgNextReviveAdTs));}
+
+function __cgShowAdRequestOverlay(){
+  let ov=document.getElementById('npAdRequestOverlay');
+  if(!ov){
+    ov=document.createElement('div');ov.id='npAdRequestOverlay';
+    ov.setAttribute('role','status');ov.setAttribute('aria-live','polite');
+    ov.style.cssText='position:fixed;inset:0;z-index:99996;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(2,1,10,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#ffd000;font-weight:900;letter-spacing:3px;text-align:center;pointer-events:auto;';
+    ov.innerHTML='<div style="padding:18px 28px;border:1.5px solid rgba(255,208,0,.55);border-radius:12px;background:rgba(15,10,35,.92);box-shadow:0 0 24px rgba(255,208,0,.22)">LOADING AD…</div>';
+    document.body.appendChild(ov);
+  }
+  ov.style.display='flex';
+  const box=ov.firstElementChild;if(box)box.textContent=currentLang==='vi'?'ĐANG TẢI QUẢNG CÁO…':'LOADING AD…';
+}
+function __cgHideAdRequestOverlay(){const ov=document.getElementById('npAdRequestOverlay');if(ov)ov.style.display='none';}
+function __cgPauseForAd(){
+  window.__cgAdPending=true;window.__cgInputLocked=true;window.__cgIsAdPlaying=false;window.__cgResuming=false;
+  try{resetInput();clearBossTimeouts();}catch(_){}
+  __cgShowAdRequestOverlay();
+  // Lock/pause immediately, but mute audio only after adStarted per CrazyGames policy.
+  try{if(typeof window.__cgSyncGameplayState==='function')window.__cgSyncGameplayState(false);}catch(_){}
+}
+function __cgResumeAfterAd(cb){
+  window.__cgAdPending=false;window.__cgIsAdPlaying=false;window.__cgResuming=true;
+  const tid=setTimeout(()=>{
+    // M-HIGH-2 FIX: splice this tid from __cgAdTimers so the array doesn't grow
+    // across long sessions (was push-only, +1 tid per ad resume).
+    if(window.__cgAdTimers){const idx=window.__cgAdTimers.indexOf(tid);if(idx>=0)window.__cgAdTimers.splice(idx,1);}
+    window.__cgInputLocked=false;window.__cgResuming=false;
+    __cgHideAdRequestOverlay();
+    try{resetInput();}catch(_){}
+    try{if(!window.__cgAudioMutedBySDK&&AC&&AC.state==='suspended')AC.resume().catch(()=>{});}catch(_){}
+    __cgSetAdMute(false);
+    last=performance.now();
+    try{if(typeof cb==='function')cb();}catch(_){}
+  },220);
+  if(window.__cgAdTimers)window.__cgAdTimers.push(tid);
+}
+function __cgRequestAdSafe(kind,onSuccess,onFail){
+  const sdk=__cgGetSDK();
+  if(window.CG_ADS_ENABLED === false||(kind!=='midgame'&&kind!=='rewarded')||window.__PLATFORM__!=='crazygames'||!__cgSDKInitialized||__cgHasAdblock||!sdk||!sdk.ad||typeof sdk.ad.requestAd!=='function'){
+    if(typeof onFail==='function')onFail({code:'sdkUnavailable',message:'CrazyGames SDK ad module unavailable'});return;
+  }
+  let settled=false;__cgPauseForAd();
+  const finish=(ok,error)=>{if(settled)return;settled=true;clearTimeout(timeout);__cgResumeAfterAd(()=>{if(ok){if(typeof onSuccess==='function')onSuccess();}else if(typeof onFail==='function')onFail(error);});};
+  const timeout=setTimeout(()=>finish(false,{code:'timeout',message:'Ad callback timeout'}),15000);
+  try{
+    sdk.ad.requestAd(kind,{
+      adStarted:()=>{window.__cgAdPending=false;window.__cgIsAdPlaying=true;window.__cgInputLocked=true;__cgSetAdMute(true);try{if(AC&&AC.state==='running')AC.suspend().catch(()=>{});}catch(_){}},
+      adFinished:()=>finish(true),
+      adError:(error)=>finish(false,error||{code:'other',message:'Ad error'})
+    });
+  }catch(error){finish(false,error);}
+}
+window.requestReviveAd=function(){
+  if(window.CG_ADS_ENABLED === false)return;
+  if(__cgHasRevivedThisRun||window.__PLATFORM__==='itch')return;
+  if(window.__PLATFORM__!=='crazygames'){return;}
+  if(!__cgCanOfferReviveAd()) { hideRewardAdUI(); triggerGameOverAdUI(); return; }
+  if(!__cgSDKInitialized||__cgHasAdblock){if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();return;}
+  __cgMarkReviveAdCooldown();__cgRequestAdSafe('rewarded',()=>__cgRevivePlayer(),()=>{if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();});
+};
+window.requestMidgameAd=function(onComplete){
+  const done=()=>{if(typeof onComplete==='function')onComplete();};
+  if(window.CG_ADS_ENABLED === false){done();return;}
+  if(window.__PLATFORM__!=='crazygames'||!__cgSDKInitialized||__cgHasAdblock||bossActive){done();return;}
+  const nowTs=performance.now();
+  if(waveNum<4||((waveNum-1)%3!==0)||(nowTs-__cgLastMidgameAdTs)<MIN_MIDGAME_GAP_MS||__cgHasRevivedThisRun){done();return;}
+  __cgLastMidgameAdTs=nowTs;
+  __cgRequestAdSafe('midgame',done,done);
+};
+const SHOP_REWARD_AD_MIN_GAP_MS=120000;
+let __cgShopRewardNextTs=loadNumber('np_shop_reward_next_ts',0);
+let __cgShopRewardTicker=0;
+function updateShopRewardAdButton(){const btn=document.getElementById('shopRewardAdBtn');if(!btn)return;if(window.CG_ADS_ENABLED === false){btn.style.display='none';btn.disabled=true;return;}const isLocal=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/i.test(location.hostname||'');const canShow=isLocal||(window.__PLATFORM__==='crazygames'&&__cgSDKInitialized&&!__cgHasAdblock);btn.style.display=canShow?'inline-block':'none';if(!canShow){btn.disabled=true;btn.textContent=currentLang==='vi'?'QC KHÔNG KHẢ DỤNG':'AD UNAVAILABLE';return;}const rem=Math.max(0,__cgShopRewardNextTs-Date.now());const ready=rem<=0&&!window.__cgAdPending&&!window.__cgIsAdPlaying;btn.disabled=!ready;if(ready)btn.textContent=currentLang==='vi'?'XEM QC · +25-50 VÀNG':'WATCH AD · +25-50 GOLD';else btn.textContent=(currentLang==='vi'?'QC VÀNG: ':'GOLD AD: ')+Math.ceil(rem/1000)+'s';}
+function grantShopRewardGold(){if(Date.now()<__cgShopRewardNextTs)return;const amount=randi(25,51);addGold(amount); // routes through the tamper-guarded setter (clamp + rate limit) instead of a raw global write
+saveProfileSoon&&saveProfileSoon();__cgShopRewardNextTs=Date.now()+randi(SHOP_REWARD_AD_MIN_GAP_MS,300001);try{__cgSetUserData('np_shop_reward_next_ts',String(__cgShopRewardNextTs));}catch(_){ }if(typeof player!=='undefined'&&player)floatText(player.x,player.y-44,'+'+amount+' GOLD','#ffd000',true);SFX.coin();window.renderShop&&window.renderShop();if(typeof player!=='undefined'&&player&&typeof updateHUD==='function')updateHUD();updateShopRewardAdButton();}
+function requestShopRewardAd(){if(window.CG_ADS_ENABLED === false)return updateShopRewardAdButton();if(Date.now()<__cgShopRewardNextTs)return updateShopRewardAdButton();const isLocal=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/i.test(location.hostname||'');if(window.__PLATFORM__!=='crazygames'){if(isLocal){grantShopRewardGold();}return;}if(!__cgSDKInitialized||__cgHasAdblock){if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();return;}__cgRequestAdSafe('rewarded',grantShopRewardGold,()=>{if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();updateShopRewardAdButton();});}
+const __shopRewardBtn=document.getElementById('shopRewardAdBtn');if(__shopRewardBtn)__shopRewardBtn.onclick=(e)=>{e.preventDefault();requestShopRewardAd();};if(window.__shopRewardInterval){try{clearInterval(window.__shopRewardInterval);}catch(_){}window.__shopRewardInterval=null;}window.__shopRewardInterval=setInterval(()=>{try{updateShopRewardAdButton();}catch(_){ }},1000);updateShopRewardAdButton();
+
+try{
+  if(window.CG_ADS_ENABLED === false){
+    ['rewardAdSection','rewardReviveBtn','adSkipContainer','shopRewardAdBtn'].forEach(id=>{const el=document.getElementById(id);if(el){el.style.display='none';el.setAttribute('aria-hidden','true');el.disabled=true;}});
+  }
+}catch(_){}
+
+const __rewardBtn=document.getElementById('rewardReviveBtn');
+if(__rewardBtn)__rewardBtn.onclick=()=>window.requestReviveAd();
+
+const __deathRetryBtn=document.getElementById('deathRetryBtn');if(__deathRetryBtn)__deathRetryBtn.onclick=()=>{hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();window.startFreshRun();};
+const __deathMenuBtn2=document.getElementById('deathMenuBtn2');if(__deathMenuBtn2)__deathMenuBtn2.onclick=()=>{hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();window.backToMenu();};
+const __goldRewardBtn=document.getElementById('goldReviveBtn');
+if(__goldRewardBtn)__goldRewardBtn.onclick=()=>{
+  if(gold < 80) return;
+  if(player && player.revivesUsed >= 1) return;
+  if(__cgHasRevivedThisRun) return; // L-CRIT-1 FIX: gold path also consumes the one-time revive
+  gold -= 80;
+  // L-HIGH-6 FIX: reuse __cgRevivePlayer so ebullets/bossLasers/enemies are cleared consistently.
+  // Override hp fraction first (gold revive = 70% vs ad revive = 100%).
+  if(player){
+    player.dead = false;
+    player.hp = player.maxHp * 0.7;
+    player.shield = player.maxShield || 0;
+    player.iframe = 180;
+    player.revivesUsed = (player.revivesUsed || 0) + 1;
+  }
+  state = 'playing';
+  hideRewardAdUI();
+  hideDeathOverlay&&hideDeathOverlay();
+  const __spGold=document.getElementById('splash');if(__spGold)__spGold.classList.add('hide');
+  syncSplashVisibility();
+  // Clear combat threats so gold-revive isn't instantly re-killed by pending boss laser / enemy bullets.
+  if (Array.isArray(ebullets)) ebullets.length = 0;
+  if (Array.isArray(bossLasers)) bossLasers.length = 0; // L-HIGH-2 FIX: clear by value (active=0 was a no-op)
+  if (window.__bossTimeouts && window.__bossTimeouts.length) {
+    for (const id of window.__bossTimeouts) { try { clearTimeout(id); } catch(_) {} }
+    window.__bossTimeouts.length = 0;
+  }
+  if (Array.isArray(enemies) && player) {
+    for (const e of enemies) {
+      if (!e || e.dead) continue;
+      const dx = e.x - player.x, dy = e.y - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 350 && d > 0.001) {
+        const push = (350 - d) * 0.8;
+        e.x += (dx / d) * push;
+        e.y += (dy / d) * push;
+      }
+    }
+  }
+  showBanner('GOLD REVIVE!', '#ffd000');
+  if(player){
+    burst(player.x,player.y,'#ffd000',60,12,100);
+    ring(player.x,player.y,'#ffd000',10,250,40);
+  }
+  // L-CRIT-1 FIX: gold revive also consumes the per-run revive allotment
+  __cgHasRevivedThisRun = true;
+  updateHUD();
+  syncMobileUI();
+  saveProfileSoon&&saveProfileSoon();
+  last = performance.now();
+};
+
+window.__cgCleanup = function() {
+  try { clearBossTimeouts(); } catch (_) {}
+  try { clearAdTimers(); } catch (_) {}
+  if (window.__cgSpringInterval) {
+    try { clearInterval(window.__cgSpringInterval); } catch (_) {}
+    window.__cgSpringInterval = null;
+  }
+  if (window.__shopRewardInterval) {
+    try { clearInterval(window.__shopRewardInterval); } catch (_) {}
+    window.__shopRewardInterval = null;
+  }
+  if (__cgAdSkipTimer) { try { clearTimeout(__cgAdSkipTimer); } catch (_) {} __cgAdSkipTimer = null; }
+  try{const g=__cgGetGameModule();if(g&&__cgSettingsListener&&typeof g.removeSettingsChangeListener==='function')g.removeSettingsChangeListener(__cgSettingsListener);}catch(_){}
+  __cgSettingsListener=null;
+  window.__cgAdPending = false;
+  window.__cgIsAdPlaying = false;
+  window.__cgInputLocked = false;
+  __cgSetAdMute(false);
+  try{__cgHideAdRequestOverlay();}catch(_){}
+};
+
+// ──────────────────────────────────────────────
+// BUG #002 FIX: happyTime() — Must call when the player achieves
+// something great (boss kill, level-up, wave clear). This is a
+// CrazyGames SDK v3 requirement for monetization optimization.
+// ──────────────────────────────────────────────
+let __cgLastHappyTs=0;
+const HAPPY_MIN_GAP_MS=60000; // Tối đa 1 lần/phút
+
+window.__cgHappyTime = function() {
+  if (window.__PLATFORM__ !== 'crazygames') return;
+  const now=performance.now();
+  if(now-__cgLastHappyTs<HAPPY_MIN_GAP_MS)return;
+  __cgLastHappyTs=now;
+  const g=__cgGetGameModule();
+  if (!__cgSDKInitialized || !g) return;
+  try { if (typeof g.happytime === 'function') g.happytime(); } catch (_) {}
+};
+
+// BUG #014 FIX: Ensure cleanup runs on iframe unload / pagehide
+try {
+  window.addEventListener('pagehide', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
+  window.addEventListener('unload', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
+} catch (_) {}
+
+
+  // Export core gameplay functions so later patch layers can safely reference them
+  // across IIFE boundaries without causing ReferenceError.
+  // Skill click/tap help tooltip (PC + mobile safe)
+(function installSkillTooltip(){const box=document.getElementById('npSkillTooltip');if(!box)return;const info=[['E · TIME FRACTURE','Freezes nearby enemies in place for 4 seconds.'],['R · NOVA BURST','Radial explosion / ultimate effect around your ship.'],['F · PHANTOM RUSH','Invulnerable rush. Now collides with walls and pushes out safely.'],['G · ORBITAL SHIELD','Summons orbiting shields that damage enemies and block bullets.'],['T · PLASMA STORM','Hold/aim a wide energy beam. More kills increase its resonance damage.']];let timer=0;function show(i){const it=info[i];if(!it)return;box.innerHTML='<b>'+it[0]+'</b><br>'+it[1];box.classList.add('show');box.setAttribute('aria-hidden','false');clearTimeout(timer);timer=setTimeout(()=>{box.classList.remove('show');box.setAttribute('aria-hidden','true');},4200);}for(let i=0;i<5;i++){const el=document.getElementById('sk'+i);if(!el)continue;el.addEventListener('click',e=>{if(state==='playing'||state==='paused'||state==='levelup'){show(i);e.preventDefault();}},true);el.addEventListener('pointerenter',()=>show(i));}})();
+
+  // S-HIGH-1 FIX: do NOT export __cgRevivePlayer to window scope. Previously a user
+  // could open DevTools and call window.__cgRevivePlayer() to revive instantly —
+  // bypassing the rewarded-ad flow, the gold cost, AND the (now-fixed) per-run
+  // __cgHasRevivedThisRun guard. Internal callers use the local __cgRevivePlayer
+  // reference directly, so the export is unnecessary.
+  // (die / hideDeathOverlay / hideRewardAdUI / triggerGameOverAdUI are still
+  // exported because the later hardening patches reference them via window.)
+  if (typeof hideDeathOverlay === 'function') window.hideDeathOverlay = hideDeathOverlay;
+  // Export local CrazyGames UI helpers for the later hardening patches.
+  // Without these, the patches outside this IIFE throw ReferenceError and boot stops.
+  if (typeof hideRewardAdUI === 'function') window.hideRewardAdUI = hideRewardAdUI;
+  if (typeof triggerGameOverAdUI === 'function') window.triggerGameOverAdUI = triggerGameOverAdUI;
+
+  // QA/test hooks — no gameplay effect. They let the automated test suite drive
+  // and observe the single-file build without reaching into IIFE scope.
+  try{
+    window.__npQA={
+      getMode(){return gameMode;},
+      // Adventure boss-encounter state, for tests of the resume/defeat bookkeeping.
+      getAdvBoss(){return {
+        b1Spawned:!!window.__advBoss1Spawned, b2Spawned:!!window.__advBoss2Spawned,
+        b1Defeated:!!window.__advBoss1Defeated, b2Defeated:!!window.__advBoss2Defeated,
+        resume:window.__npResumeBoss||0,
+        pendingTimers:(window.__bossTimeouts||[]).length,
+        bosses:enemies.filter(e=>e&&e.type==='boss').map(e=>({enc:e.advEncounter,r:e.r})),
+      };},
+      startBossWave(enc){startBossWave(enc);},
+      // Start a boss-death cutscene (the only runtime path that changes zoom).
+      // Used to prove the cached world->screen transform tracks zoom, not just
+      // camera panning.
+      startCutscene(){
+        if(!player)return false;
+        cutscene={t:4000,x:player.x+300,y:player.y+300};
+        return true;
+      },
+      // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
+      // observe the entity without waiting on jsdom timers.
+      spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
+      getMap(){return selectedAdventureMap;},
+      getWeather(){return typeof weather==='string'?weather:'';},
+      getState(){return state;},
+      getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
+      getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
+      getMobile(){return mobileMode?mobileInput:null;},
+      getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null,mainProgress:questSystem.main&&Number.isFinite(questSystem.main.progress)?questSystem.main.progress:0,mainTotal:questSystem.main&&Number.isFinite(questSystem.main.total)?questSystem.main.total:0}:null;},
+      getPlayer(){return player;},
+      // Entity census for benchmarks/tests. Read-only, no gameplay effect.
+      getCounts(){return {enemies:enemies?enemies.length:0,bullets:bullets?bullets.length:0,particles:particles?particles.length:0,orbs:orbs?orbs.length:0,turrets:turrets?turrets.length:0,ebullets:ebullets?ebullets.length:0,walls:walls?walls.length:0};},
+      // Spatial-grid integrity: every live enemy must be findable exactly once.
+      checkGridIntegrity(){const listed=new Set();let entries=0,dupes=0;for(let i=0;i<spatialGrid.length;i++){let e=spatialGrid[i];while(e){entries++;if(listed.has(e))dupes++;listed.add(e);e=e._gnext;}}const alive=(enemies||[]).filter(function(e){return e&&e.hp>0&&!(e.dive&&e.under);});return {entries:entries,unique:listed.size,dupes:dupes,alive:alive.length,missing:alive.filter(function(e){return !listed.has(e);}).length};},
+      getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
+      gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
+      // Test/bench hook: kill the player through the real damage path so the
+      // death screen can be exercised without simulating combat.
+      finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},
+      // Vignette mirror state, so tests can assert the per-frame class cache
+      // never goes stale relative to the element's real class list.
+      getVignetteState(){return {red:__npVignetteRed,green:__npVignetteGreen,slow:__npSlowVignetteOn,cls:__npLowHpVignette?__npLowHpVignette.className:null};},
+      getBossLasersLen(){return bossLasers?bossLasers.length:0;},
+      getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
+      getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},
+      getBossActive(){return bossActive;},
+      // True once the entry transition has released gameplay input. startFreshRun()
+      // flips data-state to 'playing' at frame 0 of a 1200 ms wipe, so waiting on
+      // data-state alone returns while keys are still being discarded. E2E uses
+      // this to wait for genuine input readiness instead of guessing.
+      isInputReady(){return state==='playing'&&!__npTransitionGameplayHold&&!(typeof transitionTimer==='number'&&transitionTimer>0);},
+      // World->screen transform, for equivalence tests against the reference
+      // formula. Returns the cached coefficients alongside the mapping.
+      w2s(x,y){return {x:w2sx(x),y:w2sy(y),z:__npW2Sx,ox:__npW2Sox,oy:__npW2Soy};},
+      w2sCoeffs(){return {z:__npW2Sx,ox:__npW2Sox,oz:__npW2Sy,oy:__npW2Soy,camX:cam?cam.x:0,camY:cam?cam.y:0,zoom:zoom,shx:frameShakeX,shy:frameShakeY,VW:VW,VH:VH,viewL:__npViewL,viewR:__npViewR,viewT:__npViewT,viewB:__npViewB};},
+      // On-screen test, for tests of the cached viewport bounds.
+      vis(x,y,m){return vis(x,y,m);},
+      // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
+      // the suite can assert every catalogued upgrade resolves as intended
+      // (a duplicate definition once silently shadowed this and mislabelled 59
+      // of 67 upgrades).
+      // Save/restore round-trip helpers. buildRunSnapshot() is the exact
+      // serialization used by the real save path; restoreRunSnapshot() is the
+      // exact deserialization used by CONTINUE. Exposing both lets the suite
+      // prove a save survives a reload without hand-building snapshots.
+      buildRunSnapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
+      restoreRunSnapshot(snap){return typeof restoreRunSnapshot==='function'?restoreRunSnapshot(snap):false;},
+      getSelectedMap(){return selectedAdventureMap;},
+      setSelectedMap(m){selectedAdventureMap=m;},
+      getUpgradeRarity(u){return typeof getUpgradeRarity==='function'?getUpgradeRarity(u):null;},
+      getUpgradeRarityMap(){return typeof UPGRADE_RARITY_MAP!=='undefined'?UPGRADE_RARITY_MAP:null;},
+      getUpgradePool(){return typeof POOL!=='undefined'&&POOL?POOL.map(function(u){return {id:u.id,rarity:u.rarity||null,maxLevel:u.maxLevel||0};}):[];},
+      startUFOEvacuation(){if(typeof startUFOEvacuation==='function')startUFOEvacuation();},
+      trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
+      applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
+      fireGun(){if(typeof fireGun==='function')fireGun();},
+      checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},
+      forceSave(){return saveRunState({force:true});},
+      snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
+      restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;}
+    };
+  }catch(_){}

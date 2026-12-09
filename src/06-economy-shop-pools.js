@@ -1,0 +1,190 @@
+const MANA_COST={dash:12,sk0:35,sk1:55,sk2:40,sk3:45,sk4:85};
+
+const MATERIALS={
+  bolt:{id:'bolt',name:'Bolt',icon:'\u{1F529}',rarity:'common'},   /* nut and bolt */
+  screw:{id:'screw',name:'Screw',icon:'\u2699\ufe0f',rarity:'common'}, /* gear */
+  feather:{id:'feather',name:'Feather',icon:'\u{1FAB6}',rarity:'common'}, /* feather */
+  crystal:{id:'crystal',name:'Crystal',icon:'\u{1F48E}',rarity:'rare'},  /* gem */
+  chip:{id:'chip',name:'Chip',icon:'\u{1F9E9}',rarity:'rare'}            /* puzzle piece */
+};
+function matIcon(id,size=14){const m=MATERIALS[id];if(!m)return'?';return m.icon;}
+const MAT_COMMON=['bolt','screw','feather'],MAT_RARE=['crystal','chip'];
+const CRAFT_RECIPES=[
+  {id:'heal',icon:'💚',name:'Heal Turret',cost:{bolt:2,feather:1},desc:'Heals player in 200px range, 5 HP/s.'},
+  {id:'laser',icon:'🔴',name:'Laser Turret',cost:{crystal:1,screw:2},desc:'Fires a high-damage laser at nearest enemy. 5s cooldown.'},
+  {id:'rapid',icon:'🔵',name:'Rapid Turret',cost:{bolt:2,screw:1},desc:'Fast low-damage shots at nearby enemies.'},
+  {id:'mine',icon:'💣',name:'Mine',cost:{bolt:1,feather:1},desc:'Explodes when enemies enter 60px trigger radius.'}
+];
+function ensureMaterials(){if(!player)return null;if(!player.materials)player.materials={bolt:0,screw:0,feather:0,crystal:0,chip:0};for(const id of Object.keys(MATERIALS))if(!Number.isFinite(player.materials[id]))player.materials[id]=0;return player.materials;}
+function matCostText(cost){return Object.entries(cost).map(([id,n])=>n+' '+TT(MATERIALS[id].name)).join(' + ');}
+function hasMaterials(cost){const m=ensureMaterials()||{};return Object.entries(cost).every(([id,n])=>(m[id]||0)>=n);}
+function spendMaterials(cost){if(!hasMaterials(cost))return false;const m=ensureMaterials();for(const [id,n] of Object.entries(cost))m[id]-=n;return true;}
+function addMaterial(id,n=1,x=player?player.x:WORLD/2,y=player?player.y:WORLD/2){const m=ensureMaterials();if(!m||!MATERIALS[id])return;m[id]+=n;trackQuestEvent('pickup',{material:true});floatText(x,y,TT(MATERIALS[id].name)+' +'+n,'#9ff4ff',true);}
+function spawnMaterialPickup(x,y,id){if(!MATERIALS[id])return;pickups.push({x:x+rand(-16,16),y:y+rand(-16,16),type:'material',mat:id,life:18000,pulse:0});}
+function dropMaterialsForEnemy(e){if(!e||!player)return;let drops=[];const common=()=>MAT_COMMON[randi(0,MAT_COMMON.length)],rare=()=>MAT_RARE[randi(0,MAT_RARE.length)];
+  if(e.type==='boss'){const total=randi(2,4);drops.push(rare());for(let i=1;i<total;i++)drops.push(Math.random()<0.45?rare():common());}
+  else if(e.type==='miniboss'){if(Math.random()<0.8){const n=randi(1,3);for(let i=0;i<n;i++)drops.push(common());}if(Math.random()<0.2)drops.push(rare());}
+  else if(e.elite){if(Math.random()<0.4)drops.push(common());}
+  for(const id of drops)spawnMaterialPickup(e.x,e.y,id);
+}
+function renderCraftPanel(){const grid=document.getElementById('craftGrid'),inv=document.getElementById('craftInv');if(!grid)return;const m=ensureMaterials()||{};
+  if(inv)inv.textContent=Object.keys(MATERIALS).map(id=>TT(MATERIALS[id].name)+' '+(m[id]||0)).join('   ');
+  grid.innerHTML='';const count=(turrets||[]).length;
+  for(const r of CRAFT_RECIPES){const can=hasMaterials(r.cost)&&count<5;const div=document.createElement('div');div.className='recipe '+(can?'can':'cant');
+    div.innerHTML=`<div class="rIco">${r.icon}</div><div class="rNm">${TT(r.name)}</div><div class="rCost">${matCostText(r.cost)}</div><div class="rDs">${TT(r.desc)}</div><button class="togBtn ${can?'on':''}" ${can?'':'disabled'}>${L('CRAFT')}</button>`;
+    const btn=div.querySelector('button');if(can)btn.onclick=()=>craftRecipe(r.id);grid.appendChild(div);}
+}
+let craftReturnState='playing';
+function openCraftPanel(){if(!__npCanOpenGameplayPanel())return;const cp=document.getElementById('craftPanel');if(cp&&cp.classList.contains('show'))return; // already open — one interaction, one action
+craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderCraftPanel();(document.getElementById('craftPanel')||__npNullEl).classList.add('show');syncMobileUI();}
+function closeCraftPanel(){(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');resetInput();state=craftReturnState==='playing'?'playing':craftReturnState;if(state==='playing')resumeGame();else if(state==='paused'){(document.getElementById('pause')||__npNullEl).classList.add('show');syncMobileUI();}last=performance.now();syncMobileUI();}
+function craftRecipe(id){const r=CRAFT_RECIPES.find(x=>x.id===id);if(!r||!player)return;trackQuestEvent('craft',{recipe:r.id});if((turrets||[]).length>=5){floatText(player.x,player.y-32,'MAX 5','#ffd000',false);return;}if(!spendMaterials(r.cost)){SFX.nomana();floatText(player.x,player.y-32,'NO MATERIALS','#ffd000',false);renderCraftPanel();return;}
+  const eng=engineerEff(),thp=Math.round((120+player.maxHp*0.6)*eng);turrets.push({type:id,x:player.x,y:player.y,hp:thp,maxHp:thp,cd:0,angle:player.angle,pulse:rand(0,TAU),target:null,healTick:0,eng});burst(player.x,player.y,'#ffd000',18,6,32);SFX.shop();window.closeCraftPanel();}
+function nearestTurretTarget(t,range){let best=null,bd=range*range;const nearby=typeof gridQuery==='function'?gridQuery(t.x,t.y,range):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
+function updateTurrets(dt){if(!turrets)return;for(let i=turrets.length-1;i>=0;i--){const t=turrets[i],eng=clamp(t.eng||engineerEff(),0.5,STAT_LIMITS.engineer);t.pulse+=dt*0.1;if(t.hp<=0){burst(t.x,t.y,'#ff2b2b',12,5,22);turrets.splice(i,1);continue;}t.cd-=dt*16.67;t.healTick=(t.healTick||0)-dt*16.67;
+    if(t.type==='heal'){if(t.healTick<=0){t.healTick=1000;if(dist2(t.x,t.y,player.x,player.y)<200*200&&player.hp<player.maxHp){const heal=5*eng;player.hp=Math.min(player.maxHp,player.hp+heal);floatText(player.x,player.y-32,'+'+Math.round(heal)+' HP','#16c98a',false);}}}
+    else if(t.type==='laser'){const e=nearestTurretTarget(t,500);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0){t.cd=5000;const a=t.angle;tracers.push({x1:t.x,y1:t.y,a,len:Math.sqrt(dist2(t.x,t.y,e.x,e.y)),life:220,maxLife:220,col:'rgba(255,50,80,.9)',width:5});sparkLine(t.x,t.y,e.x,e.y,'#ff2b2b',10);hurtEnemy(e,player.dmg*3*eng,cos(a)*7,sin(a)*7,false,'turret');if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}SFX.rail();}}
+    else if(t.type==='rapid'){const e=nearestTurretTarget(t,400);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0&&bullets.length<260){t.cd=300/(1+0.25*(eng-1));const a=t.angle,b=getBullet();b.x=t.x+cos(a)*14;b.y=t.y+sin(a)*14;b.vx=cos(a)*10;b.vy=sin(a)*10;b.r=4;b.dmg=player.dmg*0.5*eng;b.source='turret';b.life=55;b.maxLife=55;b.tx=b.x;b.ty=b.y;b.pierce=0;b.bounce=0;b.hit=b.hit||new Set();b.hit.clear();b.trail=b.trail||[];b.trail.length=0;b.trailCap=getProjectileTrailCap(b);b.homing=false;b.col='#3aa0ff';b.explosive=false;bullets.push(b);SFX.gun();}}
+    else if(t.type==='mine'){for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(dist2(t.x,t.y,e.x,e.y)<(60+e.r)**2){rocketExplode(t.x,t.y,player.dmg*5*eng,130*(1+0.12*(eng-1)),false);turrets.splice(i,1);break;}}}
+  }}
+function drawTurrets(){if(!turrets)return;for(const t of turrets){if(!vis(t.x,t.y,60))continue;const sx=w2sx(t.x),sy=w2sy(t.y),p=0.5+0.5*sin(t.pulse);const gc=t.type==='heal'?'#16c98a':(t.type==='laser'?'#ff2b2b':(t.type==='rapid'?'#3aa0ff':'#ffd000'));glow(sx,sy,gc,(t.type==='mine'?18:24)*zoom,t.type==='mine'?0.28+p*0.18:0.45);ctx.save();ctx.translate(sx,sy);ctx.scale(zoom,zoom);
+    if(t.type==='heal'){ctx.strokeStyle='#16c98a';ctx.lineWidth=2;ctx.fillStyle='rgba(3,35,22,.92)';ctx.beginPath();ctx.arc(0,0,15,0,TAU);ctx.fill();ctx.stroke();ctx.fillStyle='#8cffc8';ctx.fillRect(-3,-10,6,20);ctx.fillRect(-10,-3,20,6);}
+    else if(t.type==='laser'){ctx.rotate(t.angle||0);ctx.fillStyle='rgba(42,6,14,.95)';ctx.strokeStyle='#ff2b2b';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(-12,-12);ctx.lineTo(-8,0);ctx.lineTo(-12,12);ctx.closePath();ctx.fill();ctx.stroke();}
+    else if(t.type==='rapid'){ctx.rotate(t.angle||0);ctx.fillStyle='rgba(5,18,42,.95)';ctx.strokeStyle='#3aa0ff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,13,0,TAU);ctx.fill();ctx.stroke();ctx.strokeStyle='#9ff4ff';ctx.lineWidth=2;for(let k=0;k<4;k++){ctx.rotate(TAU/4);ctx.beginPath();ctx.moveTo(4,0);ctx.lineTo(19,0);ctx.stroke();}}
+    else {ctx.fillStyle='rgba(10,9,7,.96)';ctx.strokeStyle='#ffd000';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,12+p*2,0,TAU);ctx.fill();ctx.stroke();ctx.fillStyle='#ffd000';ctx.fillRect(-2,-2,4,4);} 
+    ctx.restore();
+    const hp=t.hp/t.maxHp;if(hp<1){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(sx-16*zoom,sy-24*zoom,32*zoom,3*zoom);ctx.fillStyle='#16c98a';ctx.fillRect(sx-16*zoom,sy-24*zoom,32*zoom*hp,3*zoom);}
+  }}
+
+// Shop items
+const SHOP_ITEMS=[
+  {id:'rocket_unlock',ico:'🚀',nm:'ROCKET LAUNCHER',ds:'Unlock explosive weapon (key 3)',cost:50,maxLvl:1,cat:'ARSENAL',apply:p=>{p.rocketUnlocked=true;(document.getElementById('slotRocket')||__npNullEl).classList.remove('locked');unlockAchievement('rocket_unlock');}},
+  {id:'rail_unlock',ico:'⚡',nm:'RAILGUN',ds:'Unlock piercing beam weapon (key 4)',cost:70,maxLvl:1,cat:'ARSENAL',apply:p=>{p.railUnlocked=true;const s=document.getElementById('slotRail');if(s)s.classList.remove('locked');unlockAchievement('rail_unlock');}},
+  {id:'shield_gen',ico:'🛡',nm:'SHIELD GENERATOR',ds:'+30 max shield, regenerates slowly',cost:40,apply:p=>{p.maxShield+=30;p.shield=p.maxShield;}},
+  {id:'magnet',ico:'🧲',nm:'ORB MAGNET',ds:'Expand XP orb attraction range',cost:25,apply:p=>p.magnetRange*=1.4},
+  {id:'hp_boost',ico:'❤',nm:'HULL PLATING',ds:'+50 max HP, heal full',cost:30,apply:p=>{p.maxHp+=50;p.hp=p.maxHp;}},
+  {id:'mana_boost',ico:'💧',nm:'MANA CORE',ds:'+40 max mana, +35% regen',cost:35,apply:p=>{p.maxMana+=40;p.mana=p.maxMana;p.manaRegen*=1.35;}},
+  {id:'crit_boost',ico:'⚡',nm:'OVERCLOCKER',ds:'+10% crit chance, +0.3x crit multiplier',cost:45,apply:p=>{p.critChance+=0.10;p.critMult+=0.3;}},
+  {id:'speed_boost',ico:'💨',nm:'THRUSTER MK2',ds:'+10% movement speed',cost:20,apply:p=>p.speed*=1.1},
+  {id:'extra_life',ico:'💖',nm:'NANO REVIVE',ds:'Revive with 50% HP on death',cost:80,apply:p=>{p.extraLifeCount=(p.extraLifeCount||0)+1;p.extraLife=true;}},
+  {id:'double_xp',ico:'📚',nm:'KNOWLEDGE CORE',ds:'Gain 35% more XP from orbs',cost:35,apply:p=>p.xpMul=(p.xpMul||1)*1.35},
+  {id:'dash_dmg',ico:'💥',nm:'IMPACT DASH',ds:'Dashing damages enemies on contact',cost:30,apply:p=>{p.dashDmg=true;p.dashDmgMul=(p.dashDmgMul||1)*1.4;}},
+  {id:'auto_collect',ico:'🌀',nm:'GRAVITY WELL',ds:'Auto-collect all orbs on screen',cost:60,maxLvl:1,apply:p=>p.autoCollect=true},
+  {id:'skill_cd',ico:'⏱',nm:'CHRONO CORE',ds:'All skill cooldowns -12%',cost:55,apply:p=>p.skills.forEach(s=>s.cd*=0.88)},
+  {id:'lucky',ico:'🍀',nm:'MATERIAL MAGNET',ds:'Higher chance enemies drop extra materials',cost:40,apply:p=>{p.luckyCharm=true;p.luckyChance=(p.luckyChance||0.1)+0.05;}},
+  // ===== NEW WEAPON UPGRADE SHOP ITEMS (Rocket / Railgun) =====
+  {id:'rocket_warhead_buy',ico:'🚀',nm:'HEAVY WARHEAD',ds:'Rocket explosions deal +35% damage',cost:55,cat:'ARSENAL',apply:p=>{p.rocketDmgMul=(p.rocketDmgMul||1)*1.35;}},
+  {id:'rocket_blast_buy',ico:'💥',nm:'BLAST RADIUS',ds:'Rocket blast radius +30%',cost:45,cat:'ARSENAL',apply:p=>{p.rocketRadiusMul=(p.rocketRadiusMul||1)*1.3;}},
+  {id:'rocket_cluster_buy',ico:'🎆',nm:'CLUSTER MUNITIONS',ds:'Rockets scatter +2 explosive bomblets',cost:75,cat:'ARSENAL',apply:p=>{p.rocketCluster=(p.rocketCluster||0)+2;}},
+  {id:'rail_charge_buy',ico:'⚡',nm:'OVERCHARGED COIL',ds:'Railgun beam deals +35% damage',cost:55,cat:'ARSENAL',apply:p=>{p.railDmgMul=(p.railDmgMul||1)*1.35;}},
+  {id:'rail_split_buy',ico:'⫻',nm:'SPLIT CAPACITOR',ds:'Railgun hits +2 extra targets',cost:60,cat:'ARSENAL',apply:p=>{p.railExtraHits=(p.railExtraHits||0)+2;}},
+  {id:'rail_focus_buy',ico:'➳',nm:'FOCUSING LENS',ds:'Railgun beam reaches +35% farther',cost:40,cat:'ARSENAL',apply:p=>{p.railRangeMul=(p.railRangeMul||1)*1.35;}},
+  // ===== NEW UTILITY / SURVIVAL & PLASMA SHOP ITEMS =====
+  {id:'evasion_buy',ico:'🌀',nm:'EVASION MODULE',ds:'+8% chance to fully dodge a hit',cost:50,apply:p=>{p.dodge=clamp((p.dodge||0)+0.08,0,STAT_LIMITS.dodge);}},
+  {id:'cryo_buy',ico:'❄',nm:'CRYO ROUNDS',ds:'Your hits slow enemies',cost:40,apply:p=>{p.chill=clamp((p.chill||0)+0.2,0,0.65);}},
+  {id:'executioner_buy',ico:'☠',nm:'EXECUTIONER',ds:'+50% damage to enemies below 25% HP',cost:55,apply:p=>{p.execute=(p.execute||0)+0.5;}},
+  {id:'plasma_power_buy',ico:'🌩',nm:'STORM CORE',ds:'Plasma Storm deals +35% damage',cost:60,cat:'ARSENAL',apply:p=>{p.plasmaDmgMul=(p.plasmaDmgMul||1)*1.35;}},
+  {id:'plasma_area_buy',ico:'📡',nm:'STORM SPREAD',ds:'Plasma Storm wider & longer (+25%)',cost:45,cat:'ARSENAL',apply:p=>{p.plasmaAreaMul=(p.plasmaAreaMul||1)*1.25;}},
+];
+let shopOwned=loadJSON(STORE.shop,{});
+let _profileSaveTimer=0;
+let __npSuppressAutoSave=false; // block unload/pagehide re-saving during hard reset
+function saveProfile(){if(__npSuppressAutoSave) return;saveJSON(STORE.shop,shopOwned);__cgSetUserData(STORE.gold,String(Math.max(0,Math.floor(gold))));__cgSetUserData(STORE.highscore,String(highScore));saveJSON(STORE.achieve,achievements);}
+function saveProfileSoon(){clearTimeout(_profileSaveTimer);if(__npSuppressAutoSave) return;_profileSaveTimer=setTimeout(saveProfile,220);}
+function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats)stats.goldEarned+=granted;saveProfileSoon();}
+function spendGold(amount){amount=Math.max(0,Math.round(amount||0));if(gold<amount)return false;gold-=amount;saveProfileSoon();return true;}
+// L-HIGH-5 FIX: clamp lvl by item.maxLvl so a tampered save (e.g. {hp_boost:99})
+// can't inflate stats beyond the intended ceiling. Also guard against NaN/negative lvl.
+function applyOwnedShopToPlayer(){
+  if(!player)return;
+  // Idempotency guard: shop upgrades are applied once per player object (in
+  // newGame()). Re-applying would double-apply +=/*= bonuses (e.g. hp_boost
+  // adds +50 maxHp each time, speed_boost multiplies by 1.1 each time).
+  if(player.__shopApplied)return;
+  player.__shopApplied=true;
+  for(const item of SHOP_ITEMS){
+    let lvl=shopOwned[item.id]===true?1:(Number(shopOwned[item.id])||0);
+    if(!Number.isFinite(lvl)||lvl<0)lvl=0;
+    // L-HIGH-5 FIX: clamp to maxLvl (default 5 — matches renderShop purchase guard).
+    // Prevents tampered saves from inflating stats beyond intended progression.
+    const cap=item.maxLvl||5;
+    if(lvl>cap)lvl=cap;
+    for(let i=0;i<lvl;i++)item.apply(player);
+  }
+  capPlayerStats();
+  player.hp=min(player.hp,player.maxHp);
+  player.mana=min(player.mana,player.maxMana);
+}
+function shopCategory(item){if(item.cat)return item.cat;if(item.id.includes('unlock'))return'ARSENAL';if(item.id.includes('shield')||item.id.includes('hp')||item.id.includes('mana')||item.id.includes('life'))return'SURVIVAL';if(item.id.includes('xp')||item.id.includes('collect')||item.id.includes('magnet')||item.id.includes('lucky'))return'ECONOMY';return'OFFENSE / UTILITY';}
+
+function renderShop(){
+  if(typeof updateShopRewardAdButton==='function')updateShopRewardAdButton();
+  const grid=document.getElementById('shopGrid');grid.innerHTML='';
+  document.getElementById('shopGold').textContent=TT('GOLD')+': '+gold+' · '+TT('PERMANENT SHOP');
+  let lastCat='';
+  SHOP_ITEMS.forEach(item=>{
+    const cat=shopCategory(item);if(cat!==lastCat){lastCat=cat;const h=document.createElement('div');h.className='shopCat';h.textContent=TT(cat);grid.appendChild(h);}
+    const maxLvl=item.maxLvl||5;
+    const curLvl=shopOwned[item.id]===true?1:(Number(shopOwned[item.id])||0);
+    const owned=curLvl>=maxLvl;
+    const nextCost=item.cost+curLvl*Math.round(item.cost*0.6);
+    const cant=!owned&&gold<nextCost;
+    const div=document.createElement('div');
+    div.className='shopItem'+(owned?' owned':'')+(cant?' cant':'');
+    div.innerHTML=`<div class="sIco">${item.ico}</div><div class="sNm">${item.nm}${maxLvl>1?` (LVL ${curLvl}/${maxLvl})`:''}</div><div class="sDs">${TT(item.ds)}</div><div class="sCost">${owned?TT('MAXED'):'GOLD '+nextCost}</div><div class="sMeta">${owned?TT('applied every run'):(cant?TT('need')+' '+(nextCost-gold)+' '+TT('GOLD'):TT('tap/click to upgrade'))}</div>`;
+    if(!owned){div.onclick=()=>{
+      if(spendGold(nextCost)){shopOwned[item.id]=curLvl+1;if(player)item.apply(player);SFX.shop();saveProfile();window.renderShop();if(typeof updateHUD==='function'&&player)updateHUD();}else{SFX.nomana();floatText(player?player.x:WORLD/2,player?player.y-30:WORLD/2,'NOT ENOUGH GOLD','#ffd000',false);}
+    };}
+    grid.appendChild(div);
+  });
+}
+
+/* ===== OBJECT POOLS ===== */
+const bulletPool=[],particlePool=[],orbPool=[];
+function getBullet(){const b=bulletPool.pop()||{};if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else b.trail.length=0;b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
+function freeBullet(b){if(b.hit){if(b.hit.clear)b.hit.clear();else b.hit.length=0;}if(b.trail)b.trail.length=0;else b.trail=[];b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;bulletPool.push(b);}
+function getParticle(){const p=particlePool.pop()||{};p.vx=0;p.vy=0;p.life=0;p.maxLife=1;p.r=1;p.spark=false;p.trail=false;return p;}
+function freeParticle(p){if(particlePool.length<500)particlePool.push(p);}
+const ORIGINAL_BULLET_TRAIL_CAP=15;
+function getProjectileTrailCap(b){
+  const reach=player&&Number.isFinite(player.range)?player.range:1;
+  const scaled=Math.round(ORIGINAL_BULLET_TRAIL_CAP*(0.25+Math.max(0,reach-1)*0.42));
+  return clamp(scaled,3,Math.floor(ORIGINAL_BULLET_TRAIL_CAP*2/3));
+}
+function trimBulletTrail(b){
+  const cap=b.trailCap||getProjectileTrailCap(b);
+  while(b.trail&&b.trail.length>cap)b.trail.shift();
+}
+
+function getOrb(){const o=orbPool.pop()||{};o.x=0;o.y=0;o.val=0;return o;}
+function freeOrb(o){orbPool.push(o);}
+
+function buildWalls(){walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
+  for(let i=0;i<35;i++){const sz=randi(40,120),x=rand(160,WORLD-260),y=rand(160,WORLD-260);if(dist2(x,y,WORLD/2,WORLD/2)<300*300)continue;walls.push({x,y,w:sz,h:randi(40,120),crate:Math.random()<0.6});}}
+function circleVsWalls(x,y,r,pass){if(pass)return{x,y};for(const w of walls){const inside=x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h;if(inside){const ld=x-w.x,rd=w.x+w.w-x,td=y-w.y,bd=w.y+w.h-y;const m=Math.min(ld,rd,td,bd);if(m===ld)x=w.x-r-1;else if(m===rd)x=w.x+w.w+r+1;else if(m===td)y=w.y-r-1;else y=w.y+w.h+r+1;continue;}const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h);const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy;if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;x+=dx/d*push;y+=dy/d*push;}}return{x,y};}
+function ptInWall(x,y){for(const w of walls){if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return true;}return false;}
+function resolveCircleWallEntity(o,r){if(!o)return;const c=circleVsWalls(o.x,o.y,r,false);o.x=clamp(c.x,r,WORLD-r);o.y=clamp(c.y,r,WORLD-r);if(ptInWall(o.x,o.y)){o.kx=0;o.ky=0;}}
+function moveCircleSweptSlide(x,y,dx,dy,r,pass){
+  if(pass)return{x:clamp(x+dx,r,WORLD-r),y:clamp(y+dy,r,WORLD-r),hit:false};
+  let cx=x,cy=y,hit=false;
+  const dist=Math.hypot(dx,dy);
+  const steps=Math.max(1,Math.ceil(dist/Math.max(2,r*0.42)));
+  const sx=dx/steps,sy=dy/steps;
+  for(let i=0;i<steps;i++){
+    let tx=cx+sx,ty=cy;
+    let c=circleVsWalls(tx,ty,r,false);
+    if(Math.abs(c.x-tx)>0.25||Math.abs(c.y-ty)>0.25)hit=true;
+    cx=clamp(c.x,r,WORLD-r);cy=clamp(c.y,r,WORLD-r);
+    tx=cx;ty=cy+sy;
+    c=circleVsWalls(tx,ty,r,false);
+    if(Math.abs(c.x-tx)>0.25||Math.abs(c.y-ty)>0.25)hit=true;
+    cx=clamp(c.x,r,WORLD-r);cy=clamp(c.y,r,WORLD-r);
+    if(ptInWall(cx,cy)){const safe=circleVsWalls(cx,cy,r,false);cx=clamp(safe.x,r,WORLD-r);cy=clamp(safe.y,r,WORLD-r);hit=true;}
+  }
+  return{x:cx,y:cy,hit};
+}
+function spawnXPOrb(x,y,val){if(orbs.length>=CAP_ORBS){const old=orbs.shift();if(old)freeOrb(old);}const o=getOrb();o.x=x+rand(-12,12);o.y=y+rand(-12,12);o.val=val;orbs.push(o);return o;}
+
+function setPhase(){isNight=(waveNum%2===1);const el=document.getElementById('phase');const dn=isNight?TT('NIGHT'):TT('DAY');const wn=weather&&weather!=='clear'?' · '+TT(WEATHER_NAMES&&WEATHER_NAMES[weather]||weather):'';el.textContent=dn+wn;el.style.color=isNight?'#8c6fd6':'#ffd86b';}
+
+// Weather system

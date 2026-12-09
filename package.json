@@ -10,11 +10,13 @@
     "bench": "node scripts/bench.js",
     "bench:check": "node scripts/bench-gate.js",
     "build": "node scripts/build.js",
+    "assemble": "node scripts/assemble.js",
+    "check:sync": "node scripts/assemble.js --check",
     "e2e": "playwright test",
     "lint": "node scripts/lint.js",
     "check:version": "node scripts/check-version.js",
     "audit": "npm audit --audit-level=moderate",
-    "ci": "npm run lint && npm run smoke && npm test && npm run test:perf && npm run build && npm run check:version"
+    "ci": "npm run lint && npm run check:sync && npm run smoke && npm test && npm run test:perf && npm run build && npm run check:version"
   },
   "engines": {
     "node": ">=20"
@@ -26,6 +28,7 @@
   "license": "MIT",
   "devDependencies": {
     "@playwright/test": "1.65.2",
+    "acorn": "^8.19.0",
     "js-yaml": "5.5.1",
     "jsdom": "^25.0.0",
     "playwright": "1.65.2"
