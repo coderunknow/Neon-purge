@@ -26,6 +26,9 @@ for (let i = 0; i < reps; i++) {
     const t0 = process.hrtime.bigint();
     const res = H.boot(bundles[arm]);
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    // Close the window so the game's interval timers do not pile up across
+    // repetitions; outstanding timers keep each jsdom window alive.
+    if (res.dom) res.dom.window.close();
     if (res.thrown) throw res.thrown;
     times[arm].push(ms);
   }

@@ -58,9 +58,22 @@ function sourceCommit() {
   return r.status === 0 ? r.stdout.trim() : 'unknown';
 }
 
+// True when the working-tree index.html is byte-identical to the one committed
+// at HEAD. Measurements of anything else cannot be attributed to HEAD.
+function indexMatchesHead() {
+  const work = spawnSync('git', ['hash-object', 'index.html'], { cwd: ROOT, encoding: 'utf8' });
+  const head = spawnSync('git', ['rev-parse', 'HEAD:index.html'], { cwd: ROOT, encoding: 'utf8' });
+  return work.status === 0 && head.status === 0 && work.stdout.trim() === head.stdout.trim();
+}
+
+// Single source for the gate's measurement config: the child run AND the
+// baseline record read these, so a recorded config is always the one measured.
+// cycles must equal the frozen baseline's (15): the cycle budget compares means.
+const GATE_CONFIG = { menuFrames: 300, combatFrames: 600, cycles: 15, stepMs: 16, mode: 'classic', difficulty: 'hard' };
+
 function runOnce() {
   const child = spawnSync(process.execPath, [path.join(__dirname, 'bench.js'), '--target', 'index.html',
-    '--repeat', '1', '--menu-frames', '300', '--combat-frames', '600', '--cycles', '10', '--json', path.join(ROOT, '.bench', `gate-${process.pid}.json`)],
+    '--repeat', '1', '--menu-frames', String(GATE_CONFIG.menuFrames), '--combat-frames', String(GATE_CONFIG.combatFrames), '--cycles', String(GATE_CONFIG.cycles), '--json', path.join(ROOT, '.bench', `gate-${process.pid}.json`)],
     { encoding: 'utf8', timeout: 600000, cwd: ROOT });
   if (child.status !== 0) throw new Error('bench run failed: ' + (child.stderr || child.stdout));
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.bench', `gate-${process.pid}.json`), 'utf8'));
@@ -122,13 +135,18 @@ const measured = {
 };
 
 if (args.update) {
+  if (!indexMatchesHead()) {
+    console.error('BENCH GATE: refusing --update. index.html differs from HEAD, so the measurement cannot be attributed to a commit. Commit the change first.');
+    process.exit(1);
+  }
   fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
   const record = {
     generatedAt: new Date().toISOString(),
     // Provenance: the commit whose index.html was measured, so a budget can
     // always be traced back to the exact code it describes.
     commit: sourceCommit(),
-    config: { menuFrames: 300, combatFrames: 600, cycles: 10, stepMs: 16, mode: 'classic', difficulty: 'hard' },
+    indexHtmlSha256: require('crypto').createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'index.html'))).digest('hex'),
+    config: GATE_CONFIG,
     node: process.version,
     repetitions: args.repeat,
     note: 'Lower is better for every metric listed here.',

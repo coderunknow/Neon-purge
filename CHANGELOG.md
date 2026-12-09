@@ -6,14 +6,14 @@
 - **Vietnamese session summary**: `LANG.vi` was declared twice in `src/03-storage-i18n-graphics.js`. The second block silently replaced the first, so `SCORE`, `KILLS` and `GOLD_EARNED` fell back to English in the game-over/session summary. The two blocks are merged; the effective values of every other key are unchanged (verified by comparing the resolved tables before and after).
 - **Vietnamese shop**: owned items showed English `MAXED` and the hint `tap/click to upgrade`; the cost label concatenated a raw `GOLD` instead of translating it. Added the two strings to `VI_TEXT` and routed the label through `TT()`.
 - **CI (Pages)**: `pages.yml` now has a preflight that checks GitHub Pages is enabled and fails with an explicit annotation pointing at `docs/PAGES_RECOVERY.md`, instead of an opaque `deploy-pages` 404.
-- **E2E diagnostics**: panel-open and return-to-play waits now report the game state, panel/pause classes, input-readiness and ad-lock flags when they fail (`tests/e2e/neon-purge.spec.js`), so a flaky WebKit timeout is diagnosable from the job annotation.
+- **E2E diagnostics**: the desktop and touch panel-open/close waits and the return-to-play waits are bounded (10 s) and report the game state, panel/pause classes, input-readiness and ad-lock flags when they fail (`tests/e2e/neon-purge.spec.js`). Other `expect` assertions are unchanged.
 
 ### Tests
 - Three static guards in `test/neon-purge.js`: no object literal in `src/` shadows a key (AST check); `en` and `vi` tables cover identical key sets; every literal `L()`/`TT()` key resolves in its own table. Each guard was mutation-tested: it fails on the buggy source.
 - Lint now checks only the living docs and `[Unreleased]` for test counts (released CHANGELOG sections are historical).
 
 ### Benchmarks
-- `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports both **median** and **best-of-run** for every lower-is-better metric. Results JSON records the source commit, config, environment and target SHA-256.
+- `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports **median** for every metric and **best-of-run** (minimum) for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn are median-only. Results JSON records the source commit, config, environment and target SHA-256.
 - `benchmarks/baseline.json` is now a frozen record with provenance (commit `e3d238a`, index.html SHA-256, config). The previous file had no commit or config and could not be traced to any code.
 
 ### Performance

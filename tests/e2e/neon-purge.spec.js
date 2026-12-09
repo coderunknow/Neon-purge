@@ -16,6 +16,9 @@
 const { test, expect } = require('@playwright/test');
 
 const GAME_TITLE = /NEON PURGE/;
+// Bounded waits: CI caps each test at 30 s, so a hung panel or state must fail
+// here with a diagnostic instead of hitting the test timeout silently.
+const PANEL_WAIT_MS = 10000;
 
 // Collect uncaught page errors (real JS exceptions, not resource 404s).
 function collectErrors(page) {
@@ -78,10 +81,11 @@ async function startClassicRun(page) {
 async function diagnose(page, panelSel) {
   return page.evaluate((sel) => {
     const el = sel ? document.querySelector(sel) : null;
+    const pauseEl = document.getElementById('pause');
     return {
       state: document.body.dataset.state,
       panelClass: el ? el.className : '(missing)',
-      pauseClass: (document.getElementById('pause') || {}).className || '(missing)',
+      pauseClass: pauseEl ? pauseEl.className : '(missing)',
       inputReady: !!(window.__npQA && window.__npQA.isInputReady && window.__npQA.isInputReady()),
       adLocked: !!(window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending),
       activeElement: document.activeElement ? document.activeElement.tagName + '#' + document.activeElement.id : '(none)',
@@ -89,10 +93,24 @@ async function diagnose(page, panelSel) {
   }, panelSel || null).catch(() => '(page evaluate failed)');
 }
 
-// Wait for data-state === 'playing', reporting the game state if it never gets there.
+// Wait (bounded) until a panel is shown or hidden. A bare expect().toHaveClass
+// reports only the regex, so on failure we attach the same diagnostic snapshot.
+async function waitForPanel(page, panelSel, shown) {
+  try {
+    await page.waitForFunction(([sel, want]) => {
+      const el = document.querySelector(sel);
+      return !!el && el.classList.contains('show') === want;
+    }, [panelSel, shown], { timeout: PANEL_WAIT_MS });
+  } catch (err) {
+    const what = shown ? 'never opened' : 'never closed';
+    throw new Error(`${panelSel} ${what} (${JSON.stringify(await diagnose(page, panelSel))}): ${err.message}`);
+  }
+}
+
+// Bounded wait for data-state === 'playing', reporting the state if it never gets there.
 async function waitForPlaying(page, panelSel) {
   try {
-    await page.waitForFunction(() => document.body.dataset.state === 'playing');
+    await page.waitForFunction(() => document.body.dataset.state === 'playing', null, { timeout: PANEL_WAIT_MS });
   } catch (err) {
     throw new Error(`game never returned to playing (${JSON.stringify(await diagnose(page, panelSel))}): ${err.message}`);
   }
@@ -180,18 +198,18 @@ test.describe('menu + boot', () => {
     // playable again - and dismiss the pause menu if it is showing.
     const openTouch = async (pauseBtnSel, panelSel, closeSel) => {
       await tapMobileMenu(page);
-      await expect(page.locator('#pause')).toHaveClass(/show/);
+      await waitForPanel(page, '#pause', true);
       await clickNow(pauseBtnSel);
-      await expect(page.locator(panelSel)).toHaveClass(/show/);
+      await waitForPanel(page, panelSel, true);
       await clickNow(closeSel);
-      await expect(page.locator(panelSel)).not.toHaveClass(/show/);
+      await waitForPanel(page, panelSel, false);
       // Panels opened from the pause menu return to it; only a panel opened
       // straight from gameplay resumes. Closing STATS used to leave
       // state='paused' with #pause hidden - a soft-lock on touch - which
       // closeStatPanel()/closeCraftPanel() now fix by restoring the menu.
       const paused = await page.locator('#pause').evaluate(el => el.classList.contains('show'));
       if (paused) await page.locator('#resumeBtn').click();
-      await page.waitForFunction(() => document.body.dataset.state === 'playing');
+      await waitForPlaying(page, panelSel);
     };
 
     if (!isTouch) {

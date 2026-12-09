@@ -18,7 +18,7 @@ than that floor should be read as signal**.
 - **Interleaved**: baseline and candidate alternate (A,B,A,B…), so drift hits both equally.
 - **Fresh child process per repetition**: no JIT, GC or rAF state carried over.
 - Each repetition: boot; 300 menu frames; 600 Hard Classic combat frames (16 ms steps); 15 start/stop cycles (heap growth).
-- Reported per metric: **median** across repetitions (primary) and **best-of-run** = minimum (the brief's lower-is-better rule). Both are shown; neither replaces the other.
+- Reported per metric: **median** across repetitions (primary). **Best-of-run** = minimum, reported for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn have **median only** (no minimum is reported for them). Best values never replace the median.
 - Deterministic DOM-op counters are read once per target (no timing noise).
 - The JSON records the source commit, config, environment (CPU, cores, Node) and the SHA-256 of each target.
 

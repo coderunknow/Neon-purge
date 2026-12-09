@@ -124,11 +124,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh api "repos/${{ github.repository }}/pages" > /dev/null 2>&1; then
+          # Only a 404 means "Pages is off". Any other failure (auth, network,
+          # rate limit) is reported as what it is, so it is not misdiagnosed.
+          if err=$(gh api "repos/${{ github.repository }}/pages" 2>&1 >/dev/null); then
+            echo "GitHub Pages is enabled for ${{ github.repository }}."
+          elif grep -q 'HTTP 404' <<< "$err"; then
             echo "::error title=GitHub Pages is not enabled::Settings > Pages > Build and deployment > Source must be 'GitHub Actions'. One-time repository setting; see docs/PAGES_RECOVERY.md."
             exit 1
+          else
+            echo "::error title=Pages preflight request failed::$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-300)"
+            exit 1
           fi
-          echo "GitHub Pages is enabled for ${{ github.repository }}."
       - name: Upload production build artifact
         uses: actions/upload-pages-artifact@v3
         with:
