@@ -1505,6 +1505,34 @@ test('mobileUI aria-hidden flips to false when the controls are shown', () => {
 //     "HUD panels open once per tap and return to the game" pressed B/K/TAB
 //     immediately and #shopPanel never received .show.
 // ---------------------------------------------------------------------------
+test('closing a pause-opened panel returns to the pause menu, not a stuck paused state', () => {
+  // Regression: openStatPanel()/openCraftPanel() record *ReturnState='paused'
+  // when opened from the pause menu, but the close handlers only restored
+  // state='paused' without re-showing #pause. On desktop ESC rescued you; on
+  // mobile (no keyboard) the game was paused with no menu - a soft-lock.
+  const {win: w, doc: d} = bootDesktop();
+  const fc = desktopStartRun(w, d);
+  const cls = id => d.getElementById(id).className;
+
+  for(const [openId, panelId, closeId] of [
+    ['pStatsBtn', 'statPanel', 'statClose'],
+    ['craftBtn',  'craftPanel', 'craftBack'],
+  ]){
+    w.pauseGame(); fc.run(w, 3, 16);
+    assert(cls('pause').includes('show'), `${openId}: pause open`);
+    const opener = d.getElementById(openId);
+    if(!opener) continue;
+    opener.click(); fc.run(w, 2, 16);
+    assert(cls(panelId).includes('show'), `${panelId} opened from pause`);
+    assert(!cls('pause').includes('show'), `${panelId}: pause hidden while panel open`);
+
+    d.getElementById(closeId).click(); fc.run(w, 3, 16);
+    assert(!cls(panelId).includes('show'), `${panelId} closed`);
+    assert(w.__npQA.getState() === 'paused', `${panelId}: still paused`);
+    assert(cls('pause').includes('show'), `${panelId}: pause menu restored (no soft-lock)`);
+  }
+});
+
 test('gameplay panels open during the entry transition', () => {
   const {win: w, doc: d} = bootDesktop();
   desktopStartRun(w, d);

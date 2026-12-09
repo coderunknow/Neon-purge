@@ -116,22 +116,10 @@ test.describe('menu + boot', () => {
       await expect(page.locator(panelSel)).toHaveClass(/show/);
       await page.locator(closeSel).click();
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
-      // shopBack restores the pause menu, closeStatPanel() resumes directly.
-      // Wait for either, and report the real state when neither arrives.
-      const settled = await page.waitForFunction(() =>
-        document.body.dataset.state === 'playing' ||
-        document.getElementById('pause').classList.contains('show'),
-        null, { timeout: 8000 }).then(() => true, () => false);
-      if (!settled) {
-        const diag = await page.evaluate(() => ({
-          state: document.body.dataset.state,
-          qaState: window.__npQA.getState(),
-          pause: document.getElementById('pause').className,
-          shop: document.getElementById('shopPanel').className,
-          stat: document.getElementById('statPanel').className,
-        }));
-        throw new Error(`${panelSel} back-button left no settled state: ${JSON.stringify(diag)}`);
-      }
+      // Panels opened from the pause menu return to it; only a panel opened
+      // straight from gameplay resumes. Closing STATS used to leave
+      // state='paused' with #pause hidden - a soft-lock on touch - which
+      // closeStatPanel()/closeCraftPanel() now fix by restoring the menu.
       const paused = await page.locator('#pause').evaluate(el => el.classList.contains('show'));
       if (paused) await page.locator('#resumeBtn').click();
       await page.waitForFunction(() => document.body.dataset.state === 'playing');

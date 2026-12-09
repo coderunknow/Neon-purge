@@ -68,7 +68,7 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 - `npm run smoke` — dependency-free structural checks (9) (script compilation,
   asset references, DOM id wiring, inline handlers, banned leftovers). CI runs
   this on every push/PR (`.github/workflows/ci.yml`)
-- `npm test` — jsdom + Node suite (60 checks) running the real `index.html`:
+- `npm test` — jsdom + Node suite (61 checks) running the real `index.html`:
   boot, classic/adventure runs, pause/resume, run save + continue, corrupt and
   quota-failing storage, HUD panel deduplication, keyboard + mobile joystick,
   honest FPS measurement
@@ -86,7 +86,7 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 
 - **GitHub Pages** is the sole production host (project-site path `/Neon-purge/`).
 - **Vercel** is used exclusively for PR preview deployments — never production.
-- CI runs on every push/PR: lint → smoke checks (9) → jsdom unit tests (60) → DOM-churn budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects).
+- CI runs on every push/PR: lint → smoke checks (9) → jsdom unit tests (61) → DOM-churn budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects).
 - GitHub Pages deployment is gated on CI `workflow_run` success — an unverified build is never deployed.
 - Post-deployment smoke test validates HTTP 200 + asset loading on the live Pages URL.
 - See `docs/PAGES_RECOVERY.md` for deployment recovery and rollback procedure.
