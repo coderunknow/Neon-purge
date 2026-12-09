@@ -37,15 +37,27 @@ If a merged commit to `main` introduces a production-breaking issue:
 If reverting is not possible and you need to redeploy a specific known-good
 commit:
 
-1. Checkout the known-good commit:
+1. Fetch the latest `main`:
    ```bash
-   git checkout <known-good-sha>
+   git fetch origin main
    ```
-2. Push to `main` (creates a new commit with the old content):
+2. Create a **new commit on top of `main`** whose tree is the known-good
+   commit's tree. Do **not** `git push origin <sha>:main`: GitHub rejects that
+   as a non-fast-forward push whenever `<sha>` is not a descendant of `main`,
+   and `--force` is a bad idea on a protected deploy branch. Discarding every
+   change since the good commit is also wrong — it would silently revert
+   unrelated fixes. `git revert` of a range is the honest inverse; for a
+   surgical restore use:
    ```bash
-   git push origin <known-good-sha>:main
+   git checkout origin/main -B pages-rollback
+   git restore --source=<known-good-sha> --staged --worktree -- .
+   git commit -m "chore(pages): restore build from <known-good-sha>"
+   git push origin pages-rollback:main
    ```
-3. CI runs → `pages.yml` deploys.
+   This produces a fast-forward commit that GitHub accepts; history is kept
+   so the original commit can be restored later. Open it as a PR if `main` is
+   protected, so CI gates it like any other change.
+3. CI runs → `pages.yml` deploys (it only deploys when CI is green).
 
 ### Option C: Manual workflow_dispatch
 
