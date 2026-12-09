@@ -76,17 +76,33 @@ test.describe('menu + boot', () => {
     // mobileMode is set) and the HUD buttons replace them, so drive whichever
     // input the viewport actually has.
     const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
-    const open = async (shortcut, buttonSel, panelSel, closeSel) => {
-      if (!isTouch) await page.keyboard.press(shortcut);
-      else await page.locator(buttonSel).click();
+    // Desktop: B / K / TAB shortcuts from gameplay.
+    // Touch: #hudBtns is hidden on purpose (body.mobile-mode #hudBtns{
+    // display:none!important}) and panels are reached from the pause menu,
+    // which is the documented mobile path (mMenu -> SHOP / STATS).
+    const openDesktop = async (shortcut, panelSel, closeSel) => {
+      await page.keyboard.press(shortcut);
+      await expect(page.locator(panelSel)).toHaveClass(/show/);
+      await page.locator(closeSel).click();
+      await page.waitForFunction(() => document.body.dataset.state === 'playing');
+    };
+    const openTouch = async (pauseBtnSel, panelSel, closeSel) => {
+      await page.locator('#mMenu').click();
+      await expect(page.locator('#pause')).toHaveClass(/show/);
+      await page.locator(pauseBtnSel).click();
       await expect(page.locator(panelSel)).toHaveClass(/show/);
       await page.locator(closeSel).click();
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
 
-    await open('b', '#hudShopBtn', '#shopPanel', '#shopBack');
-    await open('k', '#hudCraftBtn', '#craftPanel', '#craftBack');
-    await open('Tab', '#hudStatBtn', '#statPanel', '#statClose');
+    if (!isTouch) {
+      await openDesktop('b', '#shopPanel', '#shopBack');
+      await openDesktop('k', '#craftPanel', '#craftBack');
+      await openDesktop('Tab', '#statPanel', '#statClose');
+    } else {
+      await openTouch('#shopBtn', '#shopPanel', '#shopBack');
+      await openTouch('#statBtn', '#statPanel', '#statClose');
+    }
 
     expect(errors).toEqual([]);
   });
