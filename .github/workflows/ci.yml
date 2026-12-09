@@ -73,7 +73,20 @@ jobs:
       - name: Production build
         run: npm run build
       - name: Playwright E2E tests
-        run: npx playwright test --project=${{ matrix.project }} --reporter=line --timeout=30000
+        # `line` keeps the console readable; `github` turns every failure into a
+        # check-run annotation, which is visible through the API even when the
+        # raw job log is unavailable to the reviewer.
+        run: npx playwright test --project=${{ matrix.project }} --reporter=line,github --timeout=30000
+      - name: Summarise E2E failures
+        if: failure()
+        run: |
+          # The HTML/JSON reporters are not enabled by default here, so surface
+          # the failure titles from the Playwright artifact directory when it
+          # exists. Best effort: never mask the real step failure above.
+          if [ -d test-results ]; then
+            echo "### Playwright failures (${{ matrix.project }})" >> "$GITHUB_STEP_SUMMARY"
+            find test-results -maxdepth 3 -type d -name 'test-failed-*' -printf '- `%p`\n' 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+          fi
       - name: Upload Playwright artifacts on failure
         if: failure()
         continue-on-error: true
