@@ -49,9 +49,26 @@ async function startClassicRun(page) {
   // Returning here made every following action race that window: ESC and B/K
   // were dropped and the test then waited forever for a panel that never
   // opened. Wait for the transition to actually release input.
-  await page.waitForFunction(
-    () => !!(window.__npQA && window.__npQA.isInputReady && window.__npQA.isInputReady()),
-    null, { timeout: 10000 });
+  //
+  // The transition advances with game delta time, so it finishes in ~1.2 s on an
+  // idle machine but takes much longer when the runner is starved. A 10 s cap
+  // here failed all retries on a contended WebKit job (11m27s total vs 4m40s on a
+  // healthy one) while the identical commit passed on a quieter runner - it was
+  // measuring CPU availability, not correctness. Give it the same budget as other
+  // expectations and, on failure, report the transition state instead of an
+  // opaque timeout.
+  try {
+    await page.waitForFunction(
+      () => !!(window.__npQA && window.__npQA.isInputReady && window.__npQA.isInputReady()),
+      null, { timeout: 30000 });
+  } catch (err) {
+    const diag = await page.evaluate(() => ({
+      state: document.body.dataset.state,
+      ready: !!(window.__npQA && window.__npQA.isInputReady && window.__npQA.isInputReady()),
+      qa: !!window.__npQA,
+    })).catch(() => '(page evaluate failed)');
+    throw new Error(`input never became ready (${JSON.stringify(diag)}): ${err.message}`);
+  }
   await expect(page.locator('#wave')).toContainText('WAVE 1');
 }
 
