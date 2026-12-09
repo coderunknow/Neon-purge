@@ -4,9 +4,9 @@
 
 GitHub Pages is the sole production host for NEON PURGE. Vercel is used
 exclusively for PR preview deployments. Production deployment occurs **only**
-after all CI quality gates pass (smoke, 14 unit tests, build, version
-consistency, npm audit, Playwright E2E across Chromium/Firefox/WebKit +
-mobile/tablet).
+after all CI quality gates pass (smoke checks, the jsdom unit suite, build,
+version consistency, npm audit, Playwright E2E across Chromium/Firefox/WebKit +
+mobile/tablet). See docs/TESTING.md for the current counts.
 
 ## Deployment Flow
 
@@ -94,6 +94,16 @@ curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/.noje
 ## Settings to Confirm (One-Time, in GitHub Repo Settings)
 
 - **Settings → Pages → Build and deployment → Source**: `GitHub Actions`
+
+  This one is easy to miss and fails in a confusing way: if Pages is disabled,
+  `actions/deploy-pages` aborts with `Failed to create deployment (status: 404)
+  ... Ensure GitHub Pages has been enabled`, which looks like a workflow bug. It
+  is a repository setting. Confirm it from the CLI:
+
+  ```bash
+  gh api repos/<owner>/<repo>/pages   # 404 => Pages is NOT enabled
+  ```
+
 - **Settings → Actions → General → Workflow permissions**: `Read and write`
   (required by `actions/deploy-pages@v4`)
 - No `CNAME` file in the repository (project-site hosting, no custom domain)
@@ -103,6 +113,7 @@ curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/.noje
 | Symptom | Likely Cause | Action |
 |---------|-------------|--------|
 | `pages.yml` doesn't trigger | CI workflow not named "CI" | Check `.github/workflows/ci.yml` `name:` field |
+| **Deploy fails with `Failed to create deployment (status: 404)`** | **GitHub Pages is not enabled for the repository** | **Enable it: Settings → Pages → Source = `GitHub Actions`. This is a one-time repository setting; no code change can work around it. Verify with `gh api repos/<owner>/<repo>/pages` — a `404 Not Found` from that endpoint confirms Pages is off.** |
 | Deploy succeeds but site shows 404 | `.nojekyll` missing | Build writes `.nojekyll` to `dist/`; verify build step ran |
 | Deploy succeeds but assets 404 | Wrong base path | All asset references are relative; no base path needed |
 | Post-deployment smoke test fails | Pages propagation delay | Wait 1-2 minutes, re-run `workflow_dispatch` |
