@@ -1563,6 +1563,50 @@ test('closing a pause-opened panel returns to the pause menu, not a stuck paused
   }
 });
 
+test('every catalogued upgrade reports its intended rarity', () => {
+  // Regression: getUpgradeRarity() was defined TWICE. The later definition
+  // overwrote the earlier one at parse time and ignored UPGRADE_RARITY_MAP
+  // completely, so 59 of the 67 catalogued upgrades rendered with the wrong
+  // rarity - ROCKET CLUSTER (Epic) and every Legendary showed as Common.
+  // Asserting only a couple of ids would not have caught a whole dictionary
+  // being bypassed, so this walks the entire catalogue and the live pool.
+  const {win: w} = bootDesktop();
+  const q = w.__npQA;
+  const MAP = q.getUpgradeRarityMap();
+  const POOL = q.getUpgradePool();
+
+  assert(MAP && typeof MAP === 'object', 'rarity catalogue is exposed');
+  const ids = Object.keys(MAP);
+  assert(ids.length > 50, `catalogue covers the upgrade set (${ids.length})`);
+
+  // 1. Every catalogued id resolves to its catalogued rarity.
+  const wrong = ids.filter(id => q.getUpgradeRarity({id}) !== MAP[id]);
+  assert(wrong.length === 0,
+    `${wrong.length}/${ids.length} catalogued upgrades mislabelled: ${wrong.slice(0, 8).join(', ')}`);
+
+  // 2. Every live pool entry agrees with the catalogue (or its own override).
+  const poolWrong = POOL.filter(u => {
+    const want = u.rarity || MAP[u.id];
+    return want && q.getUpgradeRarity(u) !== want;
+  });
+  assert(poolWrong.length === 0,
+    `${poolWrong.length}/${POOL.length} pool upgrades mislabelled: ${poolWrong.map(u => u.id).slice(0, 8).join(', ')}`);
+
+  // 3. Precedence: an explicit per-entry rarity wins over the catalogue.
+  assert(q.getUpgradeRarity({id: 'multishot', rarity: 'rare'}) === 'rare',
+    'explicit u.rarity overrides the catalogue');
+
+  // 4. Uncatalogued upgrades still fall back structurally.
+  assert(q.getUpgradeRarity({id: '__unknown__', maxLevel: 5}) === 'Legendary',
+    'maxLevel>=5 falls back to Legendary');
+  assert(q.getUpgradeRarity({id: '__unknown__', maxLevel: 1}) === 'Common',
+    'maxLevel===1 falls back to Common');
+
+  // 5. The duplicate definition must not come back.
+  const defs = (HTML.match(/function getUpgradeRarity/g) || []).length;
+  assert(defs === 1, `getUpgradeRarity is defined exactly once (found ${defs})`);
+});
+
 test('gameplay panels open during the entry transition', () => {
   const {win: w, doc: d} = bootDesktop();
   desktopStartRun(w, d);

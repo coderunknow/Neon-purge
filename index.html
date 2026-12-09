@@ -6167,10 +6167,8 @@ const UPGRADE_RARITY_MAP={
   soul_press:'Epic',quantum_lens:'Rare',armor_plating:'Common',gold_magnet:'Uncommon',echo_strike:'Epic',
   void_resonance:'Legendary',photon_lance:'Legendary'
 };
-function getUpgradeRarity(u){
-  if(!u) return 'Common';
-  return UPGRADE_RARITY_MAP[u.id]||((u.maxLevel||0)>=5?'Legendary':(u.maxLevel===1?'Common':'Rare'));
-}
+// getUpgradeRarity() is defined once, further down (next to the card
+// renderer that consumes it). It reads UPGRADE_RARITY_MAP above.
 const BOSS_ULTS=BOSS_SKILL_POOL; // legacy alias kept so stats.upgrades display still resolves names.
 
 function regularEligiblePool(){return [...POOL].filter(u=>{const stk=(stats.upgrades[u.id]||0);const maxed=(u.maxLevel&&stk>=u.maxLevel);return !maxed&&!(u.id==='whirl'&&player.whirl)&&!(u.id==='multishot'&&player.multishot>=6)&&!(u.id==='crit'&&player.critChance>=0.6)&&!(u.id==='pierce'&&player.pierce>=5)&&!(u.id==='bounce'&&player.bounce>=4)&&!(u.req==='rocket'&&!player.rocketUnlocked)&&!(u.req==='rail'&&!player.railUnlocked)&&!(u.infinite&&player.passives&&player.passives[u.id]);});}
@@ -6256,13 +6254,26 @@ function buildBossOffer(){
   rerenderUpgradeCards();
 }
 
+// Single source of truth for an upgrade's displayed rarity.
+//
+// There used to be TWO definitions of this function. The second (this one)
+// overwrote the first at parse time, and it ignored UPGRADE_RARITY_MAP
+// entirely - so 59 of the 67 catalogued upgrades were displayed with the
+// wrong rarity (e.g. ROCKET CLUSTER is Epic but showed Common, and every
+// Legendary showed Common). It also ignored the `rarity` field that the
+// pool data itself declares.
+//
+// Precedence, most specific first:
+//   1. u.rarity          - explicit per-entry override in the upgrade data
+//   2. UPGRADE_RARITY_MAP - the catalogued rarity for that upgrade id
+//   3. maxLevel fallback - structural inference for uncatalogued upgrades
 function getUpgradeRarity(u) {
+  if (!u) return 'Common';
   if (u.rarity) return u.rarity;
-  const id = u.id || '';
-  if (id === 'multishot' || id === 'whirl' || id === 'drone') return 'Epic';
-  if (id === 'bounce' || id === 'pierce' || id === 'cleave') return 'Rare';
-  if (id === 'caliber' || id === 'swift' || id === 'overdrive') return 'Uncommon';
-  return 'Common';
+  const mapped = UPGRADE_RARITY_MAP[u.id];
+  if (mapped) return mapped;
+  if ((u.maxLevel || 0) >= 5) return 'Legendary';
+  return u.maxLevel === 1 ? 'Common' : 'Rare';
 }
 
 function rerenderUpgradeCards(){
@@ -10197,6 +10208,13 @@ try {
       getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
       getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},
       getBossActive(){return bossActive;},
+      // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
+      // the suite can assert every catalogued upgrade resolves as intended
+      // (a duplicate definition once silently shadowed this and mislabelled 59
+      // of 67 upgrades).
+      getUpgradeRarity(u){return typeof getUpgradeRarity==='function'?getUpgradeRarity(u):null;},
+      getUpgradeRarityMap(){return typeof UPGRADE_RARITY_MAP!=='undefined'?UPGRADE_RARITY_MAP:null;},
+      getUpgradePool(){return typeof POOL!=='undefined'&&POOL?POOL.map(function(u){return {id:u.id,rarity:u.rarity||null,maxLevel:u.maxLevel||0};}):[];},
       startUFOEvacuation(){if(typeof startUFOEvacuation==='function')startUFOEvacuation();},
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
       applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
