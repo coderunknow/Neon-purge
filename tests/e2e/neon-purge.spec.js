@@ -72,6 +72,42 @@ async function startClassicRun(page) {
   await expect(page.locator('#wave')).toContainText('WAVE 1');
 }
 
+// Snapshot of everything that decides whether a gameplay panel can open. Used
+// only when a wait is about to fail, so the failure message says WHY instead of
+// reporting an opaque "Expected pattern: /show/" timeout.
+async function diagnose(page, panelSel) {
+  return page.evaluate((sel) => {
+    const el = sel ? document.querySelector(sel) : null;
+    return {
+      state: document.body.dataset.state,
+      panelClass: el ? el.className : '(missing)',
+      pauseClass: (document.getElementById('pause') || {}).className || '(missing)',
+      inputReady: !!(window.__npQA && window.__npQA.isInputReady && window.__npQA.isInputReady()),
+      adLocked: !!(window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending),
+      activeElement: document.activeElement ? document.activeElement.tagName + '#' + document.activeElement.id : '(none)',
+    };
+  }, panelSel || null).catch(() => '(page evaluate failed)');
+}
+
+// Wait for data-state === 'playing', reporting the game state if it never gets there.
+async function waitForPlaying(page, panelSel) {
+  try {
+    await page.waitForFunction(() => document.body.dataset.state === 'playing');
+  } catch (err) {
+    throw new Error(`game never returned to playing (${JSON.stringify(await diagnose(page, panelSel))}): ${err.message}`);
+  }
+}
+
+// Press a shortcut and assert the panel opens, with diagnostics on failure.
+async function pressAndExpectPanel(page, shortcut, panelSel) {
+  await page.keyboard.press(shortcut);
+  try {
+    await expect(page.locator(panelSel)).toHaveClass(/show/);
+  } catch (err) {
+    throw new Error(`${panelSel} did not open on \"${shortcut}\" (${JSON.stringify(await diagnose(page, panelSel))}): ${err.message}`);
+  }
+}
+
 test.describe('menu + boot', () => {
   test('loads the menu without uncaught errors', async ({ page }) => {
     const errors = collectErrors(page);
@@ -133,11 +169,10 @@ test.describe('menu + boot', () => {
       await page.locator(sel).click({ force: true, noWaitAfter: true });
     };
     const openDesktop = async (shortcut, panelSel, closeSel) => {
-      await page.keyboard.press(shortcut);
-      await expect(page.locator(panelSel)).toHaveClass(/show/);
+      await pressAndExpectPanel(page, shortcut, panelSel);
       await clickNow(closeSel);
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
-      await page.waitForFunction(() => document.body.dataset.state === 'playing');
+      await waitForPlaying(page, panelSel);
     };
     // Back-buttons differ by panel: shopBack restores the pause menu
     // (shopFrom==='pause'), while closeStatPanel() resumes play outright. So
@@ -193,7 +228,7 @@ test.describe('persistence', () => {
 
     // CONTINUE restores the run (real browser, real storage).
     await page.locator('#continueBtn').click();
-    await page.waitForFunction(() => document.body.dataset.state === 'playing');
+    await waitForPlaying(page);
     expect(errors).toEqual([]);
   });
 });

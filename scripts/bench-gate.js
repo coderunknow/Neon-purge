@@ -53,6 +53,11 @@ function median(values) {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+function sourceCommit() {
+  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : 'unknown';
+}
+
 function runOnce() {
   const child = spawnSync(process.execPath, [path.join(__dirname, 'bench.js'), '--target', 'index.html',
     '--repeat', '1', '--menu-frames', '300', '--combat-frames', '600', '--cycles', '10', '--json', path.join(ROOT, '.bench', `gate-${process.pid}.json`)],
@@ -120,6 +125,10 @@ if (args.update) {
   fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
   const record = {
     generatedAt: new Date().toISOString(),
+    // Provenance: the commit whose index.html was measured, so a budget can
+    // always be traced back to the exact code it describes.
+    commit: sourceCommit(),
+    config: { menuFrames: 300, combatFrames: 600, cycles: 10, stepMs: 16, mode: 'classic', difficulty: 'hard' },
     node: process.version,
     repetitions: args.repeat,
     note: 'Lower is better for every metric listed here.',

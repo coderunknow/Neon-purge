@@ -117,6 +117,18 @@ jobs:
         run: npm run check:version
       - name: Dependency security audit
         run: npm run audit
+      - name: Preflight - GitHub Pages must be enabled (Source = GitHub Actions)
+        # actions/deploy-pages fails with a bare "Failed to create deployment
+        # (status: 404)" when the repository setting is off, which reads like a
+        # workflow bug. Check the setting first and say exactly what to do.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api "repos/${{ github.repository }}/pages" > /dev/null 2>&1; then
+            echo "::error title=GitHub Pages is not enabled::Settings > Pages > Build and deployment > Source must be 'GitHub Actions'. One-time repository setting; see docs/PAGES_RECOVERY.md."
+            exit 1
+          fi
+          echo "GitHub Pages is enabled for ${{ github.repository }}."
       - name: Upload production build artifact
         uses: actions/upload-pages-artifact@v3
         with:
