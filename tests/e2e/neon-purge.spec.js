@@ -100,8 +100,10 @@ test.describe('menu + boot', () => {
       await openDesktop('k', '#craftPanel', '#craftBack');
       await openDesktop('Tab', '#statPanel', '#statClose');
     } else {
+      // The pause panel exposes SHOP and STATS (the craft panel is desktop
+      // B/K/TAB only in this build), so exercise the two that exist.
       await openTouch('#shopBtn', '#shopPanel', '#shopBack');
-      await openTouch('#statBtn', '#statPanel', '#statClose');
+      await openTouch('#pStatsBtn', '#statPanel', '#statClose');
     }
 
     expect(errors).toEqual([]);
