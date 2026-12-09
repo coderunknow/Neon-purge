@@ -1463,20 +1463,35 @@ test('mobileUI aria-hidden flips to false when the controls are shown', () => {
   const r = HARNESS.bootGame(w, BUNDLE, {});
   if(r.thrown) throw r.thrown;
   const ui = w.document.getElementById('mobileUI');
-  // Anchor above the suite's monotonic clock: this window boots late in the
-  // run, and a clock behind the game's `last` produces a clamped dt that
-  // freezes the entry transition.
-  const fc = HARNESS.frameClock(16, __monoClock || 0);
+  // Anchor the frame clock above the game's own `last` timestamp.
+  //
+  // The game seeds `last` from performance.now() at boot and derives dt from
+  // (now - last). If the first frame we pass is *below* that value, dt clamps
+  // to its 3.0 ceiling, the entry transition never advances normally and the
+  // run can stay in 'playing' without ever releasing gameplay hold. Starting
+  // well above any plausible performance.now() value makes this deterministic.
+  let base = 0;
+  try { base = performance.now(); } catch(_){}
+  // Just above any plausible boot timestamp: a large jump would spawn a whole
+  // wave of enemies at once and kill the player before the assertion.
+  const fc = HARNESS.frameClock(16, base + 2000);
   fc.run(w, 20, 50);
   // jsdom reports a coarse pointer, so the game boots in mobile mode. At the
   // menu the controls are CSS-hidden, so aria-hidden must be "true".
   assert(ui.getAttribute('aria-hidden') === 'true', `expects "true" at the menu, got ${ui.getAttribute('aria-hidden')}`);
   // Start a run and wait out the entry transition: controls become visible.
   d.window.document.querySelector('#startBtn').click();
-  d.window.document.querySelector('.dbtn[data-d="2"]').click();
+  d.window.document.querySelector('.dbtn[data-d="0"]').click();
   d.window.document.querySelector('#diffOkBtn').click();
-  fc.run(w, 200, 50);
-  assert(w.__npQA.getState() === 'playing', 'playing');
+  // Wait for the run to actually start (the scene transition commits after the
+  // wipe), rather than assuming a fixed frame count.
+  let guard = 0;
+  while(w.document.body.dataset.state !== 'playing' && guard++ < 600) fc.next(w, 16);
+  // The aria/display sync runs on the state change itself; a couple of frames
+  // is enough. Extra frames would let Hard-mode enemies kill the player and
+  // flip the state back out of 'playing'.
+  fc.run(w, 3, 16);
+  assert(w.__npQA.getState() === 'playing', `playing (state=${w.document.body.dataset.state})`);
   assert(ui.style.display === 'block', `mobile UI displayed in-game, got ${ui.style.display}`);
   assert(ui.getAttribute('aria-hidden') === 'false',
     `displayed mobile UI must not be aria-hidden, got ${ui.getAttribute('aria-hidden')}`);
