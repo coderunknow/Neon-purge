@@ -71,21 +71,22 @@ test.describe('menu + boot', () => {
     await page.goto('/');
     await startClassicRun(page);
 
-    // Keyboard shortcuts (B / K / TAB) open the panels from gameplay.
-    await page.keyboard.press('b');
-    await expect(page.locator('#shopPanel')).toHaveClass(/show/);
-    await page.locator('#shopBack').click();
-    await page.waitForFunction(() => document.body.dataset.state === 'playing');
+    // Desktop uses the B / K / TAB shortcuts. On a touch device the game
+    // deliberately ignores the keyboard (its keydown handler returns early when
+    // mobileMode is set) and the HUD buttons replace them, so drive whichever
+    // input the viewport actually has.
+    const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
+    const open = async (shortcut, buttonSel, panelSel, closeSel) => {
+      if (!isTouch) await page.keyboard.press(shortcut);
+      else await page.locator(buttonSel).click();
+      await expect(page.locator(panelSel)).toHaveClass(/show/);
+      await page.locator(closeSel).click();
+      await page.waitForFunction(() => document.body.dataset.state === 'playing');
+    };
 
-    await page.keyboard.press('k');
-    await expect(page.locator('#craftPanel')).toHaveClass(/show/);
-    await page.locator('#craftBack').click();
-    await page.waitForFunction(() => document.body.dataset.state === 'playing');
-
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#statPanel')).toHaveClass(/show/);
-    await page.locator('#statClose').click();
-    await page.waitForFunction(() => document.body.dataset.state === 'playing');
+    await open('b', '#hudShopBtn', '#shopPanel', '#shopBack');
+    await open('k', '#hudCraftBtn', '#craftPanel', '#craftBack');
+    await open('Tab', '#hudStatBtn', '#statPanel', '#statClose');
 
     expect(errors).toEqual([]);
   });
@@ -97,8 +98,13 @@ test.describe('persistence', () => {
     await page.goto('/');
     await startClassicRun(page);
 
-    // Leave the run: pause -> MAIN MENU checkpoints the run.
-    await page.keyboard.press('Escape');
+    // Leave the run: pause -> MAIN MENU checkpoints the run. Touch viewports
+    // ignore the keyboard by design, so use the on-screen pause button there.
+    const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
+    // #mMenu is the in-game mobile MENU button; it pauses (bindHoldButton).
+    if (isTouch) await page.locator('#mMenu').click();
+    else await page.keyboard.press('Escape');
+    await expect(page.locator('#pause')).toHaveClass(/show/);
     await page.locator('#menuBtn').click();
     await page.waitForFunction(() => document.body.dataset.state === 'menu');
     await expect(page.locator('#continueBtn')).toBeVisible();
