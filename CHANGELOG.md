@@ -15,6 +15,28 @@
   test reconstructs the original formula and asserts bit-identical output over 120
   live frames while the camera moves, and fails (delta ≈ 2816) if the cache is frozen.
 
+  Evidence, stated honestly. The profiler result is large and reproducible: across
+  three independent 2000-frame samples the combined self-time of `w2sx`, `w2sy` and
+  `vis` fell from **16.5 / 17.5 / 19.9%** of frame time to **4.3 / 4.7 / 4.9%**
+  (≈73% less work in those functions, and `w2sx`/`w2sy` no longer appear in the
+  top consumers at all).
+
+  The end-to-end wall-clock effect is smaller and, on a shared 2-core runner, not
+  statistically significant. Using interleaved A/B against the frozen `7eb938c`
+  baseline in fresh processes (`--no-dom-churn`, `--repeat 1`), 40 paired runs gave
+  a median paired difference of **-0.016 ms/frame** with the candidate faster in
+  **24/40 pairs (60%)** - but the 95% interval on that median is
+  **[-0.050, +0.014] ms**, which straddles zero. An earlier 15-pair run measured
+  -0.006 ms and a 9-pair pilot -0.025 ms; the effect is direction-consistent but
+  its magnitude is within this machine's noise.
+
+  What can be claimed without qualification: the per-call work is objectively gone
+  (profiler), the output is bit-identical (test), and the candidate's per-run spread
+  is consistently tighter (e.g. 0.317-0.454 ms vs 0.339-0.530 ms at 15 pairs). What
+  cannot: a specific percentage end-to-end speedup. jsdom also stubs canvas drawing,
+  so draw-call costs are invisible here - draw-bound functions were deliberately left
+  alone rather than "optimised" blind.
+
 ### Tests
 - New: cached world→screen transform is bit-identical to the reference formula
   (with an explicit guard that the camera actually moved, so the check cannot pass
