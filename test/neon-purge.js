@@ -1599,6 +1599,112 @@ test('choosing the menu keeps you in the menu after the wipe commits', () => {
   leaveAndWatch(true);  // exit from the death screen
 });
 
+test('a Classic save restores as Classic, not as the Mutated map', () => {
+  // Regression (CodeRabbit major): startFreshRun() clears
+  // selectedAdventureMap to null for Classic. restoreRunSnapshot() guarded the
+  // restore with `typeof snap.selectedAdventureMap === 'string'`, which SKIPPED
+  // that null, so the module default 'mutated' survived. spawnAt() then gave
+  // every enemy 1.5x radius and 1.25x HP: the save silently resumed on a
+  // harder map than the one the player was on.
+  const {win: w, doc: d} = bootDesktop();
+  const fc = desktopStartRun(w, d);
+  const q = w.__npQA;
+  assert(q.getMode() === 'classic', 'run is classic');
+  assert(q.getSelectedMap() === null, 'classic run has no adventure map');
+
+  const snap = q.buildRunSnapshot();
+  assert(snap && snap.gameMode === 'classic', 'snapshot captures classic mode');
+  assert(snap.selectedAdventureMap === null, 'snapshot preserves the null map');
+
+  // Fresh page state: something else is selected in memory.
+  q.setSelectedMap('mutated');
+  assert(q.getSelectedMap() === 'mutated', 'precondition: other map selected');
+
+  assert(q.restoreRunSnapshot(snap) === true, 'restore succeeds');
+  assert(q.getSelectedMap() === null,
+    `classic save must restore selectedAdventureMap=null (got ${JSON.stringify(q.getSelectedMap())})`);
+  assert(q.getMode() === 'classic', 'mode restored as classic');
+});
+
+test('an Adventure save keeps its map through a restore', () => {
+  // Guard the other direction: a real map id must round-trip, so the fix above
+  // cannot be "always null". Derived from a genuine snapshot so it satisfies
+  // isValidSavedRunSnapshot() the same way a real save does.
+  const {win: w, doc: d} = bootDesktop();
+  const fc = desktopStartRun(w, d);
+  const q = w.__npQA;
+  const base = q.buildRunSnapshot();
+  assert(base, 'have a real snapshot to derive from');
+  const snap = Object.assign({}, base, {
+    gameMode: 'adventure',
+    selectedAdventureMap: 'sahara',
+    adv: Object.assign({}, base.adv),
+  });
+  const ok = q.restoreRunSnapshot(snap);
+  assert(ok === true, 'adventure restore succeeds');
+  assert(q.getSelectedMap() === 'sahara', `adventure map round-trips (got ${q.getSelectedMap()})`);
+});
+
+test('saving mid-boss and restoring does not delete the boss encounter', () => {
+  // Regression (CodeRabbit major): the *Spawned flag is set when a boss STARTS,
+  // so it is true both while the boss lives and after it dies. restoreRunSnapshot
+  // cleared bossActive/bossRef and KEPT the spawned flag, and the only spawn
+  // guard is `!__advBoss1Spawned` - so the encounter could never come back and
+  // its gold/XP/kill credit were lost for the rest of the run. The restore now
+  // arms __npResumeBoss only when the boss had begun and was not defeated, and
+  // the loop re-creates it once.
+  const {win: w, doc: d} = bootDesktop();
+  const fc = desktopStartRun(w, d);
+  const q = w.__npQA;
+
+  // Pretend the player is midway through the first adventure boss.
+  w.__advBoss1Spawned = true;
+  w.__advBoss1Defeated = false;
+  const snap = Object.assign({}, q.buildRunSnapshot(), {gameMode: 'adventure'});
+  assert(snap.adv.boss1Spawned === true, 'snapshot records spawned');
+  assert(snap.adv.boss1Defeated === false, 'snapshot records not defeated');
+  assert(snap.adv.boss1Defeated !== undefined, 'defeated marker is persisted');
+
+  q.restoreRunSnapshot(snap);
+  assert(w.__npResumeBoss === 1, `restore arms the unfinished boss (got ${w.__npResumeBoss})`);
+  assert(w.__npQA.getBossActive() === false, 'boss is not active until the loop runs');
+
+  // startBossWave() spawns on a 1400 ms timer, which the synthetic frame clock
+  // does not drive. Run that one timer synchronously so the whole chain is
+  // observable: resume armed -> loop calls startBossWave -> boss is active.
+  const realST = w.setTimeout;
+  let spawnRequests = 0;
+  w.setTimeout = (fn, ms, ...rest) => {
+    if (ms === 1400) { spawnRequests++; try { fn(); } catch (_) {} return 0; }
+    return realST(fn, ms, ...rest);
+  };
+  try {
+    fc.next(w, 16); // the loop consumes __npResumeBoss here
+  } finally {
+    w.setTimeout = realST;
+  }
+
+  assert(w.__npResumeBoss === 0, 'resume is consumed exactly once');
+  assert(spawnRequests === 1, `the encounter was re-requested once (got ${spawnRequests})`);
+  assert(w.__npQA.getBossActive() === true, 'unfinished boss re-enters the run');
+});
+
+test('a defeated boss never respawns on restore', () => {
+  const {win: w, doc: d} = bootDesktop();
+  desktopStartRun(w, d);
+  const q = w.__npQA;
+  w.__advBoss1Spawned = true;
+  w.__advBoss1Defeated = true; // killed before the save
+  const snap = Object.assign({}, q.buildRunSnapshot(), {gameMode: 'adventure'});
+  assert(snap.adv.boss1Defeated === true, 'snapshot records the kill');
+
+  q.restoreRunSnapshot(snap);
+  assert(!w.__npResumeBoss, 'no re-arm for a defeated boss');
+  const fc = HARNESS.frameClock();
+  for (let i = 0; i < 5; i++) fc.next(w, 16);
+  assert(w.__npQA.getBossActive() === false, 'defeated boss stays dead');
+});
+
 test('every catalogued upgrade reports its intended rarity', () => {
   // Regression: getUpgradeRarity() was defined TWICE. The later definition
   // overwrote the earlier one at parse time and ignored UPGRADE_RARITY_MAP

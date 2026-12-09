@@ -6484,6 +6484,13 @@ function update(dt){
   if(gameTime>60000&&!bossActive&&Math.random()<0.00005*dt&&!enemies.some(e=>e.type==='miniboss'))spawnMiniBoss();
 
   if(gameMode==='adventure'){
+    // A save taken mid-boss re-arms the encounter on the first frame after the
+    // snapshot is restored (see restoreRunSnapshot). Runs exactly once.
+    if(window.__npResumeBoss&&!bossActive){
+      const which=window.__npResumeBoss;window.__npResumeBoss=0;
+      if(which===1)window.__advBoss1Spawned=true;else window.__advBoss2Spawned=true;
+      startBossWave();
+    }
     if(gameTime>=120000&&!window.__advBoss1Spawned){window.__advBoss1Spawned=true;startBossWave();}
     if(gameTime>=240000&&!window.__advBoss2Spawned){window.__advBoss2Spawned=true;startBossWave();}
     if(gameTime>=360000&&!window.__advUFOActive){window.__advUFOActive=true;startUFOEvacuation();}
@@ -7280,6 +7287,13 @@ function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.
     cv.classList.remove('freeze');void cv.offsetWidth;cv.classList.add('freeze');
     setTimeout(()=>cv.classList.remove('freeze'),150);hitStop=max(hitStop,6);
     e.dead=true;e.hp=0;bossActive=false;bossRef=null;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
+    // Record the kill. The *Spawned flags mean "this encounter has begun", which
+    // is true both while the boss is alive and after it dies - restore can only
+    // tell the two apart with an explicit defeated marker.
+    if(gameMode==='adventure'){
+      if(!window.__advBoss2Spawned)window.__advBoss1Defeated=true;
+      else window.__advBoss2Defeated=true;
+    }
     // Clear any deferred boss-attack setTimeouts so they cannot fire after death.
     clearBossTimeouts();
     // Clear any lingering boss lasers from this boss.
@@ -8550,6 +8564,8 @@ function startFreshRun(){
 
   // Reset map state & Sahara leak fix
   window.__advBoss1Spawned = false;
+  window.__advBoss1Defeated = false;
+  window.__advBoss2Defeated = false;
   window.__advBoss2Spawned = false;
   window.__advUFOActive = false;
   window.__advUFOState = null;
@@ -8767,6 +8783,8 @@ function serializeAdvFlagsForSave(){
   return {
     boss1Spawned:!!window.__advBoss1Spawned,
     boss2Spawned:!!window.__advBoss2Spawned,
+    boss1Defeated:!!window.__advBoss1Defeated,
+    boss2Defeated:!!window.__advBoss2Defeated,
     ufoActive:!!window.__advUFOActive,
     ufoState:window.__advUFOState&&typeof window.__advUFOState==='object'?{x:__npToFinite(window.__advUFOState.x,0),y:__npToFinite(window.__advUFOState.y,0),t:__npToFinite(window.__advUFOState.t,0),phase:String(window.__advUFOState.phase||'')}:null,
     twisters:Array.isArray(window.__advTwisters)?window.__advTwisters.filter(t=>t&&typeof t==='object').map(t=>({x:__npToFinite(t.x,0),y:__npToFinite(t.y,0),vx:__npToFinite(t.vx,0),vy:__npToFinite(t.vy,0),ph:__npToFinite(t.ph,0)})):null
@@ -8776,6 +8794,8 @@ function reviveAdvFlags(adv){
   if(!adv||typeof adv!=='object')return;
   window.__advBoss1Spawned=!!adv.boss1Spawned;
   window.__advBoss2Spawned=!!adv.boss2Spawned;
+  window.__advBoss1Defeated=!!adv.boss1Defeated;
+  window.__advBoss2Defeated=!!adv.boss2Defeated;
   window.__advUFOActive=!!adv.ufoActive;
   window.__advUFOState=adv.ufoState||null;
   window.__advTwisters=Array.isArray(adv.twisters)?adv.twisters:undefined;
@@ -8802,7 +8822,15 @@ function restoreRunSnapshot(snap){
   // Restore mode/map BEFORE newGame() so newGame's weather/map init (e.g. Sahara
   // sandstorm) matches the saved run, not whatever is currently selected in memory.
   if(typeof snap.gameMode==='string')gameMode=snap.gameMode;
-  if(typeof snap.selectedAdventureMap==='string')selectedAdventureMap=snap.selectedAdventureMap;
+  // Classic runs legitimately save selectedAdventureMap = null (startFreshRun
+  // clears it). Guarding on `typeof === 'string'` silently skipped that null, so
+  // a resumed Classic run kept the module default 'mutated' - spawnAt() then
+  // gave every enemy 1.5x radius and 1.25x HP, i.e. the save resumed on a
+  // harder map than the one that was played. Accept an explicit null, and any
+  // valid map id string; fall back to the mode's own default for anything else.
+  if(snap.selectedAdventureMap===null)selectedAdventureMap=null;
+  else if(typeof snap.selectedAdventureMap==='string')selectedAdventureMap=snap.selectedAdventureMap;
+  else selectedAdventureMap=(gameMode==='classic'?null:selectedAdventureMap);
   window.newGame();
   difficulty=Number.isFinite(Number(snap.difficulty))?Number(snap.difficulty):difficulty;
   document.querySelectorAll('.dbtn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===difficulty));
@@ -8843,6 +8871,16 @@ function restoreRunSnapshot(snap){
   turrets=reviveRunCollection(snap.turrets||[]);
   reviveAdvFlags(snap.adv);
   bossActive=false;bossRef=null;cutscene=null;slowmo=1;hitStop=0;spawnTimer=0;cam.x=player.x;cam.y=player.y;
+  // Adventure bosses are spawned once, by flag. Restoring cleared the boss
+  // entity and bossActive while KEEPING the *Spawned flag, so a save taken with
+  // a boss alive resumed with that boss gone for good - its gold, XP and
+  // kill credit lost. Re-arm the encounter only when it had begun and had NOT
+  // been defeated (a defeated boss must never respawn).
+  if(gameMode==='adventure'){
+    if(window.__advBoss1Spawned&&!window.__advBoss1Defeated)window.__npResumeBoss=1;
+    else if(window.__advBoss2Spawned&&!window.__advBoss2Defeated)window.__npResumeBoss=2;
+    else window.__npResumeBoss=0;
+  }else window.__npResumeBoss=0;
   (document.getElementById('slotRocket')||__npNullEl).classList.toggle('locked',!player.rocketUnlocked);
   const sr=document.getElementById('slotRail');if(sr)sr.classList.toggle('locked',!player.railUnlocked);
   window.setWeapon(player.weapon||'gun');setPhase();
@@ -10212,6 +10250,14 @@ try {
       // the suite can assert every catalogued upgrade resolves as intended
       // (a duplicate definition once silently shadowed this and mislabelled 59
       // of 67 upgrades).
+      // Save/restore round-trip helpers. buildRunSnapshot() is the exact
+      // serialization used by the real save path; restoreRunSnapshot() is the
+      // exact deserialization used by CONTINUE. Exposing both lets the suite
+      // prove a save survives a reload without hand-building snapshots.
+      buildRunSnapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
+      restoreRunSnapshot(snap){return typeof restoreRunSnapshot==='function'?restoreRunSnapshot(snap):false;},
+      getSelectedMap(){return selectedAdventureMap;},
+      setSelectedMap(m){selectedAdventureMap=m;},
       getUpgradeRarity(u){return typeof getUpgradeRarity==='function'?getUpgradeRarity(u):null;},
       getUpgradeRarityMap(){return typeof UPGRADE_RARITY_MAP!=='undefined'?UPGRADE_RARITY_MAP:null;},
       getUpgradePool(){return typeof POOL!=='undefined'&&POOL?POOL.map(function(u){return {id:u.id,rarity:u.rarity||null,maxLevel:u.maxLevel||0};}):[];},

@@ -36,7 +36,17 @@ jobs:
     # workflow_run: only when CI concluded successfully.
     # workflow_dispatch: allowed to *start*, but an explicit step below requires a
     # green CI run for this exact commit before anything is built or deployed.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # workflow_run: only when CI concluded successfully.
+    # workflow_dispatch: only from main. docs/PAGES_RECOVERY.md states that no
+    # other branch may deploy to Pages, but this job condition used to accept a
+    # manual dispatch of ANY selected branch - an arena/* ref with a green CI run
+    # could reach the build and deploy steps. Enforce the rule here rather than
+    # relying on the environment's branch protection.
+    if: >-
+      ${{
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+      }}
     steps:
       - name: Verify CI passed
         if: ${{ github.event_name == 'workflow_run' }}
@@ -79,7 +89,11 @@ jobs:
           echo "OK: every CI check succeeded for $SHA."
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
+          # Pin to the SHA that was actually validated. For a manual dispatch the
+          # gate above checks github.sha, but github.ref is MUTABLE - if main
+          # advanced between the gate and checkout, we would build an unvalidated
+          # commit. github.sha is the exact revision this run was created for.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
