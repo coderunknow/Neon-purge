@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'arena/*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref so stale commits do not burn runners.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Single Node version for every job. Node 20 is EOL; 22 is the current LTS and
+  # is what `engines.node: >=20` and the committed lockfile are validated with.
+  NODE_VERSION: '22'
+  CI: true
+
+jobs:
+  lint-and-test:
+    name: Lint, smoke checks, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Static lint
+        run: npm run lint
+      - name: Structural smoke checks
+        run: npm run smoke
+      - name: Automated test suite
+        run: npm test
+      - name: DOM-churn budget
+        run: npm run test:perf
+      - name: Behavioural benchmark + regression gate
+        run: npm run bench:check
+      - name: Production build + asset validation
+        run: npm run build
+      - name: Version consistency check
+        run: npm run check:version
+      - name: Dependency security audit
+        run: npm run audit
+
+  e2e:
+    name: Playwright E2E (${{ matrix.project }})
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit, mobile-chrome, mobile-safari, tablet-ipad]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Production build
+        run: npm run build
+      - name: Playwright E2E tests
+        # `line` keeps the console readable; `github` turns every failure into a
+        # check-run annotation, which is visible through the API even when the
+        # raw job log is unavailable to the reviewer.
+        run: npx playwright test --project=${{ matrix.project }} --reporter=line,github --timeout=30000
+      - name: Summarise E2E failures
+        if: failure()
+        run: |
+          # The HTML/JSON reporters are not enabled by default here, so surface
+          # the failure titles from the Playwright artifact directory when it
+          # exists. Best effort: never mask the real step failure above.
+          if [ -d test-results ]; then
+            echo "### Playwright failures (${{ matrix.project }})" >> "$GITHUB_STEP_SUMMARY"
+            find test-results -maxdepth 3 -type d -name 'test-failed-*' -printf '- `%p`\n' 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts-${{ matrix.project }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7

@@ -1,8 +1,9 @@
 # NEON PURGE — Fast-Paced Neon Arena Shooter
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
-[![Build](https://img.shields.io/badge/build-passing-brightgreen)](#quick-start)
-[![Tests](https://img.shields.io/badge/tests-manual%20smoke%20checks-blue)](#quality-checks)
+[![CI](https://github.com/coderunknow/Neon-purge/actions/workflows/ci.yml/badge.svg)](https://github.com/coderunknow/Neon-purge/actions/workflows/ci.yml)
+[![version](https://img.shields.io/badge/version-v1.0.0-blue)](#release)
+[![Tests](https://img.shields.io/badge/tests/jsdom%20%2B%20Playwright-blue)](#quality-checks)
 
 NEON PURGE is a browser-based top-down arena shooter focused on **fast runs, high readability combat, and replayable power builds**.
 
@@ -19,6 +20,7 @@ NEON PURGE is built to deliver a stylish cyber-neon combat loop that runs direct
 ## Demo
 
 - Play locally in under 1 minute (see Quick Start below)
+- Hosted build: GitHub Pages (published automatically on merge to `main` — see Publishing below)
 - Add your short gameplay GIF/video at `Assets/demo.gif` and embed it here:
 
 ```md
@@ -30,7 +32,8 @@ NEON PURGE is built to deliver a stylish cyber-neon combat loop that runs direct
 ### Option A: Run with Python
 
 ```bash
-cd /home/runner/work/Neon-purge/Neon-purge
+git clone https://github.com/coderunknow/Neon-purge.git
+cd Neon-purge
 python3 -m http.server 8080
 ```
 
@@ -38,7 +41,7 @@ Open: `http://localhost:8080`
 
 ### Option B: Open directly
 
-Open `/home/runner/work/Neon-purge/Neon-purge/index.html` in a browser.
+Open `index.html` (repo root) in a browser.
 
 ## Core Gameplay
 
@@ -47,10 +50,46 @@ Open `/home/runner/work/Neon-purge/Neon-purge/index.html` in a browser.
 - Boss encounters, minimap, HUD progression, and upgrade economy
 - Keyboard/mouse and mobile-oriented controls
 
+## Release
+
+**v1.0.0** — single-file HTML5 runtime, no build step required for local play.
+GitHub Pages is the primary host; the production build is deployed automatically
+after every merge to `main`. Release packages (ZIP of `index.html` + `Assets/`)
+are attached to the GitHub Release and are never committed to the repository.
+
+Ads are disabled for v1.0.0; the CrazyGames SDK integration remains present but
+inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
+
 ## Quality Checks
 
-- Manual smoke check: launch game, start run, move/attack, use pause/shop/craft/stats UI
+### Automated
+
+- `npm ci` — installs from the committed `package-lock.json` (reproducible)
+- `npm run smoke` — dependency-free structural checks (9) (script compilation,
+  asset references, DOM id wiring, inline handlers, banned leftovers). CI runs
+  this on every push/PR (`.github/workflows/ci.yml`)
+- `npm test` — jsdom + Node suite (77 checks) running the real `index.html`:
+  boot, classic/adventure runs, pause/resume, run save + continue, corrupt and
+  quota-failing storage, HUD panel deduplication, keyboard + mobile joystick,
+  honest FPS measurement
+- `npm run build` — production build to `dist/` with asset and version
+  consistency validation (used by GitHub Pages deployment)
+- `npm run e2e` — Playwright E2E against the production build on Chromium,
+  Firefox, WebKit plus mobile/tablet viewports
+
+### Manual
+
+- Launch game, start run, move/attack, use pause/shop/craft/stats UI
 - Cross-check both desktop and mobile layouts if available
+
+## CI/CD & Deployment
+
+- **GitHub Pages** is the sole production host (project-site path `/Neon-purge/`).
+- **Vercel** is used exclusively for PR preview deployments — never production.
+- CI runs on every push/PR: lint → smoke checks (9) → jsdom unit tests (77) → DOM-churn budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects).
+- GitHub Pages deployment is gated on CI `workflow_run` success — an unverified build is never deployed.
+- Post-deployment smoke test validates HTTP 200 + asset loading on the live Pages URL.
+- See `docs/PAGES_RECOVERY.md` for deployment recovery and rollback procedure.
 
 ## Contributing
 
@@ -71,6 +110,7 @@ See [/ROADMAP.md](./ROADMAP.md) for planned features and growth milestones.
 - Use [/docs/RELEASE_CHECKLIST.md](./docs/RELEASE_CHECKLIST.md) for each release
 - Use [/docs/GROWTH_PLAYBOOK.md](./docs/GROWTH_PLAYBOOK.md) for distribution, partnerships, and tracking
 - Use [/docs/HOW_IT_WORKS.md](./docs/HOW_IT_WORKS.md) for tutorial/technical explainers
+- Use [/docs/TESTING.md](./docs/TESTING.md) for the browser/device test matrix
 
 ## SEO Keywords
 

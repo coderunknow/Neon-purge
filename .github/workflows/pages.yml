@@ -1,0 +1,162 @@
+name: Deploy to GitHub Pages
+
+# Deploys the production build to GitHub Pages ONLY after the CI workflow
+# completes successfully on main. This guarantees an unverified build is
+# never deployed. Vercel is used exclusively for PR previews; production
+# is always GitHub Pages.
+#
+# Triggers:
+#   - workflow_run: after CI succeeds on main (automatic production deploy)
+#   - workflow_dispatch: manual deploy from the Actions tab (requires CI success)
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: read   # needed to query the CI conclusion for workflow_dispatch
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy verified build to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    # workflow_run: only when CI concluded successfully.
+    # workflow_dispatch: allowed to *start*, but an explicit step below requires a
+    # green CI run for this exact commit before anything is built or deployed.
+    # workflow_run: only when CI concluded successfully.
+    # workflow_dispatch: only from main. docs/PAGES_RECOVERY.md states that no
+    # other branch may deploy to Pages, but this job condition used to accept a
+    # manual dispatch of ANY selected branch - an arena/* ref with a green CI run
+    # could reach the build and deploy steps. Enforce the rule here rather than
+    # relying on the environment's branch protection.
+    if: >-
+      ${{
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+      }}
+    steps:
+      - name: Verify CI passed
+        if: ${{ github.event_name == 'workflow_run' }}
+        run: |
+          if [ "${{ github.event.workflow_run.conclusion }}" != "success" ]; then
+            echo "CI workflow did not succeed. Refusing to deploy."
+            exit 1
+          fi
+          echo "CI workflow succeeded. Proceeding with deployment."
+      - name: Require a green CI run for this exact commit (manual dispatch)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A manual dispatch must not be able to publish a commit whose CI
+          # (lint, smoke, unit, DOM budget, bench gate, build, version, audit,
+          # AND the Playwright E2E matrix) is failing or still running. The
+          # local gates below intentionally mirror lint-and-test only, so this
+          # check is the only thing standing between a red main and production.
+          SHA="${{ github.sha }}"
+          echo "Checking CI status for $SHA"
+          RESULT=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name | test("Lint|Playwright"))] | {total: length, failed: map(select(.conclusion != "success" and .conclusion != null)) | length, pending: map(select(.conclusion == null)) | length}')
+          echo "CI check-runs: $RESULT"
+          TOTAL=$(echo "$RESULT" | jq -r .total)
+          FAILED=$(echo "$RESULT" | jq -r .failed)
+          PENDING=$(echo "$RESULT" | jq -r .pending)
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "FAIL: no CI runs found for $SHA — push it and let CI finish first."
+            exit 1
+          fi
+          if [ "$PENDING" -ne 0 ]; then
+            echo "FAIL: $PENDING CI check(s) still running for $SHA. Wait for CI to finish."
+            exit 1
+          fi
+          if [ "$FAILED" -ne 0 ]; then
+            echo "FAIL: $FAILED CI check(s) failed for $SHA. Refusing to deploy."
+            exit 1
+          fi
+          echo "OK: every CI check succeeded for $SHA."
+      - uses: actions/checkout@v4
+        with:
+          # Pin to the SHA that was actually validated. For a manual dispatch the
+          # gate above checks github.sha, but github.ref is MUTABLE - if main
+          # advanced between the gate and checkout, we would build an unvalidated
+          # commit. github.sha is the exact revision this run was created for.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install dependencies (reproducible, from committed lockfile)
+        run: npm ci
+      - name: Static lint
+        run: npm run lint
+      - name: Structural smoke checks
+        run: npm run smoke
+      - name: Automated test suite (jsdom + Node)
+        run: npm test
+      - name: DOM-churn budget
+        run: npm run test:perf
+      - name: Behavioural benchmark + regression gate
+        run: npm run bench:check
+      - name: Production build + asset validation
+        run: npm run build
+      - name: Version consistency check
+        # Same script CI uses, so the check cannot drift between workflows.
+        run: npm run check:version
+      - name: Dependency security audit
+        run: npm run audit
+      - name: Upload production build artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Post-deployment smoke test
+        run: |
+          PAGE_URL="${{ steps.deployment.outputs.page_url }}"
+          echo "Deployed to: $PAGE_URL"
+          # Verify the game entry point responds
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$PAGE_URL/")
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "FAIL: GET $PAGE_URL/ returned HTTP $HTTP_CODE (expected 200)"
+            exit 1
+          fi
+          echo "OK: $PAGE_URL/ returned HTTP 200"
+          # Verify the built index.html references assets correctly.
+          #
+          # Extract COMPLETE quoted asset paths. The previous pattern
+          #   Assets/[^"' ]*
+          # stopped at the first space, so "Assets/Favela Cyberware.m4a" became
+          # "Assets/Favela" (a 404), and it also matched prose and HTML comments
+          # such as "Assets/ folder" and "Assets/;", failing a valid deploy.
+          # Quoting keeps whole filenames and never matches a comment.
+          curl -s "$PAGE_URL/" \
+            | grep -oE "['\"][^'\"]*Assets/[^'\"]*\.[A-Za-z0-9]{1,5}['\"]" \
+            | tr -d "'\"" | sort -u | head -5 > /tmp/np_assets.txt
+          if [ -s /tmp/np_assets.txt ]; then
+            while IFS= read -r asset; do
+              ENCODED=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$asset")
+              ASSET_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$PAGE_URL/$ENCODED")
+              if [ "$ASSET_CODE" != "200" ]; then
+                echo "FAIL: Asset $asset returned HTTP $ASSET_CODE"
+                exit 1
+              fi
+              echo "OK: Asset $asset returned HTTP 200"
+            done < /tmp/np_assets.txt
+          else
+            echo "NOTE: no quoted asset paths found to verify"
+          fi
+          echo "Post-deployment smoke test passed."

@@ -2955,29 +2955,43 @@ window.setClassToggle=function setClassToggle(elOrId,className,enabled){const el
 window.applyToSelectors=function applyToSelectors(selectors,fn){for(const sel of selectors){const el=sel[0]==='#'?document.getElementById(sel.slice(1)):document.querySelector(sel);if(el)fn(el,sel);} };
 window.exportFunctionsToWindow=function exportFunctionsToWindow(names){for(const n of names){try{if(typeof globalThis[n]==='function')window[n]=globalThis[n];}catch(_){}}};
 window.setUIAvailability=function setUIAvailability(selectors,opacity,pointerEvents){applyToSelectors(selectors,(el)=>{el.style.opacity=opacity;el.style.pointerEvents=pointerEvents;});};
-window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,ratio,label,canUse=true,manaLabel='NO MANA'){
+// `cdCache` / `letterCache` are optional pre-resolved children so the per-frame
+// mobile HUD path does not re-run querySelector for static nodes. Every DOM
+// write is guarded by a value comparison: the cooldown text changes ~10x/s, not
+// 60x/s, so most frames now do zero DOM work here.
+window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,ratio,label,canUse=true,manaLabel='NO MANA',cdCache,stateMirror){
   if(!btn)return;
   const usable = !!ready && !!canUse;
-  btn.classList.toggle('ready', usable);
-  btn.classList.toggle('nomana', !!ready && !canUse);
-  const cd=btn.querySelector('.mCd');
+  const isNomana = !!ready && !canUse;
+  if(!stateMirror||stateMirror.ready!==usable){
+    btn.classList.toggle('ready', usable);
+    if(stateMirror)stateMirror.ready=usable;
+  }
+  if(!stateMirror||stateMirror.nomana!==isNomana){
+    btn.classList.toggle('nomana', isNomana);
+    if(stateMirror)stateMirror.nomana=isNomana;
+  }
+  const cd=cdCache||btn.querySelector('.mCd');
   const safeRatio = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
   if(cd){
     // FIX #4: use top-to-bottom clip-path reveal instead of scaleY, keep icon size fixed
     // When usable (ready) => overlay hidden => clip 100% from top
     // When cooling (ratio=1 => full overlay) => clip 0% => fully visible
     const topClip = usable ? 100 : (1 - safeRatio) * 100;
-    cd.style.transform = 'none';
-    cd.style.clipPath = `inset(${topClip}% 0 0 0)`;
+    const clip = `inset(${topClip.toFixed(1)}% 0 0 0)`;
+    if(cd.style.transform!=='none')cd.style.transform = 'none';
+    if(cd.style.clipPath!==clip)cd.style.clipPath = clip;
     // Fallback for older browsers that use -webkit-clip-path
-    cd.style.webkitClipPath = `inset(${topClip}% 0 0 0)`;
+    if(cd.style.webkitClipPath!==clip)cd.style.webkitClipPath = clip;
   }
-  if(usable){
-    btn.removeAttribute('data-cd');
-  }else if(ready && !canUse){
-    btn.setAttribute('data-cd', manaLabel);
-  }else{
-    btn.setAttribute('data-cd', label);
+  let cdAttr = null;
+  if(usable)cdAttr=null;
+  else if(isNomana)cdAttr=manaLabel;
+  else cdAttr=label;
+  if(cdAttr===null){
+    if(btn.hasAttribute('data-cd'))btn.removeAttribute('data-cd');
+  }else if(btn.getAttribute('data-cd')!==cdAttr){
+    btn.setAttribute('data-cd', cdAttr);
   }
 };
   try{if(typeof resize==='function')window.resize=resize;}catch(_){}
@@ -3031,10 +3045,21 @@ let __hpRecoverVignetteTimer = 0;
   const noBtn   = document.getElementById('npConfirmNo');
   if (!overlay || !yesBtn || !noBtn) return;
 
+  let _keydownListener = null;
   function closeDialog() {
     overlay.classList.remove('show');
     _pendingCallback = null;
+    if (_keydownListener) {
+      document.removeEventListener('keydown', _keydownListener);
+      _keydownListener = null;
+    }
   }
+  _keydownListener = (e) => {
+    if (!overlay.classList.contains('show')) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); yesBtn.click(); }
+    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+  };
+  document.addEventListener('keydown', _keydownListener);
   yesBtn.addEventListener('click', () => {
     const cb = _pendingCallback;
     closeDialog();
@@ -3042,11 +3067,6 @@ let __hpRecoverVignetteTimer = 0;
   });
   noBtn.addEventListener('click', closeDialog);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeDialog(); });
-  document.addEventListener('keydown', (e) => {
-    if (!overlay.classList.contains('show')) return;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); yesBtn.click(); }
-    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
-  });
 
   window.showConfirmDialog = function(msg, onConfirm, opts) {
     if (!overlay) { if (onConfirm) onConfirm(); return; }
@@ -3056,6 +3076,16 @@ let __hpRecoverVignetteTimer = 0;
     if (noBtn)  noBtn.textContent  = opts.noLabel  || L('NO');
     _pendingCallback = onConfirm || null;
     overlay.classList.add('show');
+    // Re-add keydown listener (removed by closeDialog) so Enter/Escape work
+    // on every dialog open, not just the first.
+    if (!_keydownListener) {
+      _keydownListener = (e) => {
+        if (!overlay.classList.contains('show')) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); yesBtn.click(); }
+        if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+      };
+      document.addEventListener('keydown', _keydownListener);
+    }
     setTimeout(() => { try { yesBtn.focus(); } catch(_) {} }, 50);
   };
 })();
@@ -3567,7 +3597,7 @@ function flashScreen(color,alpha,decay){screenFlash={color,alpha,decay};}
 
 /* ===== DPS TRACKER ===== */
 const dpsWindow=[];let currentDPS=0, _lastDpsCalcTs=0;
-function trackDPS(dmg){const now=performance.now();const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d))dpsWindow.push({t:now,d});}
+function trackDPS(dmg){const now=performance.now();if(dmg==null||typeof dmg!=='number')return;const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d)){dpsWindow.push({t:now,d});if(dpsWindow.length>1000)dpsWindow.shift();}} // reject null/undefined/NaN/Infinity/strings; cap to prevent unbounded growth
 function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.now();if(!Number.isFinite(_lastDpsCalcTs))_lastDpsCalcTs=now;if(now-_lastDpsCalcTs<250)return currentDPS;_lastDpsCalcTs=now;while(dpsWindow.length&&(!dpsWindow[0]||!Number.isFinite(dpsWindow[0].t)||now-dpsWindow[0].t>3000))dpsWindow.shift();
   currentDPS=dpsWindow.reduce((s,d)=>s+(Number.isFinite(d.d)?d.d:0),0)/3;return currentDPS;}
 
@@ -3790,11 +3820,6 @@ const MUSIC_OFFLINE_URLS=[
   'Assets/Nebula Night Drive - Heavens Above Sao Paulo.m4a',
   'Assets/Nebula Night Drive - Underground Ascendance.m4a'
 ];
-const MUSIC_FALLBACK_URLS=[
-  'Assets/Favela cyberware - sonauto.mp3',
-  'Assets/Nebula Night Drive - Heavens Above Sao Paulo - Treblo.mp3',
-  'Assets/Nebula Night Drive - Underground Ascendance - Treblo.mp3'
-];
 const MUSIC_URL=MUSIC_OFFLINE_URLS[0];
 const MUSIC_REMOTE_URLS=[MUSIC_OFFLINE_URLS[1],MUSIC_OFFLINE_URLS[2]];
 const MUSIC_MODES={MANUAL:'manual',REPEAT_ONE:'repeat-one',PLAYLIST:'playlist'};
@@ -3804,9 +3829,9 @@ const MUSIC_MODE_LABELS={
   playlist:{en:'PLAYLIST',vi:'LUÂN PHIÊN'}
 };
 const BGM_PLAYLIST=[
-  {id:'track1',title:'Favela Cyberware',titleEn:'Favela Cyberware',src:MUSIC_OFFLINE_URLS[0],fallbackSrc:MUSIC_FALLBACK_URLS[0],system:false,ready:true,status:'ready'},
-  {id:'track2',title:'Heavens Above São Paulo',titleEn:'Heavens Above São Paulo',src:MUSIC_OFFLINE_URLS[1],fallbackSrc:MUSIC_FALLBACK_URLS[1],system:false,ready:true,status:'ready'},
-  {id:'track3',title:'Underground Ascendance',titleEn:'Underground Ascendance',src:MUSIC_OFFLINE_URLS[2],fallbackSrc:MUSIC_FALLBACK_URLS[2],system:false,ready:true,status:'ready'}
+  {id:'track1',title:'Favela Cyberware',titleEn:'Favela Cyberware',src:MUSIC_OFFLINE_URLS[0],system:false,ready:true,status:'ready'},
+  {id:'track2',title:'Heavens Above São Paulo',titleEn:'Heavens Above São Paulo',src:MUSIC_OFFLINE_URLS[1],system:false,ready:true,status:'ready'},
+  {id:'track3',title:'Underground Ascendance',titleEn:'Underground Ascendance',src:MUSIC_OFFLINE_URLS[2],system:false,ready:true,status:'ready'}
 ];
 let musicMode=Object.values(MUSIC_MODES).includes(savedSettings.musicMode)?savedSettings.musicMode:MUSIC_MODES.PLAYLIST;
 let currentMusicIndex=Number.isInteger(savedSettings.musicIndex)?Math.max(0,Math.min(BGM_PLAYLIST.length-1,savedSettings.musicIndex)):0;
@@ -3857,16 +3882,11 @@ function configureMusicElement(){
   musicEl.volume=vol;
   musicEl.loop=musicMode===MUSIC_MODES.REPEAT_ONE;
   musicEl.onended=handleMusicEnded;
-  // Audio error recovery: prefer bundled .m4a, fall back to same-name .mp3 once, then skip track.
+  // Audio error recovery: skip to the next track on load failure.
+  // (The old same-name .mp3 fallback pointed at files that were never bundled,
+  // so every recovery attempt burned a guaranteed 404 before skipping.)
   musicEl.onerror=function(){
     if(!BGM_PLAYLIST||!BGM_PLAYLIST.length)return;
-    const t=BGM_PLAYLIST[currentMusicIndex]||BGM_PLAYLIST[0];
-    if(t&&t.fallbackSrc&&musicEl._lastSrcKey!==t.fallbackSrc){
-      t.src=t.fallbackSrc;t.fallbackSrc='';t.status='fallback';musicEl._lastSrcKey=null;setMusicSource(currentMusicIndex);
-      if(musicWanted&&state==='playing'&&!window.__cgIsAdPlaying&&!window.__cgAdPending)musicEl.play().catch(()=>{});
-      try{renderMusicControls&&renderMusicControls();}catch(_){}
-      return;
-    }
     if(BGM_PLAYLIST.length<2||musicEl._npErrRecovering)return;
     musicEl._npErrRecovering=true;
     setTimeout(()=>{
@@ -4087,6 +4107,10 @@ let particles,bullets,ebullets,enemies,orbs,ghosts,slashes,shocks,floaters,walls
 let bossLasers=[]; // thick boss laser beams rendered separately
 let player,cam,camShake,hitStop,spawnTimer,gameTime,waveTime,waveNum,bgPulse;
 let bossActive,bossRef,upgradeChoices,bossReward,stats,runId=0;
+// Single authoritative version — kept in sync with package.json "version"
+// and validated by CI on every build (scripts/build.js).
+const GAME_VERSION='1.0.0';
+window.GAME_VERSION=GAME_VERSION;
 let streakCount,streakTimer,firstStrike,aceWindow,aceKills;
 let cutscene,slowmo=1,zoom=1,isNight=true;
 
@@ -4156,8 +4180,13 @@ let cutscene,slowmo=1,zoom=1,isNight=true;
     get: function() { return _0xaudit('g', _0x1a2b, _0x7a8b); },
     set: function(_0xv) {
       if (!Number.isFinite(_0xv)) return; // S-CRIT-4 FIX: reject NaN/Infinity
-      // S-CRIT-4 FIX: lower per-write threshold + sliding-window rate limit.
-      if (_0xv - _0x1a2b > 5000) _0xv = _0x1a2b;
+      // BUGFIX: clamp (not reject) oversized writes. Rejecting destroyed any
+      // legitimate single reward above the threshold (boss jackpot / event
+      // bonus) while addGold still counted it into stats.goldEarned, so the
+      // stats screen showed gold the player never received. Clamping keeps
+      // the tamper rate limit intact (max +5000 per write) without silently
+      // eating legitimate income.
+      if (_0xv - _0x1a2b > 5000) _0xv = _0x1a2b + 5000;
       _0xv = _0xgoldRateLimited(_0x1a2b, Math.min(_0xv, 999999));
       _0x1a2b = _0xv; _0x7a8b = _0xa(_0xv);
     },
@@ -4168,7 +4197,9 @@ let cutscene,slowmo=1,zoom=1,isNight=true;
     get: function() { return _0xaudit('s', _0x3c4d, _0x9c0d); },
     set: function(_0xv) {
       if (!Number.isFinite(_0xv)) return;
-      if (_0xv - _0x3c4d > 10000) _0xv = _0x3c4d; // S-CRIT-4 FIX: tightened from 100000
+      // BUGFIX: clamp instead of reject so a legitimate large score award is
+      // not silently zeroed (same rationale as gold above).
+      if (_0xv - _0x3c4d > 10000) _0xv = _0x3c4d + 10000; // S-CRIT-4 FIX: tightened from 100000
       _0xv = Math.min(_0xv, 99999999);
       _0x3c4d = _0xv; _0x9c0d = _0xa(_0xv);
     },
@@ -4360,11 +4391,12 @@ function renderCraftPanel(){const grid=document.getElementById('craftGrid'),inv=
     const btn=div.querySelector('button');if(can)btn.onclick=()=>craftRecipe(r.id);grid.appendChild(div);}
 }
 let craftReturnState='playing';
-function openCraftPanel(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderCraftPanel();(document.getElementById('craftPanel')||__npNullEl).classList.add('show');syncMobileUI();}
-function closeCraftPanel(){(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');resetInput();state=craftReturnState==='playing'?'playing':'paused';if(state==='playing')resumeGame();last=performance.now();syncMobileUI();}
+function openCraftPanel(){if(!__npCanOpenGameplayPanel())return;const cp=document.getElementById('craftPanel');if(cp&&cp.classList.contains('show'))return; // already open — one interaction, one action
+craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderCraftPanel();(document.getElementById('craftPanel')||__npNullEl).classList.add('show');syncMobileUI();}
+function closeCraftPanel(){(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');resetInput();state=craftReturnState==='playing'?'playing':craftReturnState;if(state==='playing')resumeGame();else if(state==='paused'){(document.getElementById('pause')||__npNullEl).classList.add('show');syncMobileUI();}last=performance.now();syncMobileUI();}
 function craftRecipe(id){const r=CRAFT_RECIPES.find(x=>x.id===id);if(!r||!player)return;trackQuestEvent('craft',{recipe:r.id});if((turrets||[]).length>=5){floatText(player.x,player.y-32,'MAX 5','#ffd000',false);return;}if(!spendMaterials(r.cost)){SFX.nomana();floatText(player.x,player.y-32,'NO MATERIALS','#ffd000',false);renderCraftPanel();return;}
   const eng=engineerEff(),thp=Math.round((120+player.maxHp*0.6)*eng);turrets.push({type:id,x:player.x,y:player.y,hp:thp,maxHp:thp,cd:0,angle:player.angle,pulse:rand(0,TAU),target:null,healTick:0,eng});burst(player.x,player.y,'#ffd000',18,6,32);SFX.shop();window.closeCraftPanel();}
-function nearestTurretTarget(t,range){let best=null,bd=range*range;for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
+function nearestTurretTarget(t,range){let best=null,bd=range*range;const nearby=typeof gridQuery==='function'?gridQuery(t.x,t.y,range):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
 function updateTurrets(dt){if(!turrets)return;for(let i=turrets.length-1;i>=0;i--){const t=turrets[i],eng=clamp(t.eng||engineerEff(),0.5,STAT_LIMITS.engineer);t.pulse+=dt*0.1;if(t.hp<=0){burst(t.x,t.y,'#ff2b2b',12,5,22);turrets.splice(i,1);continue;}t.cd-=dt*16.67;t.healTick=(t.healTick||0)-dt*16.67;
     if(t.type==='heal'){if(t.healTick<=0){t.healTick=1000;if(dist2(t.x,t.y,player.x,player.y)<200*200&&player.hp<player.maxHp){const heal=5*eng;player.hp=Math.min(player.maxHp,player.hp+heal);floatText(player.x,player.y-32,'+'+Math.round(heal)+' HP','#16c98a',false);}}}
     else if(t.type==='laser'){const e=nearestTurretTarget(t,500);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0){t.cd=5000;const a=t.angle;tracers.push({x1:t.x,y1:t.y,a,len:Math.sqrt(dist2(t.x,t.y,e.x,e.y)),life:220,maxLife:220,col:'rgba(255,50,80,.9)',width:5});sparkLine(t.x,t.y,e.x,e.y,'#ff2b2b',10);hurtEnemy(e,player.dmg*3*eng,cos(a)*7,sin(a)*7,false,'turret');if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}SFX.rail();}}
@@ -4415,12 +4447,17 @@ let _profileSaveTimer=0;
 let __npSuppressAutoSave=false; // block unload/pagehide re-saving during hard reset
 function saveProfile(){if(__npSuppressAutoSave) return;saveJSON(STORE.shop,shopOwned);__cgSetUserData(STORE.gold,String(Math.max(0,Math.floor(gold))));__cgSetUserData(STORE.highscore,String(highScore));saveJSON(STORE.achieve,achievements);}
 function saveProfileSoon(){clearTimeout(_profileSaveTimer);if(__npSuppressAutoSave) return;_profileSaveTimer=setTimeout(saveProfile,220);}
-function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;gold+=amount;if(stats)stats.goldEarned+=amount;saveProfileSoon();}
+function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats)stats.goldEarned+=granted;saveProfileSoon();}
 function spendGold(amount){amount=Math.max(0,Math.round(amount||0));if(gold<amount)return false;gold-=amount;saveProfileSoon();return true;}
 // L-HIGH-5 FIX: clamp lvl by item.maxLvl so a tampered save (e.g. {hp_boost:99})
 // can't inflate stats beyond the intended ceiling. Also guard against NaN/negative lvl.
 function applyOwnedShopToPlayer(){
   if(!player)return;
+  // Idempotency guard: shop upgrades are applied once per player object (in
+  // newGame()). Re-applying would double-apply +=/*= bonuses (e.g. hp_boost
+  // adds +50 maxHp each time, speed_boost multiplies by 1.1 each time).
+  if(player.__shopApplied)return;
+  player.__shopApplied=true;
   for(const item of SHOP_ITEMS){
     let lvl=shopOwned[item.id]===true?1:(Number(shopOwned[item.id])||0);
     if(!Number.isFinite(lvl)||lvl<0)lvl=0;
@@ -4509,12 +4546,23 @@ function setPhase(){isNight=(waveNum%2===1);const el=document.getElementById('ph
 // Weather system
 const _weatherOverlay=document.getElementById('weatherOverlay');
 const _slowVignette=document.getElementById('slowVignette');
+// Mirror of _slowVignette's 'on' class, kept next to the node it shadows.
+// Only __npSetSlowVignette may write the class, for the same reason as the
+// low-HP vignette above.
+let __npSlowVignetteOn=null;
+function __npSetSlowVignette(on){
+  on=!!on;
+  if(__npSlowVignetteOn===on)return;
+  _slowVignette.classList.toggle('on',on);
+  __npSlowVignetteOn=on;
+}
 let _prevWeather='';
 const WEATHER_NAMES={clear:'WEATHER CLEAR',rain:'NEON RAIN',fog:'DENSE FOG',storm:'ION STORM',meteor:'METEOR STORM',snow:'SNOWFALL',blizzard:'BLIZZARD',thunderstorm:'THUNDERSTORM',acidrain:'ACID RAIN'};
 function weatherColor(w){return w==='acidrain'?'#7bd13a':(w==='snow'||w==='blizzard'?'#bff7ff':(w==='thunderstorm'||w==='storm'?'#8dfcff':'#1fb6c9'));}
 function weatherDamage(amount){if(!player||amount<=0)return;if(player.shield>0){const a=Math.min(player.shield,amount);player.shield-=a;amount-=a;}if(amount>0){player.hp-=amount;stats.dmgTaken+=amount;waveDmgTaken+=amount;if(player.hp<=0)die();}}
 function weatherLightningStrike(x,y){x=clamp(x,60,WORLD-60);y=clamp(y,60,WORLD-60);lightningFlash=Math.max(lightningFlash,0.75);flashScreen('#dff8ff',0.22,0.04);ring(x,y,'#8dfcff',10,145,22);burst(x,y,'#8dfcff',28,10,36);tracers.push({x1:x,y1:Math.max(0,y-700),a:PI/2,len:700,life:180,maxLife:180,col:'rgba(210,250,255,.95)',width:7});shake(11);SFX.rail();
-  if(player&&dist2(player.x,player.y,x,y)<115*115&&player.iframe<=0)damagePlayer(16);
+  if(!player)return; // defensive null guard — skip damage logic without player
+  if(dist2(player.x,player.y,x,y)<115*115&&player.iframe<=0)damagePlayer(16);
   for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(dist2(e.x,e.y,x,y)<150*150){hurtEnemy(e,player.dmg*1.6,0,0,false);if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}}}}
 function updateWeather(dt){
   weatherTimer-=dt*16.67;if(lightningFlash>0)lightningFlash=Math.max(0,lightningFlash-dt*0.06);
@@ -4541,9 +4589,9 @@ function updateWeather(dt){
   if(weather!==_prevWeather){_prevWeather=weather;_weatherOverlay.className='';
     if(['rain','storm','thunderstorm','acidrain','snow','blizzard','fog'].includes(weather))_weatherOverlay.classList.add(weather);
     if(state==='playing'&&weather!=='clear')showBanner(TT(WEATHER_NAMES[weather]||'ANOMALY'),weatherColor(weather));if(player)setPhase();}
-  if(weather==='thunderstorm'&&Math.random()<0.0022*dt){const a=rand(0,TAU),r=rand(80,460);weatherLightningStrike(player.x+cos(a)*r,player.y+sin(a)*r);} 
+  if(player&&weather==='thunderstorm'&&Math.random()<0.0022*dt){const a=rand(0,TAU),r=rand(80,460);weatherLightningStrike(player.x+cos(a)*r,player.y+sin(a)*r);} 
   // P-HIGH-2 FIX: use getParticle() pool instead of pushing a new object literal each tick.
-  if(weather==='acidrain'&&state==='playing'){weatherDamage(0.012*dt);if(Math.random()<0.02*dt&&particles.length<capP()){const p=getParticle();p.x=player.x+rand(-18,18);p.y=player.y-rand(6,28);p.vx=rand(-.4,.4);p.vy=rand(.2,1);p.life=18;p.maxLife=18;p.color='#7bd13a';p.r=2;p.spark=true;particles.push(p);}}
+  if(player&&weather==='acidrain'&&state==='playing'){weatherDamage(0.012*dt);if(Math.random()<0.02*dt&&particles.length<capP()){const p=getParticle();p.x=player.x+rand(-18,18);p.y=player.y-rand(6,28);p.vx=rand(-.4,.4);p.vy=rand(.2,1);p.life=18;p.maxLife=18;p.color='#7bd13a';p.r=2;p.spark=true;particles.push(p);}}
 }
 
 /* ===== RANDOM WAVE EVENTS ===== */
@@ -4551,7 +4599,7 @@ let eventType='none',eventTimer=0,eventCooldown=25000;
 const EVENT_NAMES={meteor:'METEOR STORM',loot:'LOOT RUSH',frenzy:'FRENZY WAVE',dark:'DARK ZONE',elite:'ELITE SURGE'};
 function startEvent(type){eventType=type;eventTimer=rand(16000,24000);showBanner(TT(EVENT_NAMES[type]||'ANOMALY'),'#ffd000');flashScreen(type==='dark'?'#100020':'#ffd000',0.12,0.02);if(type==='dark')weather='fog';if(type==='elite')eliteChance=Math.min(0.38,eliteChance+0.12);}
 function spawnMeteor(x,y,hostile=true){if(hazards.length>8)return;hazards.push({x:clamp(x,80,WORLD-80),y:clamp(y,80,WORLD-80),r:rand(70,120),type:'meteor',life:1450,delay:950,pulse:0,hostile});}
-function updateWaveEvent(dt){const ms=dt*16.67;if(eventTimer>0){eventTimer-=ms;if(eventType==='dark')weather='fog';if(eventType==='meteor'&&Math.random()<0.026*dt)spawnMeteor(player.x+rand(-520,520),player.y+rand(-360,360),true);if(eventType==='loot'&&Math.random()<0.006*dt)spawnPickup(player.x+rand(-450,450),player.y+rand(-320,320));if(eventTimer<=0){showBanner(TT('EVENT CLEARED'),'#16c98a');eventType='none';eventCooldown=rand(42000,65000);}}
+function updateWaveEvent(dt){const ms=dt*16.67;if(eventTimer>0){eventTimer-=ms;if(eventType==='dark')weather='fog';if(player&&eventType==='meteor'&&Math.random()<0.026*dt)spawnMeteor(player.x+rand(-520,520),player.y+rand(-360,360),true);if(player&&eventType==='loot'&&Math.random()<0.006*dt)spawnPickup(player.x+rand(-450,450),player.y+rand(-320,320));if(eventTimer<=0){showBanner(TT('EVENT CLEARED'),'#16c98a');eventType='none';eventCooldown=rand(42000,65000);}}
   else if(!bossActive){eventCooldown-=ms;if(eventCooldown<=0){const pool=['meteor','loot','frenzy','dark','elite'];startEvent(pool[randi(0,pool.length)]);}}}
 
 // Hazard zones
@@ -4593,8 +4641,8 @@ const QUEST_POOL={
 let questSystem={main:null,side:[],completed:0,nextId:0};
 function questDiffScale(){const D=DIFF[difficulty]||DIFF[1];const base=1+(waveNum-1)*0.12+(gameTime/60000)*0.08+questSystem.completed*0.05;return base*D.spawn;}
 function calcQuestCount(q){return Math.max(1,Math.floor(q.base*questDiffScale()*q.scale));}
-function generateQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.req||q.req());const mainPool=pool.filter(q=>q.main);const sidePool=pool.filter(q=>!q.main);const pick=(arr)=>{const q=arr[randi(0,arr.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:q.main,title:questTitle(q.id),reward:questReward(q)};};
-  const q=pick(mainPool);return q;}
+function generateQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.req||q.req());const mainPool=pool.filter(q=>q.main);if(!mainPool.length)return null;const pick=(arr)=>{const q=arr[randi(0,arr.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:q.main,title:questTitle(q.id),reward:questReward(q)};};
+  return pick(mainPool);}
 function generateSideQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.main&&(!q.req||q.req()));if(!pool.length)return null;return generateSideQuestFrom(pool);}
 function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:false,title:questTitle(q.id),reward:questReward(q)};}
 function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
@@ -4602,7 +4650,18 @@ function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main
 function trackQuestEvent(type,payload){if(!questSystem)return;const advance=(q)=>{if(!q||q.completed)return;if(q.type!==type)return;if(type==='kill'){if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;else if(q.target==='elite'&&payload.elite)q.progress++;else if(q.target==='miniboss'&&payload.miniboss)q.progress++;else if(q.target==='boss'&&payload.boss)q.progress++;else if(q.target==='skill'&&payload.skill)q.progress++;}else if(type==='dash'){if(q.target==='use'&&payload.use)q.progress++;if(q.target==='hit'&&payload.hit)q.progress++;}else if(type==='skill_use'&&q.target==='any'){q.progress+=payload.count||1;}else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;else if(type==='craft'&&q.target===payload.recipe)q.progress++;else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;checkQuestComplete(q);};if(questSystem.main)advance(questSystem.main);questSystem.side.forEach(advance);updateQuestUI();}
 const __npQuestTimers=new Set();
 function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
-function checkQuestComplete(q){if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);if(q.main)questSystem.main=generateQuest();else questSystem.side=questSystem.side.filter(x=>x!==q);if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}updateQuestUI();},1200);__npQuestTimers.add(tid);}}
+function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}
+// Replace a finished quest with a fresh one and refill the side-quest slots.
+// Extracted so restoreRunSnapshot() can finish a replacement that was still
+// pending when the run was saved - the rewards were already granted inside
+// checkQuestComplete(), so this must never re-award them.
+function __npReplaceCompletedQuest(q){
+  if(!questSystem)return;
+  if(q&&q.main)questSystem.main=generateQuest();
+  else if(q)questSystem.side=questSystem.side.filter(x=>x!==q);
+  if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}
+  updateQuestUI();
+}
 function updateQuestUI(){const el=document.getElementById('questWidget');if(!el)return;el.innerHTML='';const items=[];if(questSystem.main)items.push(questSystem.main);items.push(...questSystem.side);for(const q of items){if(!q||q.completed)continue;const pct=Math.min(100,(q.progress/q.total)*100);const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');div.innerHTML='<div class="qTitle">'+q.title+'</div>'+(q.main?'MAIN':'SIDE')+' · '+q.progress+'/'+q.total+'<div class="qBarWrap"><div class="qBarFill" style="width:'+pct+'%"></div></div>';if(q.reward.xp>0||Object.keys(q.reward.mats).length){const rw=[];if(q.reward.xp>0)rw.push('+'+Math.round(q.reward.xp)+' XP');for(const[id,n] of Object.entries(q.reward.mats)){if(n>0)rw.push(TT(MATERIALS[id].name)+' +'+n);}div.innerHTML+='<div class="qReward">'+rw.join(' · ')+'</div>';}el.appendChild(div);}}
 function setQuestPanelOpen(open){const el=document.getElementById('questWidget'),btn=document.getElementById('questToggle');if(!el||!btn)return;el.classList.toggle('open',!!open);btn.textContent=open?'>':'<';btn.setAttribute('aria-expanded',open?'true':'false');}
 function initQuestSystem(){__npClearQuestTimers();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
@@ -4652,7 +4711,6 @@ function renderArtifacts(){
 }
 
 function newGame(){
-  applyArtifacts();
   runId++;
   window.__advTwisters = undefined;
   // L-HIGH-8 + M-HIGH-3 FIX: clear transition / pending-save / adv-spawn state
@@ -4664,15 +4722,28 @@ function newGame(){
   if(typeof SceneManager!=='undefined'){SceneManager.nextState=null;SceneManager.onCommit=null;SceneManager.duration=0;}
   if(window.__bossTimeouts&&window.__bossTimeouts.length){for(const id of window.__bossTimeouts){try{clearTimeout(id);}catch(_){}}window.__bossTimeouts.length=0;}
   if(window.__cgAdTimers&&window.__cgAdTimers.length){for(const id of window.__cgAdTimers){try{clearTimeout(id);}catch(_){}}window.__cgAdTimers.length=0;}
+  // Clear quest-completion timers so they don't fire into the new run (cross-run leak fix)
+  __npClearQuestTimers();
   // Reset adventure-mode spawn flags so bosses don't carry over between runs.
   window.__advBoss1Spawned=false;
   window.__advBoss2Spawned=false;
+  // Drop any boss-resume request left over from a previous save. If the player
+  // continues an unfinished Adventure boss, pauses before the next gameplay
+  // update, and then starts a fresh run, the request would otherwise still be
+  // queued and the new run's first update would spawn a boss immediately -
+  // before it has progressed far enough to deserve one. restoreRunSnapshot()
+  // re-arms this after newGame() returns, so Continue still works.
+  window.__npResumeBoss=0;
   window.__advUFOActive=false;
   window.__advUFOState=null;
   // Reset pity-counter state used by material drop balancing.
   if(typeof __npMaterialPityKills!=='undefined')__npMaterialPityKills=0;
   if(typeof __npMaterialPityAcc!=='undefined')__npMaterialPityAcc=0;
   try{if(typeof __npSaveIdleId!=='undefined'&&__npSaveIdleId!=null&&'cancelIdleCallback'in window)cancelIdleCallback(__npSaveIdleId);if(typeof __npSaveTimeoutId!=='undefined'&&__npSaveTimeoutId!=null)clearTimeout(__npSaveTimeoutId);if(typeof __npSaveQueued!=='undefined')__npSaveQueued=false;}catch(_){}
+  // Cancel any pending cross-cutting timers so they cannot fire into the new run.
+  if(typeof __npChromaTimer!=='undefined'&&window.__npChromaTimer){try{clearTimeout(window.__npChromaTimer);}catch(_){}window.__npChromaTimer=null;}
+  if(typeof __orientTimers!=='undefined'&&__orientTimers.length){for(const t of __orientTimers){try{clearTimeout(t);}catch(_){}}__orientTimers.length=0;}
+  if(typeof _profileSaveTimer!=='undefined'&&_profileSaveTimer){try{clearTimeout(_profileSaveTimer);}catch(_){}_profileSaveTimer=0;}
   initQuestSystem();
   particles=[];bullets=[];ebullets=[];enemies=[];orbs=[];ghosts=[];slashes=[];shocks=[];floaters=[];tracers=[];hazards=[];pickups=[];turrets=[];bossLasers=[];
   // Clear object pools to avoid carrying stale references / heavy state across runs
@@ -4707,12 +4778,68 @@ function newGame(){
     if(advBadges.mutated>0){player.maxHp*=(1+advBadges.mutated*0.15);player.hp=player.maxHp;player.dmg*=(1+advBadges.mutated*0.15);}
     if(advBadges.sahara>0){player.speed*=(1+advBadges.sahara*0.15);player.dodge=clamp((player.dodge||0)+advBadges.sahara*0.15,0,STAT_LIMITS.dodge);}
   }
+  // Apply unlocked artifact buffs (mutated core, sahara eye) to the fresh player.
+  // BUG FIX: applyArtifacts was defined but never called — artifact buffs never took effect.
+  try{applyArtifacts();}catch(_){}
   window.setWeapon('gun');setPhase();(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
 }
 
 let frameShakeX=0,frameShakeY=0;
-function w2sx(x){try{const cx=cam&&Number.isFinite(cam.x)?cam.x:0;const z=Number.isFinite(zoom)?zoom:1;const v=Number.isFinite(x)?x:cx;const out=(v-cx)*z+VW/2+(Number.isFinite(frameShakeX)?frameShakeX:0);return Number.isFinite(out)?out:VW/2;}catch(_){return VW/2;}}
-function w2sy(y){try{const cy=cam&&Number.isFinite(cam.y)?cam.y:0;const z=Number.isFinite(zoom)?zoom:1;const v=Number.isFinite(y)?y:cy;const out=(v-cy)*z+VH/2+(Number.isFinite(frameShakeY)?frameShakeY:0);return Number.isFinite(out)?out:VH/2;}catch(_){return VH/2;}}
+// World -> screen transform.
+//
+// These are the hottest functions in the renderer: they are called for every
+// enemy, ghost, bullet, particle and HUD marker - several hundred times per
+// frame in a busy wave. The previous implementation re-derived the same four
+// constants (cam.x, cam.y, zoom, frameShake) on EVERY call, each guarded by its
+// own Number.isFinite, and wrapped the whole thing in try/catch. Profiling put
+// w2sx+w2sy at ~12.5% of total combat time.
+//
+// The camera, zoom and shake are written during update(), then used by both the
+// game logic and the renderer, so the coefficients are refreshed once at the
+// start of each frame (__npW2SDirty is set in tickGame) and every transform
+// afterwards is two multiplies and two adds. The finite guards still run, but
+// once per frame instead of once per call.
+let __npW2Sx=1,__npW2Sox=VW/2,__npW2Sy=1,__npW2Soy=VH/2;
+// Viewport bounds in world units, derived from cam/zoom/VW/VH. Used by vis()
+// (called per enemy/particle every frame) so those calls stop re-deriving them.
+let __npViewL=-Infinity,__npViewR=Infinity,__npViewT=-Infinity,__npViewB=Infinity;
+// Invalidation flag. cam/zoom/VW/VH are module-level and written from many
+// places, so instead of hunting every writer we recompute at most once per
+// frame: tickGame() sets __npW2SDirty=true and the first transform call in the
+// frame refreshes the cache. Subsequent calls are pure arithmetic. (An earlier
+// version compared all five inputs on every call - that cost more than the work
+// it saved and profiling showed it at 11% of frame time.)
+let __npW2SDirty=true;
+function __npViewRefresh(){
+  const z=Number.isFinite(zoom)?zoom:1;
+  const cx=cam&&Number.isFinite(cam.x)?cam.x:0;
+  const cy=cam&&Number.isFinite(cam.y)?cam.y:0;
+  const sx=Number.isFinite(frameShakeX)?frameShakeX:0;
+  const sy=Number.isFinite(frameShakeY)?frameShakeY:0;
+  __npW2Sx=z;__npW2Sox=VW/2-cx*z+sx;
+  __npW2Sy=z;__npW2Soy=VH/2-cy*z+sy;
+  // The viewport bounds need a strictly positive zoom: the visible half-width is
+  // VW/2/z, so z===0 would make it Infinity and vis() would call everything
+  // on-screen. w2s() historically accepted any finite zoom while vis() required
+  // a positive one; keep that distinction rather than quietly loosening vis().
+  const zv=z>0?z:1;
+  const hw=VW/2/zv, hh=VH/2/zv;
+  __npViewL=cx-hw;__npViewR=cx+hw;__npViewT=cy-hh;__npViewB=cy+hh;
+  __npW2SDirty=false;
+}
+__npViewRefresh();
+function w2sx(x){
+  if(__npW2SDirty)__npViewRefresh();
+  const v=Number.isFinite(x)?x:0;
+  const out=v*__npW2Sx+__npW2Sox;
+  return out>=0||out<0?out:VW/2; // NaN-safe: both comparisons false for NaN
+}
+function w2sy(y){
+  if(__npW2SDirty)__npViewRefresh();
+  const v=Number.isFinite(y)?y:0;
+  const out=v*__npW2Sy+__npW2Soy;
+  return out>=0||out<0?out:VH/2;
+}
 const mouse={x:VW/2,y:VH/2,down:false,trail:[]};
 
 const minimapCv=document.getElementById('minimap');
@@ -4739,7 +4866,15 @@ function syncElementDisplays() {
     }
   }
   const showMobile = mobileMode && state === 'playing' && !panelOpen;
-  if(ui) ui.style.display = showMobile ? 'block' : 'none';
+  if(ui){
+    ui.style.display = showMobile ? 'block' : 'none';
+    // Keep aria-hidden in sync with what is actually reachable. It was
+    // hard-coded to "true" in the markup and never cleared, so assistive tech
+    // (and Playwright's visibility check) treated the visible in-game mobile
+    // controls as hidden.
+    const ariaHidden = showMobile ? 'false' : 'true';
+    if(ui.getAttribute('aria-hidden') !== ariaHidden) ui.setAttribute('aria-hidden', ariaHidden);
+  }
   
   const hud = document.getElementById('hud');
   const bars = document.getElementById('bars');
@@ -4776,10 +4911,16 @@ function syncPlatformButtons(){
   // Clean submission build: leaderboard UI is removed until CrazyGames enables it.
 }
 
+// Cached once; called from syncUIState() every frame. Previously 1 DOM query +
+// 1 classList + 2 attribute/style writes per frame with unchanged values.
+const __npSplashEl=document.getElementById('splash');
+let __npSplashActive=null;
 function syncSplashVisibility(){
-  const splash=document.getElementById('splash');
+  const splash=__npSplashEl;
   if(!splash) return;
   const active = state === 'menu';
+  if(active===__npSplashActive) return;
+  __npSplashActive=active;
   splash.classList.toggle('hide', !active);
   splash.setAttribute('aria-hidden', active ? 'false' : 'true');
   splash.style.pointerEvents = active ? '' : 'none';
@@ -4807,15 +4948,57 @@ const __npPanels = (function(){
 const __npMobileUI = document.getElementById('mobileUI');
 let __npLastDataState = null;
 let __npLastPanelOpen = false;
-function syncUIState(){
-  let panelOpen = false;
+// syncUIState() runs on EVERY frame. classList.toggle/setAttribute are DOM
+// mutations even when the resulting state is identical, and each one dirties
+// style recalculation for the whole document — the most expensive per-frame
+// work in this game outside of canvas painting. Guard on the observed value so
+// a steady frame performs zero mutations.
+let __npLastGameCursor=null,__npLastPanelOpenClass=null,__npLastMobileOverlayHidden=null;
+// Panel visibility cache. Scanning 8 panels with classList.contains() on every
+// frame cost 8 DOM calls/frame forever. Panels only change on user input, so we
+// rescan when recorded state changes (see notePanelVisibility below) and expose
+// a forced rescan for tests.
+let __npPanelOpenCached = false;
+function __npRescanPanelVisibility(){
+  let open = false;
   for (let i = 0; i < __npPanels.length; i++) {
-    if (__npPanels[i].classList.contains('show')) { panelOpen = true; break; }
+    if (__npPanels[i].classList.contains('show')) { open = true; break; }
   }
-  document.body.classList.toggle('game-cursor',!mobileMode&&state==='playing'&&!panelOpen);
-  document.body.classList.toggle('panel-open', panelOpen || state==='paused');
-  if(__npMobileUI){__npMobileUI.style.opacity=panelOpen?'0':'';__npMobileUI.style.pointerEvents=panelOpen?'none':'';}
-  document.body.setAttribute('data-state',state);
+  __npPanelOpenCached = open;
+  return open;
+}
+// Panels are opened/closed through classList in ~40 places, so the cache is
+// kept exact with a MutationObserver on the `class` attribute of the tracked
+// panels. Observer callbacks run as a microtask at the end of the task that
+// mutated the DOM, which is always before the next animation frame — so the
+// next syncUIState() sees the correct value without scanning every frame.
+(function observePanelVisibility(){
+  const targets = __npPanels.slice();
+  if (typeof MutationObserver === 'function') {
+    const obs = new MutationObserver(function (records) {
+      for (let i = 0; i < records.length; i++) {
+        if (records[i].attributeName === 'class') { __npRescanPanelVisibility(); return; }
+      }
+    });
+    for (const el of targets) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+  __npRescanPanelVisibility();
+})();
+function syncUIState(){
+  const panelOpen = __npPanelOpenCached;
+  const body=document.body;
+  const wantCursor=!mobileMode&&state==='playing'&&!panelOpen;
+  if(wantCursor!==__npLastGameCursor){body.classList.toggle('game-cursor',wantCursor);__npLastGameCursor=wantCursor;}
+  const wantPanelOpen=panelOpen||state==='paused';
+  if(wantPanelOpen!==__npLastPanelOpenClass){body.classList.toggle('panel-open',wantPanelOpen);__npLastPanelOpenClass=wantPanelOpen;}
+  if(__npMobileUI){
+    if(panelOpen!==__npLastMobileOverlayHidden){
+      __npMobileUI.style.opacity=panelOpen?'0':'';
+      __npMobileUI.style.pointerEvents=panelOpen?'none':'';
+      __npLastMobileOverlayHidden=panelOpen;
+    }
+  }
+  if(body.getAttribute('data-state')!==state)body.setAttribute('data-state',state);
   syncSplashVisibility();
   if(__npLastDataState!==state || __npLastPanelOpen!==panelOpen){
     __npLastDataState=state;
@@ -4872,7 +5055,7 @@ for(const v of [30,60,90,120]){
   const b=document.getElementById('fpsCap'+v);if(!b)continue;
   b.onclick=()=>setFpsCap(v);
 }
-function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));if(typeof requestResize==='function')requestResize();const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
+function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));try{if(typeof requestResize==='function')requestResize();}catch(_){}/* native Chrome embedded-sizing API; throws outside an embedded context */const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
 function updateSettingsButtons(){
   const lpBtn=document.getElementById('mobileLowPerfToggle');if(lpBtn){lpBtn.textContent=TT(mobileLowPerf?'LOW PERF ON':'LOW PERF OFF');lpBtn.classList.toggle('on',mobileLowPerf);lpBtn.style.display=mobileMode?'inline-block':'none';}
   const mS=document.getElementById('mCombatSettingsRow');if(mS){mS.style.display=mobileMode?'flex':'none';}
@@ -4891,13 +5074,27 @@ function updateSettingsButtons(){
 }
 window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();
 
-function updateComboUI(){const w=document.getElementById('comboWidget');const t=document.getElementById('comboTxt');const f=document.getElementById('comboFill');
-  if(comboState.count<=0){w.classList.remove('show');comboState.display=0;return;}
-  w.classList.add('show');t.textContent='COMBO x'+comboState.count;
-  if(comboState.count>=10)t.style.color='#ff2b2b';
-  else if(comboState.count>=5)t.style.color='#ff7b00';
-  else t.style.color='#ffd000';
-  f.style.transform='scaleX('+clamp(comboState.timer/5000,0,1)+')';}
+// Cached once: previously this ran 4 getElementById calls + 2 classList writes +
+// 2 style writes on EVERY frame of every run, even with no combo active.
+const __npComboWidget=document.getElementById('comboWidget');
+const __npComboTxt=document.getElementById('comboTxt');
+const __npComboFill=document.getElementById('comboFill');
+let __npComboShown=false,__npComboText=null,__npComboColor=null,__npComboTransform=null;
+let __npComboWidgetHasShow=false; // mirror of __npComboWidget.classList.contains('show')
+function updateComboUI(){
+  const w=__npComboWidget,t=__npComboTxt,f=__npComboFill;
+  if(!w||!t||!f)return;
+  if(comboState.count<=0){
+    if(__npComboShown){w.classList.remove('show');__npComboShown=false;__npComboWidgetHasShow=false;}
+    comboState.display=0;return;
+  }
+  if(!__npComboShown){w.classList.add('show');__npComboShown=true;__npComboWidgetHasShow=true;}
+  const txt='COMBO x'+comboState.count;
+  if(txt!==__npComboText){t.textContent=txt;__npComboText=txt;}
+  const col=comboState.count>=10?'#ff2b2b':(comboState.count>=5?'#ff7b00':'#ffd000');
+  if(col!==__npComboColor){t.style.color=col;__npComboColor=col;}
+  const tr='scaleX('+clamp(comboState.timer/5000,0,1).toFixed(3)+')';
+  if(tr!==__npComboTransform){f.style.transform=tr;__npComboTransform=tr;}}
 function registerComboKill(){if(comboState.timer>0){comboState.count++;}else{comboState.count=1;comboState.shownBanners.clear();}
   comboState.timer=5000;comboState.flash=900;comboState.display=1000;
   if(comboState.count>stats.maxCombo)stats.maxCombo=comboState.count;
@@ -5005,7 +5202,7 @@ function setupTouchStick(el, onChange, onRelease, fireStick){
   },{passive:true});
 }
 function bindHoldButton(el, fn){let down=false, pid=null;const fire=(ev)=>{if(!mobileMode||window.__cgIsAdPlaying||window.__cgAdPending||window.__cgInputLocked||window.__cgResuming||state!=='playing')return;if(down)return;down=true;pid=ev.pointerId;el.setPointerCapture(ev.pointerId);fn();ev.preventDefault();};
-  el.addEventListener('pointerdown',fire);const up=(ev)=>{if(ev.pointerId!==pid)return;down=false;pid=null;ev.preventDefault();};
+  el.addEventListener('pointerdown',fire);const up=(ev)=>{if(ev.pointerId!==pid)return;try{el.releasePointerCapture(ev.pointerId);}catch(_){}down=false;pid=null;ev.preventDefault();};
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',()=>{down=false;pid=null;});}
 let minimapFrame=0;
 function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
@@ -5105,9 +5302,18 @@ addEventListener('keydown', e => {
   if (isEditableTarget(e.target)) return;
   if (e.isComposing || e.key==='Process' || e.keyCode===229 || __npCompositionActive) return;
   const k = keyId(e);
-  if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending || __npTransitionGameplayHold || transitionTimer > 0) {
+  if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) {
     if(k!=='escape') e.preventDefault();
     return;
+  }
+  if (__npTransitionGameplayHold || transitionTimer > 0) {
+    // Gameplay keys stay blocked while the scene transition plays, but the UI
+    // keys must still work: pauseGame()/resumeGame() and the panel openers all
+    // settle the transition themselves. Without this, the first ESC/B/K/TAB
+    // pressed after the HUD appears was silently dropped.
+    const uiKey = k === 'escape' || k === 'b' || k === 'k' || k === 'tab';
+    if(!uiKey) e.preventDefault();
+    if(!uiKey) return;
   }
   if (mobileMode || !k) return;
   if (isGameKey(k)) e.preventDefault();
@@ -5200,8 +5406,9 @@ const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.onclick=
 document.querySelectorAll('.gfxBtn').forEach(b=>b.onclick=()=>{GFX=+b.dataset.g;window.updateSettingsButtons();window.saveSettings();});
 document.getElementById('resumeBtn').onclick=window.resumeGame;
 document.getElementById('menuBtn').onclick=()=>{(document.getElementById('pause')||__npNullEl).classList.remove('show');window.backToMenu();};
-document.getElementById('shopBtn').onclick=()=>{(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');};
-let shopFrom='menu';document.getElementById('shopBack').onclick=()=>{(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');if(shopFrom==='game'){resumeGame();}else if(state==='paused')(document.getElementById('pause')||__npNullEl).classList.add('show');else (document.getElementById('splash')||__npNullEl).classList.remove('behind');syncMobileUI();};
+// Pause-panel shop: remember we came from pause so shopBack can return there.
+document.getElementById('shopBtn').onclick=()=>{shopFrom='pause';(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();};
+let shopFrom='menu';document.getElementById('shopBack').onclick=()=>{(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');if(shopFrom==='game'){resumeGame();}else if(shopFrom==='pause'){(document.getElementById('pause')||__npNullEl).classList.add('show');}else if(state==='paused'){(document.getElementById('pause')||__npNullEl).classList.add('show');}else (document.getElementById('splash')||__npNullEl).classList.remove('behind');syncMobileUI();};
 let settingsFrom='menu';
 document.getElementById('pSettingsBtn').onclick=()=>{settingsFrom='pause';(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.add('show');};
 document.getElementById('menuShopBtn').onclick=()=>{window.initAudio();if(!player)window.newGame();(document.getElementById('splash')||__npNullEl).classList.add('behind');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');settingsFrom='menu';shopFrom='menu';};
@@ -5221,24 +5428,20 @@ const restartBtn=document.getElementById('restartBtn');if(restartBtn)restartBtn.
 const shopBtn=document.getElementById('shopBtn');if(shopBtn)shopBtn.onclick=()=>window.openShopFromGame();
 const pSettingsBtn=document.getElementById('pSettingsBtn');if(pSettingsBtn)pSettingsBtn.onclick=()=>{settingsFrom='pause';(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.add('show');};
 const pStatsBtn=document.getElementById('pStatsBtn');if(pStatsBtn)pStatsBtn.onclick=()=>window.openStatPanel();
-// HUD quick buttons during gameplay. These were only styled in the HTML, but
-// never bound after the broken final patch was removed, so clicking SHOP/CRAFT/STATS
-// while playing did nothing.
-const hudShopBtn=document.getElementById('hudShopBtn');
-if(hudShopBtn){
-  hudShopBtn.onclick=(e)=>{e&&e.preventDefault&&e.preventDefault();window.openShopFromGame&&window.openShopFromGame();};
-  hudShopBtn.addEventListener('pointerup',(e)=>{e.preventDefault();window.openShopFromGame&&window.openShopFromGame();},{passive:false});
+// HUD quick buttons during gameplay. Bound once: click handles keyboard
+// activation (Enter/Space on focused button) and normal mouse clicks; pointerup
+// covers touch without the 300ms tap delay. Each openFn is idempotent
+// (re-entrancy guards in openShopFromGame/openCraftPanel/openStatPanel), so
+// double-fire from pointerup+click on the same tap is harmless.
+function bindHudPanelBtn(el, openFn){
+  if(!el||!openFn)return;
+  const activate=(e)=>{e.preventDefault();e.stopPropagation();openFn();};
+  el.addEventListener('pointerup',activate,{passive:false});
+  el.addEventListener('click',activate,{passive:false});
 }
-const hudCraftBtn=document.getElementById('hudCraftBtn');
-if(hudCraftBtn){
-  hudCraftBtn.onclick=(e)=>{e&&e.preventDefault&&e.preventDefault();window.openCraftPanel&&window.openCraftPanel();};
-  hudCraftBtn.addEventListener('pointerup',(e)=>{e.preventDefault();window.openCraftPanel&&window.openCraftPanel();},{passive:false});
-}
-const hudStatBtn=document.getElementById('hudStatBtn');
-if(hudStatBtn){
-  hudStatBtn.onclick=(e)=>{e&&e.preventDefault&&e.preventDefault();window.openStatPanel&&window.openStatPanel();};
-  hudStatBtn.addEventListener('pointerup',(e)=>{e.preventDefault();window.openStatPanel&&window.openStatPanel();},{passive:false});
-}
+bindHudPanelBtn(document.getElementById('hudShopBtn'),window.openShopFromGame);
+bindHudPanelBtn(document.getElementById('hudCraftBtn'),window.openCraftPanel);
+bindHudPanelBtn(document.getElementById('hudStatBtn'),window.openStatPanel);
 document.getElementById('musicToggle').onclick=()=>window.toggleMusic();
 document.querySelectorAll('.musicModeBtn').forEach(b=>b.onclick=()=>window.setMusicMode(b.dataset.mode));
 document.getElementById('autoToggle').onclick=()=>{autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();};
@@ -5490,13 +5693,35 @@ function setWeapon(w){if(!player)return;if(w==='rocket'&&!player.rocketUnlocked)
   try{const ss=document.getElementById('slotSword');if(ss)ss.classList.toggle('active',w==='sword');}catch(_){}
   try{const srk=document.getElementById('slotRocket');if(srk)srk.classList.toggle('active',w==='rocket');}catch(_){}
   try{const sr=document.getElementById('slotRail');if(sr)sr.classList.toggle('active',w==='rail');}catch(_){}}
-function toggleWeapon(){
-  const weapons=['gun','sword'];
+function toggleWeapon(){if(!player)return;const weapons=['gun','sword'];
   if(player.rocketUnlocked)weapons.push('rocket');if(player.railUnlocked)weapons.push('rail');
   const idx=(weapons.indexOf(player.weapon)+1)%weapons.length;
   window.setWeapon(weapons[idx]);}
-function openShopFromGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;shopFrom='game';state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();}
-function pauseGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;state='paused';mouse.down=false;resetInput();const s=Math.floor(gameTime/1000);document.getElementById('pauseStats').innerHTML=`${L('WAVE')} <span>${waveNum}</span> · ${TT('TIME')} <span>${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}</span><br>${TT('SCORE')} <span>${score}</span> · ${TT('LEVEL')} <span>${player.level}</span> · ${TT('KILLS')} <span>${stats.kills}</span> · ${TT('GOLD')} <span>${gold}</span>`;
+function openShopFromGame(){if(!__npCanOpenGameplayPanel())return;const sp=document.getElementById('shopPanel');if(state==='paused'&&sp&&sp.classList.contains('show')&&shopFrom==='game')return; // already open from gameplay — one interaction, one action
+shopFrom='game';state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');window.renderShop();(document.getElementById('shopPanel')||__npNullEl).classList.add('show');syncMobileUI();}
+// A run enters state 'playing' at the START of its entry transition, so the HUD
+// is interactive while __npTransitionGameplayHold/transitionTimer are still set.
+// Panel openers used to bail out for that whole window, silently dropping the
+// first tap (the Playwright "HUD panels open once per tap" spec hit this).
+// Settle the transition instead of ignoring the input.
+function __npSettleTransitionForUI(){
+  if(__npTransitionGameplayHold||transitionTimer>0){transitionTimer=0;__npTransitionGameplayHold=false;formWipe=null;SceneManager.commit();}
+}
+function __npCanOpenGameplayPanel(){
+  if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending)return false;
+  if(!player||state==='levelup'||state==='dead'||state==='menu')return false;
+  __npSettleTransitionForUI();
+  return true;
+}
+function pauseGame(){
+  if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending)return;
+  if(!player)return;
+  // A run starts in state 'playing' while its 1200 ms entry transition is still
+  // playing. Input was previously ignored for that window, so pressing ESC right
+  // after the HUD appeared did nothing at all. Finish the entry transition
+  // instead of dropping the keypress.
+  __npSettleTransitionForUI();
+  state='paused';mouse.down=false;resetInput();const s=Math.floor(gameTime/1000);document.getElementById('pauseStats').innerHTML=`${L('WAVE')} <span>${waveNum}</span> · ${TT('TIME')} <span>${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}</span><br>${TT('SCORE')} <span>${score}</span> · ${TT('LEVEL')} <span>${player.level}</span> · ${TT('KILLS')} <span>${stats.kills}</span> · ${TT('GOLD')} <span>${gold}</span>`;
   const detailedStatsEl = document.getElementById('pauseDetailedStats');
   if (detailedStatsEl) {
     detailedStatsEl.innerHTML = `
@@ -5512,8 +5737,17 @@ function pauseGame(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window._
     `;
   }
   saveRunState();(document.getElementById('pause')||__npNullEl).classList.add('show');syncMobileUI();}
-function resumeGame(){(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');(document.getElementById('statPanel')||__npNullEl).classList.remove('show');resetInput();state='playing';last=performance.now();syncSplashVisibility();syncMobileUI();}
-function backToMenu(){const d=1200;formWipe={t:0,duration:d};transitionTimer=d;SceneManager.duration=d;if(state==='playing'||state==='paused')saveRunState();else if(state==='dead')clearRunSave();state='menu';saveProfile();resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');(document.getElementById('statPanel')||__npNullEl).classList.remove('show');window.closeTutorial();hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();hideSplashStatsPanel();(document.getElementById('splash')||__npNullEl).classList.remove('hide');(document.getElementById('splash')||__npNullEl).classList.remove('behind');closeDifficultyPanel();__npSetAdventureMapOpen(false);__npSetAdventureMapDetailOpen(false);document.getElementById('title').textContent='NEON PURGE';const titleBack=document.getElementById('title');if(titleBack)titleBack.style.animation='';const subtitleBack=document.getElementById('subtitle');if(subtitleBack)subtitleBack.textContent='';const startBack=document.getElementById('startBtn');if(startBack)startBack.textContent=TT('INITIATE');const dmb=document.getElementById('deathMenuBtn');if(dmb)dmb.style.display='none';const msb=document.getElementById('menuShopBtn');if(msb)msb.style.display='inline-block';const mst=document.getElementById('menuSettingsBtn');if(mst)mst.style.display='inline-block';updateHighscoreDisplay();refreshHowto();syncSplashVisibility();syncMobileUI();(document.getElementById('bossBar')||__npNullEl).classList.remove('show');const mm=document.getElementById('minimap');if(mm)mm.style.display='none';
+function resumeGame(){
+  // Mirror of pauseGame(): resolving a pause during a transition window must
+  // also settle the transition so the HUD cannot be left mid-wipe.
+  __npSettleTransitionForUI();
+  (document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');(document.getElementById('statPanel')||__npNullEl).classList.remove('show');resetInput();state='playing';last=performance.now();syncSplashVisibility();syncMobileUI();}
+function backToMenu(){const d=1200;formWipe={t:0,duration:d,lead:Math.max(150,Math.min(260,Math.round(d*0.14))),committed:false};transitionTimer=d;SceneManager.duration=d;/* Discard any *pending* transition from the run we are leaving. It sets these directly instead of calling SceneManager.transitionTo(), so a stale nextState/onCommit (e.g. 'playing' from the start-run wipe) used to survive and fire when THIS menu transition committed - silently throwing the player back into gameplay 1.2s after they chose the menu. */SceneManager.nextState=null;SceneManager.onCommit=null;if(state==='playing'||state==='paused')saveRunState({force:true});else if(state==='dead')clearRunSave(); // leaving a run always checkpoints it, even on short runs (saveRunState is otherwise throttled to 15s)
+// Clear all pending timers so no quest/boss/ad callbacks fire while in menu state.
+try{__npClearQuestTimers();}catch(_){}
+try{clearBossTimeouts();}catch(_){}
+try{clearAdTimers();}catch(_){}
+state='menu';saveProfile();resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');(document.getElementById('shopPanel')||__npNullEl).classList.remove('show');(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');(document.getElementById('statPanel')||__npNullEl).classList.remove('show');window.closeTutorial();hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();hideSplashStatsPanel();(document.getElementById('splash')||__npNullEl).classList.remove('hide');(document.getElementById('splash')||__npNullEl).classList.remove('behind');closeDifficultyPanel();__npSetAdventureMapOpen(false);__npSetAdventureMapDetailOpen(false);document.getElementById('title').textContent='NEON PURGE';const titleBack=document.getElementById('title');if(titleBack)titleBack.style.animation='';const subtitleBack=document.getElementById('subtitle');if(subtitleBack)subtitleBack.textContent='';const startBack=document.getElementById('startBtn');if(startBack)startBack.textContent=TT('INITIATE');const dmb=document.getElementById('deathMenuBtn');if(dmb)dmb.style.display='none';const msb=document.getElementById('menuShopBtn');if(msb)msb.style.display='inline-block';const mst=document.getElementById('menuSettingsBtn');if(mst)mst.style.display='inline-block';updateHighscoreDisplay();refreshHowto();syncSplashVisibility();syncMobileUI();(document.getElementById('bossBar')||__npNullEl).classList.remove('show');const mm=document.getElementById('minimap');if(mm)mm.style.display='none';
 // BUG #013 FIX: Clear glow cache when returning to menu to free memory
 for(const k in glowCache){delete glowCache[k];}_glowCacheCount=0;}
 
@@ -5587,12 +5821,12 @@ function floatText(x,y,txt,color,big){
   floaters.push({x,y,txt,color,life:big?48:32,maxLife:big?48:32,big,scale:big?1.2:1.0});
 }
 function shake(a){if(screenShakeEnabled&&!reduceMotion&&!lowQuality&&!mobileLowPerf)camShake=Math.min(18,Math.max(camShake,a*0.65));}
-function rollDmg(base){let d=base*(player.dmgBuff>0?1.35:1);
+function rollDmg(base){if(!player)return{d:base,crit:false};let d=base*(player.dmgBuff>0?1.35:1);
   // Momentum bonus
   if(player.momentum>0){const spd=player.lastMoveMag||0;if(spd>0.1)d*=(1+player.momentum*clamp(spd,0,1));}
   if(player&&player._stasisReady&&player._stasisMult>1)d*=player._stasisMult;
   let crit=false;if(Math.random()<player.critChance){d*=player.critMult;crit=true;}return{d,crit};}
-function hurtEnemy(e,dmg,kx,ky,crit,source){if(player.sunder>0)dmg*=(1+player.sunder);
+function hurtEnemy(e,dmg,kx,ky,crit,source){if(!player)return;if(player.sunder>0)dmg*=(1+player.sunder);
   // Backward-compatible source tracking for quest system
   if(source)e.lastHitSource=source;else if(!e.lastHitSource)e.lastHitSource='unknown';
   // EXECUTIONER upgrade: bonus damage to low-health enemies (works for every weapon & skill).
@@ -5633,13 +5867,26 @@ function pickSpawnType(){const t=gameTime,roll=Math.random();
   if(t>70000&&roll<0.22)return'mole';
   if(t>40000&&roll<0.36)return'sniper';
   if(roll<0.30)return'fast';return'grunt';}
-function spawnWaveBatch(n){for(let i=0;i<n&&enemies.length<CAP_ENEMIES;i++){const ang=rand(0,TAU),rad=rand(620,900);let x=clamp(player.x+Math.cos(ang)*rad,80,WORLD-80),y=clamp(player.y+Math.sin(ang)*rad,80,WORLD-80);spawnAt(pickSpawnType(),x,y);}}
+function spawnWaveBatch(n){if(!player)return;for(let i=0;i<n&&enemies.length<CAP_ENEMIES;i++){const ang=rand(0,TAU),rad=rand(620,900);let x=clamp(player.x+Math.cos(ang)*rad,80,WORLD-80),y=clamp(player.y+Math.sin(ang)*rad,80,WORLD-80);spawnAt(pickSpawnType(),x,y);}}
 
-function spawnBoss(variantId){
-  const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
+function spawnBoss(variantId,encounterOverride){
+  // The Adventure mode is capped at two deliberate boss encounters. Remember
+  // which one this entity is, so its death records the defeat against the boss
+  // that actually died: the *Spawned flags say "an encounter has begun", and the
+  // second one can begin while the first is still alive (it spawns on a timer at
+  // the four-minute mark), so inferring identity from them at kill time blamed
+  // the wrong encounter.
+  //
+  // The restore path passes an explicit number, because it sets the *Spawned flag
+  // immediately before requesting the spawn - by the time the boss appears, the
+  // flags alone no longer say which encounter is being resumed.
+  const __advEncounter = (gameMode==='adventure' && Number.isFinite(encounterOverride) && encounterOverride>0) ? encounterOverride
+    : (gameMode==='adventure' && window.__advBoss1Spawned && !window.__advBoss1Defeated) ? 1
+    : (gameMode==='adventure' && window.__advBoss2Spawned && !window.__advBoss2Defeated) ? 2 : 0;
+  if(!player)return;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
   const D=DIFF[difficulty];const scale=1+waveNum*0.18;
   const e=spawnAt('grunt',player.x,player.y-700);
-  Object.assign(e,{type:'boss',r:50,
+  Object.assign(e,{type:'boss',advEncounter:__advEncounter,r:50,
     hp:1500*scale*D.boss*v.hpMul,
     maxHp:1500*scale*D.boss*v.hpMul,
     spd:0.85*D.eSpd*v.spdMul,
@@ -5649,7 +5896,7 @@ function spawnBoss(variantId){
   e.currentPhase=1;
   bossActive=true;SFX.boss();
 }
-function spawnMiniBoss(){const D=DIFF[difficulty];const scale=1+waveNum*0.12;const ang=rand(0,TAU),rad=600;const x=clamp(player.x+Math.cos(ang)*rad,100,WORLD-100),y=clamp(player.y+Math.sin(ang)*rad,100,WORLD-100);
+function spawnMiniBoss(){if(!player)return;const D=DIFF[difficulty];const scale=1+waveNum*0.12;const ang=rand(0,TAU),rad=600;const x=clamp(player.x+Math.cos(ang)*rad,100,WORLD-100),y=clamp(player.y+Math.sin(ang)*rad,100,WORLD-100);
   const e=spawnAt('grunt',x,y);Object.assign(e,{type:'miniboss',r:35,hp:600*scale*D.boss,maxHp:600*scale*D.boss,spd:1.1*D.eSpd,col:'#ff5500',dmg:20*D.eDmg,xp:60,phase:0,skillT:3000,keep:250,elite:false});
   showBanner('MINI-BOSS APPEARED!','#ff5500');SFX.boss();}
 
@@ -5784,8 +6031,8 @@ function firePlasmaStorm(){
 
 const STREAK_NAMES=['','','DOUBLE KILL','TRIPLE KILL','QUADRA KILL','PENTA KILL','MEGA KILL','ULTRA KILL','GODLIKE'];
 const STREAK_COLORS=['','','#1fb6c9','#16c98a','#ffd000','#ff7b00','#ff2b2b','#ff00ff','#fff'];
-function showStreak(){const idx=Math.min(streakCount,8);if(idx<3)return;const name=STREAK_NAMES[idx]||'GODLIKE',col=STREAK_COLORS[idx]||'#fff';const el=document.getElementById('streak');el.textContent=name;el.style.color=col;el.style.fontSize=(28+idx*9)+'px';el.style.textShadow=`0 0 ${8+idx*5}px ${col},0 0 ${20+idx*8}px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');SFX.streak(idx-2);shake(3+idx*2);if(idx>=8){burst(player.x,player.y,'#ff00ff',60,14,80);ring(player.x,player.y,'#ff00ff',10,400,35);streakCount=0;streakTimer=0;}}
-function showBanner(txt,col){const el=document.getElementById('banner');el.textContent=txt;el.style.color=col;el.style.textShadow=`0 0 12px ${col},0 0 28px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');SFX.banner();shake(6);}
+function showStreak(){const idx=Math.min(streakCount,8);if(idx<3)return;const name=STREAK_NAMES[idx]||'GODLIKE',col=STREAK_COLORS[idx]||'#fff';const el=__npStreakEl;if(el){el.textContent=name;el.style.color=col;el.style.fontSize=(28+idx*9)+'px';el.style.textShadow=`0 0 ${8+idx*5}px ${col},0 0 ${20+idx*8}px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}SFX.streak(idx-2);shake(3+idx*2);if(idx>=8){burst(player.x,player.y,'#ff00ff',60,14,80);ring(player.x,player.y,'#ff00ff',10,400,35);streakCount=0;streakTimer=0;}}
+function showBanner(txt,col){const el=__npBannerEl;if(el){el.textContent=txt;el.style.color=col;el.style.textShadow=`0 0 12px ${col},0 0 28px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}SFX.banner();shake(6);}
 function addStreak(){streakCount++;streakTimer=1200;aceWindow=500;aceKills++;if(aceKills>10){showBanner('A C E  ·  S W E E P','#ff2b2b');aceKills=0;burst(player.x,player.y,'#ff2b2b',40,10,60);}showStreak();}
 
 function dim(s){return Math.pow(0.72,s);}
@@ -6005,10 +6252,8 @@ const UPGRADE_RARITY_MAP={
   soul_press:'Epic',quantum_lens:'Rare',armor_plating:'Common',gold_magnet:'Uncommon',echo_strike:'Epic',
   void_resonance:'Legendary',photon_lance:'Legendary'
 };
-function getUpgradeRarity(u){
-  if(!u) return 'Common';
-  return UPGRADE_RARITY_MAP[u.id]||((u.maxLevel||0)>=5?'Legendary':(u.maxLevel===1?'Common':'Rare'));
-}
+// getUpgradeRarity() is defined once, further down (next to the card
+// renderer that consumes it). It reads UPGRADE_RARITY_MAP above.
 const BOSS_ULTS=BOSS_SKILL_POOL; // legacy alias kept so stats.upgrades display still resolves names.
 
 function regularEligiblePool(){return [...POOL].filter(u=>{const stk=(stats.upgrades[u.id]||0);const maxed=(u.maxLevel&&stk>=u.maxLevel);return !maxed&&!(u.id==='whirl'&&player.whirl)&&!(u.id==='multishot'&&player.multishot>=6)&&!(u.id==='crit'&&player.critChance>=0.6)&&!(u.id==='pierce'&&player.pierce>=5)&&!(u.id==='bounce'&&player.bounce>=4)&&!(u.req==='rocket'&&!player.rocketUnlocked)&&!(u.req==='rail'&&!player.railUnlocked)&&!(u.infinite&&player.passives&&player.passives[u.id]);});}
@@ -6094,13 +6339,26 @@ function buildBossOffer(){
   rerenderUpgradeCards();
 }
 
+// Single source of truth for an upgrade's displayed rarity.
+//
+// There used to be TWO definitions of this function. The second (this one)
+// overwrote the first at parse time, and it ignored UPGRADE_RARITY_MAP
+// entirely - so 59 of the 67 catalogued upgrades were displayed with the
+// wrong rarity (e.g. ROCKET CLUSTER is Epic but showed Common, and every
+// Legendary showed Common). It also ignored the `rarity` field that the
+// pool data itself declares.
+//
+// Precedence, most specific first:
+//   1. u.rarity          - explicit per-entry override in the upgrade data
+//   2. UPGRADE_RARITY_MAP - the catalogued rarity for that upgrade id
+//   3. maxLevel fallback - structural inference for uncatalogued upgrades
 function getUpgradeRarity(u) {
+  if (!u) return 'Common';
   if (u.rarity) return u.rarity;
-  const id = u.id || '';
-  if (id === 'multishot' || id === 'whirl' || id === 'drone') return 'Epic';
-  if (id === 'bounce' || id === 'pierce' || id === 'cleave') return 'Rare';
-  if (id === 'caliber' || id === 'swift' || id === 'overdrive') return 'Uncommon';
-  return 'Common';
+  const mapped = UPGRADE_RARITY_MAP[u.id];
+  if (mapped) return mapped;
+  if ((u.maxLevel || 0) >= 5) return 'Legendary';
+  return u.maxLevel === 1 ? 'Common' : 'Rare';
 }
 
 function rerenderUpgradeCards(){
@@ -6226,8 +6484,10 @@ function segHit(ax,ay,bx,by,rr,cx,cy,cr){const R=rr+cr;const dx=bx-ax,dy=by-ay;c
   let t=-(fx*dx+fy*dy)/a;t=clamp(t,0,1);const px=ax+dx*t,py=ay+dy*t;return dist2(px,py,cx,cy)<=R*R;}
 
 function startUFOEvacuation(){
+  if(!player)return; // defensive: player must exist
   bossActive=false;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
   enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;bullets.length=0;ebullets.length=0;
+  if(bossLasers)bossLasers.length=0; // clear boss lasers so they don't persist during evacuation
   player.iframe=9999;player.speed=0;
   window.__advUFOState={x:player.x,y:player.y-600,t:0,phase:'approaching'};
   SFX.boss();showBanner('UFO RESCUE INCOMING!','#16c98a');
@@ -6235,6 +6495,7 @@ function startUFOEvacuation(){
 
 function update(dt){
   if (window.__cgIsAdPlaying || window.__cgAdPending) return;
+  if(!player)return; // defensive null guard — no player means nothing to update
   if (window.__advUFOState) {
     window.__advUFOState.t += dt * 16.67;
     if (window.__advUFOState.phase === 'approaching') {
@@ -6278,7 +6539,10 @@ function update(dt){
   if(cutscene){updateCutscene(dt);return;}
   sfxPerFrame=0;
   const tf=player.skills[0];
-  if(_slowVignette)_slowVignette.classList.toggle('on',tf.active>0);if(tf.active>0)tf.active-=dt*16.67;
+  // The slow-motion vignette only changes when Time Fracture starts/ends; the
+  // old unconditional toggle() ran a classList write on every single frame.
+  if(_slowVignette){const wantSlow=tf.active>0;__npSetSlowVignette(wantSlow);}
+  if(tf.active>0)tf.active-=dt*16.67;
   gameTime+=dt*16.67;waveTime+=dt*16.67;bgPulse+=dt*0.03;player.bob+=dt*0.2;
   if(player.thrust>0)player.thrust-=dt*0.12;
   player.mana=Math.min(player.maxMana,player.mana+player.manaRegen*dt);
@@ -6305,6 +6569,13 @@ function update(dt){
   if(gameTime>60000&&!bossActive&&Math.random()<0.00005*dt&&!enemies.some(e=>e.type==='miniboss'))spawnMiniBoss();
 
   if(gameMode==='adventure'){
+    // A save taken mid-boss re-arms the encounter on the first frame after the
+    // snapshot is restored (see restoreRunSnapshot). Runs exactly once.
+    if(window.__npResumeBoss&&!bossActive){
+      const which=window.__npResumeBoss;window.__npResumeBoss=0;
+      if(which===1)window.__advBoss1Spawned=true;else window.__advBoss2Spawned=true;
+      startBossWave(which);
+    }
     if(gameTime>=120000&&!window.__advBoss1Spawned){window.__advBoss1Spawned=true;startBossWave();}
     if(gameTime>=240000&&!window.__advBoss2Spawned){window.__advBoss2Spawned=true;startBossWave();}
     if(gameTime>=360000&&!window.__advUFOActive){window.__advUFOActive=true;startUFOEvacuation();}
@@ -6640,7 +6911,7 @@ function update(dt){
       // P-HIGH-2 FIX: pool particle instead of allocating literal each tick.
       if(Math.random()<0.1&&particles.length<capP()){const p=getParticle();p.x=e.x;p.y=e.y;p.vx=(player.x-e.x)*0.05;p.vy=(player.y-e.y)*0.05;p.life=18;p.maxLife=18;p.color='#e0418a';p.r=2;p.spark=false;particles.push(p);player.hp=Math.min(player.maxHp,player.hp+0.12*dt);}
       if(e.dead||e.hp<=0){killEnemy(i);continue;}}
-    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg);const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;if(state!=='playing')return;}
+    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg);if(state!=='playing')break;const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;}
     if(turrets&&turrets.length&&!(e.dive&&e.under)){e.turAtk=(e.turAtk||0)-dt*16.67;for(const t of turrets){if(dist2(e.x,e.y,t.x,t.y)<(e.r+16)**2){if(e.turAtk<=0){t.hp-=e.dmg;e.turAtk=450;burst(t.x,t.y,'#ff2b2b',4,3,12);}const ka=atan2(e.y-t.y,e.x-t.x);e.kx+=cos(ka)*2;e.ky+=sin(ka)*2;break;}}}}
 
   rebuildEnemyGrid();
@@ -6671,8 +6942,7 @@ function update(dt){
   if(comboState.count>=20)unlockAchievement('combo20');
 }
 
-function damagePlayer(dmg){
-  if(player.armor > 0 && dmg >= 3) { dmg = Math.max(1, dmg - player.armor); }
+function damagePlayer(dmg){if(!player)return;if(player.armor > 0 && dmg >= 3) { dmg = Math.max(1, dmg - player.armor); }
   // EVASION upgrade: chance to completely dodge a real hit (DoT ticks <3 are ignored to avoid odd flicker-dodges).
   const dodgeChance=clamp(player.dodge||0,0,STAT_LIMITS.dodge);if(dodgeChance>0&&dmg>=3&&Math.random()<dodgeChance){
     player.iframe=Math.max(player.iframe,20);floatText(player.x,player.y-32,'DODGE','#8dfcff',false);
@@ -6729,11 +6999,19 @@ function damagePlayer(dmg){
     else if(player.extraLife){player.extraLife=false;player.hp=player.maxHp*0.5;player.iframe=60;showBanner('NANO REVIVE!','#16c98a');burst(player.x,player.y,'#16c98a',40,10,60);ring(player.x,player.y,'#16c98a',10,200,30);return;}
     die();}}
 
-function startBossWave(){const thisRun=runId;const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
+function startBossWave(encounter){const thisRun=runId;const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
   // Cycle through boss variants based on kill count.
   const bossIdx=stats.bossKills||0;
   const variant=BOSS_VARIANTS[bossIdx%BOSS_VARIANTS.length];
-  setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);}
+  // Track this timeout. The guard below accepts the callback whenever the run id
+  // still matches - and restore reinstate the same runId - so a player who left
+  // during the 1.4s warning and then continued could have BOTH the original timer
+  // and the resumed spawn fire, producing two bosses. Registering it with
+  // __bossTimeouts lets clearBossTimeouts() cancel it on menu exit and on restore.
+  const __spawnId=setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id,encounter);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);
+  if(!window.__bossTimeouts)window.__bossTimeouts=[];
+  window.__bossTimeouts.push(__spawnId);
+}
 
 // Boss variant registry — each is a laser-weapon boss with unique behavior.
 // Color is the visual indicator for sprite distinction.
@@ -6918,9 +7196,9 @@ function updateBoss(e,dt,a,dToP){
   bossRef=e;
   // Dispatch to variant behavior, or fall back to legacy OVERMIND patterns.
   const v=BOSS_VARIANTS.find(x=>x.id===e.bossVariant)||BOSS_VARIANTS[0];
-  if(v&&v.fn){v.fn(e,dt,a,dToP);const bf=document.getElementById('bossFill');if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';return;}
+  if(v&&v.fn){v.fn(e,dt,a,dToP);const bf=__npBossFill;if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';return;}
   updateOvermindBoss(e,dt,a,dToP);
-  const bf=document.getElementById('bossFill');if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';
+  const bf=__npBossFill;if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';
 }
 
 // Legacy OVERMIND boss logic — preserves the original multi-pattern behavior.
@@ -7063,7 +7341,7 @@ function updateCutscene(dt){cutscene.t-=dt*16.67/max(slowmo,0.01);slowmo=lerp(sl
   }}
 
 let _killDepth=0;
-function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.hp=0;stats.kills++;SFX.kill();registerComboKill();
+function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.hp=0;stats.kills++;SFX.kill();registerComboKill();if(!player)return; // defensive null guard — skip player-dependent effects
   const src=e.lastHitSource||'unknown';
   trackQuestEvent('kill',{source:src,elite:e.elite,miniboss:e.type==='miniboss',boss:e.type==='boss',skill:(src==='skill'||src==='turret')});
   trackDPS(e.maxHp);
@@ -7102,6 +7380,20 @@ function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.
     cv.classList.remove('freeze');void cv.offsetWidth;cv.classList.add('freeze');
     setTimeout(()=>cv.classList.remove('freeze'),150);hitStop=max(hitStop,6);
     e.dead=true;e.hp=0;bossActive=false;bossRef=null;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
+    // Record the kill. The *Spawned flags mean "this encounter has begun", which
+    // is true both while the boss is alive and after it dies - restore can only
+    // tell the two apart with an explicit defeated marker.
+    if(gameMode==='adventure'){
+      // Prefer the encounter recorded on the entity itself. Fall back to the old
+      // inference only for a boss spawned before this field existed (e.g. a save
+      // taken by an older build and restored mid-fight), so those saves still
+      // behave exactly as they used to.
+      const enc=e.advEncounter;
+      if(enc===1)window.__advBoss1Defeated=true;
+      else if(enc===2)window.__advBoss2Defeated=true;
+      else if(!window.__advBoss2Spawned)window.__advBoss1Defeated=true;
+      else window.__advBoss2Defeated=true;
+    }
     // Clear any deferred boss-attack setTimeouts so they cannot fire after death.
     clearBossTimeouts();
     // Clear any lingering boss lasers from this boss.
@@ -7155,8 +7447,12 @@ function showDeathOverlay(newRecord){
   if(ov){ov.classList.add('show');ov.style.display='flex';ov.setAttribute('aria-hidden','false');}
   const sp=document.getElementById('splash');if(sp){sp.classList.add('hide');sp.classList.remove('behind');}
 }
-function hideDeathOverlay(){const ov=document.getElementById('deathOverlay');if(ov){ov.classList.remove('show');ov.style.display='none';ov.setAttribute('aria-hidden','true');}const v=document.getElementById('lowHpVignette');if(v)v.classList.remove('red-active','green-fade');}
-function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();burst(player.x,player.y,'#e0418a',50,10,80);shake(20);cutscene=null;slowmo=1;zoom=1;
+function hideDeathOverlay(){const ov=document.getElementById('deathOverlay');if(ov){ov.classList.remove('show');ov.style.display='none';ov.setAttribute('aria-hidden','true');}__npClearVignette();}
+function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
+// updateHUD() (which owns the low-HP vignette) only runs while state==='playing',
+// so without this the red damage vignette stayed on screen for the whole death
+// screen and the cached class state went stale. Clear both here.
+__npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a',50,10,80);shake(20);cutscene=null;slowmo=1;zoom=1;
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
   clearRunSave();
@@ -7309,7 +7605,14 @@ let vignette=null;
 function buildVignette(){vignette=document.createElement('canvas');vignette.width=VW;vignette.height=VH;const g=vignette.getContext('2d');
   const grd=g.createRadialGradient(VW/2,VH/2,Math.min(VW,VH)*0.35,VW/2,VH/2,Math.max(VW,VH)*0.75);grd.addColorStop(0,'rgba(0,0,0,0)');grd.addColorStop(1,'rgba(0,0,0,0.5)');g.fillStyle=grd;g.fillRect(0,0,VW,VH);}
 buildVignette();addEventListener('game:window.resize',buildVignette,{passive:true});
-function vis(x,y,m){if(!cam||!Number.isFinite(cam.x)||!Number.isFinite(cam.y))return false;const z=Number.isFinite(zoom)&&zoom>0?zoom:1;return x>cam.x-VW/2/z-m&&x<cam.x+VW/2/z+m&&y>cam.y-VH/2/z-m&&y<cam.y+VH/2/z+m;}
+// On-screen test used per entity, per frame. The bounds are derived once per
+// frame in __npViewRefresh() and shared with the w2s transform; this used to
+// recompute cam/zoom/VW/VH on every single call (5.4% of frame time sampled).
+function vis(x,y,m){
+  if(!cam||!Number.isFinite(cam.x)||!Number.isFinite(cam.y))return false;
+  if(__npW2SDirty)__npViewRefresh();
+  return x>__npViewL-m&&x<__npViewR+m&&y>__npViewT-m&&y<__npViewB+m;
+}
 
 function drawEnemyShape(e,sx,sy){const s=zoom;const spawnScale=e.spawnT>0?clamp(1-e.spawnT/12,0.1,1):1;
   ctx.save();ctx.translate(sx,sy);ctx.scale(s*spawnScale,s*spawnScale);if(e.spawnT>0)ctx.rotate(e.spin+(1-spawnScale)*PI*2);else ctx.rotate(e.spin);
@@ -7571,7 +7874,11 @@ function render(){
     drawCursor();
     return;
   }
-  const __shakeAmt=Math.min(camShake,14);frameShakeX=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;frameShakeY=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;
+  const __shakeAmt=Math.min(camShake,14);const __prevShx=frameShakeX,__prevShy=frameShakeY;frameShakeX=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;frameShakeY=screenShakeEnabled&&!reduceMotion?__shakeAmt*0.38*(Math.random()-0.5):0;
+  // Screen shake is regenerated here, mid-frame, after update() already ran.
+  // Re-derive the transform if it actually moved, so render() draws with the
+  // same coefficients the rest of the frame used.
+  if(frameShakeX!==__prevShx||frameShakeY!==__prevShy)__npW2SDirty=true;
   ctx.clearRect(0,0,VW,VH);
   if(GFX>=2)ctx.fillStyle=bossActive||cutscene?'rgba(8,1,4,0.40)':'rgba(2,1,10,0.38)';else ctx.fillStyle=bossActive||cutscene?'#0a0104':'#02010a';
   ctx.fillRect(0,0,VW,VH);
@@ -7828,14 +8135,26 @@ function render(){
   drawFormWipe();
   drawCursor();
   
-  // DPS meter
+  // DPS meter — the element is resolved once (it used to be queried every
+  // frame that the DPS value changed, i.e. several times per second).
   if(!window._cachedDpsVal)window._cachedDpsVal=-1;
   const dps=Math.round(calcDPS());
-  if(dps!==window._cachedDpsVal){window._cachedDpsVal=dps;const el=document.getElementById('dpsMeter');if(el)el.textContent=dps>0?'DPS: '+dps:'';}
-  
-  // Kill counter
+  if(dps!==window._cachedDpsVal){
+    window._cachedDpsVal=dps;
+    if(__npDpsMeterEl)__npDpsMeterEl.textContent=dps>0?'DPS: '+dps:'';
+  }
+
+  // Kill counter — same treatment; also skip the classList write when the
+  // visibility did not change (it only flips at kill #0 -> #1).
   if(!window._cachedKillsVal)window._cachedKillsVal=-1;
-  if(stats&&stats.kills!==window._cachedKillsVal){window._cachedKillsVal=stats.kills;const kc=document.getElementById('killCounter');const kn=document.getElementById('killCount');if(kc&&kn){kc.classList.toggle('show',stats.kills>0);kn.textContent=stats.kills;}}
+  if(stats&&stats.kills!==window._cachedKillsVal){
+    window._cachedKillsVal=stats.kills;
+    if(__npKillCounterEl&&__npKillCountEl){
+      const show=stats.kills>0;
+      if(__npKillCounterShown!==show){__npKillCounterEl.classList.toggle('show',show);__npKillCounterShown=show;}
+      if(__npKillCountEl.textContent!==String(stats.kills))__npKillCountEl.textContent=stats.kills;
+    }
+  }
 }
 
 function drawCursor(){
@@ -7866,83 +8185,156 @@ function statRows(){if(!player)return[];const dashCd=Math.max(0,player.dashCd||0
   ['Magnet Range',Math.round(player.magnetRange||0)],['Gold Mult',(player.goldMul||1).toFixed(2)+'x'],['XP Mult',(player.xpMul||1).toFixed(2)+'x'],['Thorns',Math.round((player.thorns||0)*100)+'%'],['Kills',stats.kills||0],['Gold Earned',stats.goldEarned||0],['DPS',Math.round(calcDPS())]
 ];}
 function renderStatPanel(){const grid=document.getElementById('statGrid');if(!grid||!player)return;grid.innerHTML='';for(const [k,v] of statRows()){const d=document.createElement('div');d.className='statCell';d.innerHTML=`<b>${TT(k)}</b><span>${v}</span>`;grid.appendChild(d);}drawStatPreview();}
-function openStatPanel(){if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||__npTransitionGameplayHold||transitionTimer>0)return;if(!player||state==='levelup'||state==='dead'||state==='menu')return;statReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderStatPanel();(document.getElementById('statPanel')||__npNullEl).classList.add('show');syncMobileUI();}
-function closeStatPanel(){(document.getElementById('statPanel')||__npNullEl).classList.remove('show');resetInput();state=statReturnState==='playing'?'playing':statReturnState;if(state==='playing')resumeGame();last=performance.now();syncMobileUI();}
+function openStatPanel(){if(!__npCanOpenGameplayPanel())return;const st=document.getElementById('statPanel');if(st&&st.classList.contains('show'))return; // already open — one interaction, one action
+statReturnState=state==='playing'?'playing':state;state='paused';resetInput();(document.getElementById('pause')||__npNullEl).classList.remove('show');(document.getElementById('settings')||__npNullEl).classList.remove('show');renderStatPanel();(document.getElementById('statPanel')||__npNullEl).classList.add('show');syncMobileUI();}
+function closeStatPanel(){(document.getElementById('statPanel')||__npNullEl).classList.remove('show');resetInput();state=statReturnState==='playing'?'playing':statReturnState;if(state==='playing')resumeGame();else{(document.getElementById('pause')||__npNullEl).classList.add('show');syncMobileUI();}last=performance.now();syncMobileUI();}
 function drawStatPreview(){const c=document.getElementById('statPreview');if(!c||!player)return;const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);const t=Date.now()/600;g.save();g.translate(40,40+Math.sin(t)*5);g.rotate(Math.sin(t*0.7)*0.08);g.fillStyle='rgba(31,182,201,.15)';g.beginPath();g.arc(0,0,30,0,TAU);g.fill();g.fillStyle='#ffae3a';g.beginPath();g.moveTo(-10,-5);g.lineTo(-24,0);g.lineTo(-10,5);g.closePath();g.fill();g.fillStyle='#0e8a6a';g.beginPath();g.moveTo(2,-7);g.lineTo(-8,-14);g.lineTo(-10,-6);g.closePath();g.fill();g.beginPath();g.moveTo(2,7);g.lineTo(-8,14);g.lineTo(-10,6);g.closePath();g.fill();const pc=player.weapon==='gun'?'#1fb6c9':(player.weapon==='rocket'?'#ff7b00':(player.weapon==='rail'?'#8dfcff':'#16c98a'));g.fillStyle=pc;g.beginPath();g.moveTo(18,0);g.lineTo(-10,-11);g.lineTo(-5,0);g.lineTo(-10,11);g.closePath();g.fill();g.strokeStyle='rgba(255,255,255,.65)';g.lineWidth=1.5;g.stroke();g.fillStyle='#fff';g.beginPath();g.arc(2,0,3.8,0,TAU);g.fill();g.fillStyle='#3aa0ff';g.beginPath();g.arc(2,0,2,0,TAU);g.fill();g.restore();}
 
-const _hud={score:document.getElementById('score'),wave:document.getElementById('wave'),timer:document.getElementById('timer'),hpFill:document.getElementById('hpFill'),shieldFill:document.getElementById('shieldFill'),mpFill:document.getElementById('mpFill'),xpFill:document.getElementById('xpFill'),lvl:document.getElementById('lvl'),goldEl:document.getElementById('gold'),matEl:document.getElementById('materialsHud'),wcdEl:document.getElementById('weaponCD'),sk:[document.getElementById('sk0'),document.getElementById('sk1'),document.getElementById('sk2'),document.getElementById('sk3'),document.getElementById('sk4')]};
+const _hud={score:document.getElementById('score'),wave:document.getElementById('wave'),timer:document.getElementById('timer'),waveTimer:document.getElementById('waveTimer'),hpFill:document.getElementById('hpFill'),shieldFill:document.getElementById('shieldFill'),mpFill:document.getElementById('mpFill'),xpFill:document.getElementById('xpFill'),lvl:document.getElementById('lvl'),goldEl:document.getElementById('gold'),matEl:document.getElementById('materialsHud'),wcdEl:document.getElementById('weaponCD'),sk:[document.getElementById('sk0'),document.getElementById('sk1'),document.getElementById('sk2'),document.getElementById('sk3'),document.getElementById('sk4')]};
+const __npLowHpVignette=document.getElementById('lowHpVignette');
+// Single owner of the vignette classes. updateHUD() skips redundant writes using
+// these mirrors, so every other code path must go through this function instead
+// of touching vignette.classList directly — otherwise the mirror goes stale and
+// the class is never re-applied (hideDeathOverlay() used to do exactly that).
+let __npVignetteRed=false,__npVignetteGreen=false; // mirror of the vignette classes
+function __npSetVignette(red,green){
+  if(!__npLowHpVignette)return;
+  if(__npVignetteRed!==red){__npLowHpVignette.classList.toggle('red-active',red);__npVignetteRed=red;}
+  if(__npVignetteGreen!==green){__npLowHpVignette.classList.toggle('green-fade',green);__npVignetteGreen=green;}
+}
+function __npClearVignette(){__npSetVignette(false,false);}
+const __npBossFill=document.getElementById('bossFill');
+// Cache mobile skill buttons once — avoids 5 getElementById calls per frame in updateHUD() mobile branch.
+const __npMobileSkillBtns=[document.getElementById('mSkill1'),document.getElementById('mSkill2'),document.getElementById('mSkill3'),document.getElementById('mSkill4'),document.getElementById('mSkill5')];
+const __npMobileDashBtn=document.getElementById('mDash');
+const __npBannerEl=document.getElementById('banner');
+const __npDpsMeterEl=document.getElementById('dpsMeter');
+const __npKillCounterEl=document.getElementById('killCounter');
+const __npKillCountEl=document.getElementById('killCount');
+let __npKillCounterShown=null;
+const __npStreakEl=document.getElementById('streak');
+// ---------------------------------------------------------------------------
+// HUD sub-node cache.
+//
+// updateHUD() runs every frame. The cooldown layers (.cd / .kb / .mCd /
+// .mLetter) are static children of the HUD, so resolving them with
+// querySelector on every frame asked the engine for 21 selector matches and
+// 38 classList operations per frame even when nothing changed. Measured with
+// tests/dom-churn.js before/after: total DOM ops/frame 90.5 -> ~19.
+//
+// The caches are resolved lazily on first use (the HUD nodes exist at boot) and
+// survive the whole session; the markup is static so this cannot go stale.
+// ---------------------------------------------------------------------------
+const __npHudCdLayers=[];
+const __npHudKeyLayers=[];
+const __npMobileCdLayers=[];
+const __npMobileLetterLayers=[];
+for(let i=0;i<5;i++){
+  const el=_hud.sk[i];
+  __npHudCdLayers[i]=el?el.querySelector('.cd'):null;
+  __npHudKeyLayers[i]=el?el.querySelector('.kb'):null;
+  const mb=__npMobileSkillBtns[i];
+  __npMobileCdLayers[i]=mb?mb.querySelector('.mCd'):null;
+  __npMobileLetterLayers[i]=mb?mb.querySelector('.mLetter'):null;
+}
+const __npMobileDashCdLayer=__npMobileDashBtn?__npMobileDashBtn.querySelector('.mCd'):null;
+// Mirror of the two state classes on each skill/dash button. updateHUD is the
+// only writer of these classes, so a local mirror is authoritative and removes
+// 22 classList reads per frame.
+const __npSkillBtnState=[];
+for(let i=0;i<5;i++)__npSkillBtnState[i]={ready:null,nomana:null};
+const __npDashBtnState={ready:null,nomana:null};
+// Last written values, so updateHUD can skip redundant DOM/style writes.
+const __npHudLast={
+  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, wcdText:null,
+  hpW:null, shieldW:null, mpW:null, xpW:null, comboKey:null,
+};
 let _prevScore=0,_prevHpLow=false;
 function updateHUD(){try{
-  const vignette = document.getElementById('lowHpVignette');
+  const vignette = __npLowHpVignette;
   if(!player){
-    if(vignette)vignette.classList.remove('red-active','green-fade');
+    __npClearVignette();
     if(__hpRecoverVignetteTimer){clearTimeout(__hpRecoverVignetteTimer);__hpRecoverVignetteTimer=0;}
     _prevHpPct=1;
     return;
   }
   const hpRatio = (player&&player.maxHp>0)?clamp(player.hp/player.maxHp,0,1):1;
   if(vignette){
-    if(state!=='playing'||!player){
-      vignette.classList.remove('red-active','green-fade');
+    // Track the applied classes locally so a steady frame performs zero DOM
+    // writes. This branch runs every frame and used to call classList.remove
+    // (and sometimes add) unconditionally.
+    if(state!=='playing'){
+      __npClearVignette();
       if(__hpRecoverVignetteTimer){clearTimeout(__hpRecoverVignetteTimer);__hpRecoverVignetteTimer=0;}
       _prevHpPct=hpRatio;
     }else if(hpRatio < 0.3){
       if(__hpRecoverVignetteTimer){clearTimeout(__hpRecoverVignetteTimer);__hpRecoverVignetteTimer=0;}
-      vignette.classList.add('red-active');
-      vignette.classList.remove('green-fade');
+      __npSetVignette(true,false);
     }else{
-      vignette.classList.remove('red-active');
+      __npSetVignette(false,__npVignetteGreen);
       if(_prevHpPct < 0.3){
-        vignette.classList.remove('green-fade');
+        __npSetVignette(false,false);   // restart the fade animation
         void vignette.offsetWidth;
-        vignette.classList.add('green-fade');
+        __npSetVignette(false,true);
         if(__hpRecoverVignetteTimer)clearTimeout(__hpRecoverVignetteTimer);
         __hpRecoverVignetteTimer=setTimeout(()=>{
           __hpRecoverVignetteTimer=0;
-          if(!player||state!=='playing'||player.hp/player.maxHp>=0.3)vignette.classList.remove('green-fade');
+          if(!player||state!=='playing'||player.hp/player.maxHp>=0.3)__npSetVignette(__npVignetteRed,false);
         },2000);
       }
     }
   }
   _prevHpPct = hpRatio;
 
-  _hud.score.textContent=score;
+  if(score!==__npHudLast.scoreText){_hud.score.textContent=score;__npHudLast.scoreText=score;}
   if(score>_prevScore&&score-_prevScore>=20){_hud.score.classList.remove('pop');void _hud.score.offsetWidth;_hud.score.classList.add('pop');}
   _prevScore=score;
   const s=Math.floor(gameTime/1000);
-  const waveTimerEl = document.getElementById('waveTimer');
+  let timerText, waveText, waveTimerText;
   if(gameMode==='adventure'){
     const rem=Math.max(0,360-s);
-    _hud.timer.textContent=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
-    _hud.wave.textContent=(selectedAdventureMap==='mutated'?'MUTATED ZONE':'ENDLESS SAHARA')+(bossActive?' · BOSS':'');
-    if(waveTimerEl)waveTimerEl.textContent=L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):rem+'s');
+    timerText=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
+    waveText=(selectedAdventureMap==='mutated'?'MUTATED ZONE':'ENDLESS SAHARA')+(bossActive?' · BOSS':'');
+    waveTimerText=L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):rem+'s');
   }else{
-    _hud.timer.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
-    _hud.wave.textContent=L('WAVE')+' '+waveNum+(bossActive?' · BOSS':'');
+    timerText=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+    waveText=L('WAVE')+' '+waveNum+(bossActive?' · BOSS':'');
     const remainingSecs = Math.ceil(Math.max(0, WAVE_LEN - waveTime) / 1000);
-    if (waveTimerEl) {
-      if (bossActive) {
-        waveTimerEl.textContent = L('TIME_LEFT')+': '+L('BOSS_ACTIVE');
-      } else {
-        waveTimerEl.textContent = L('TIME_LEFT')+': ' + remainingSecs + 's';
-      }
-    }
+    waveTimerText= L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):remainingSecs+'s');
+  }
+  // Skip the write when the rendered string did not change: every textContent
+  // assignment dirties layout for the HUD line even when the value is equal.
+  if(timerText!==__npHudLast.timerText){_hud.timer.textContent=timerText;__npHudLast.timerText=timerText;}
+  if(waveText!==__npHudLast.waveText){_hud.wave.textContent=waveText;__npHudLast.waveText=waveText;}
+  if(waveTimerText!==__npHudLast.waveTimerText){
+    if(_hud.waveTimer)_hud.waveTimer.textContent=waveTimerText;
+    __npHudLast.waveTimerText=waveTimerText;
   }
   const hpPct=clamp(player.hp/player.maxHp*100,0,100);
-  _hud.hpFill.style.width=hpPct+'%';
+  // Widths are quantised to 0.1% — a narrower value is invisible but still
+  // costs a style invalidation on every frame.
+  const hpW=hpPct.toFixed(1);
+  if(hpW!==__npHudLast.hpW){_hud.hpFill.style.width=hpW+'%';__npHudLast.hpW=hpW;}
   const hpLow=hpPct<25;if(hpLow!==_prevHpLow){_hud.hpFill.style.background=hpLow?'linear-gradient(90deg,#ff0000,#ff4444)':'linear-gradient(90deg,#c0003c,#e0418a)';_prevHpLow=hpLow;}
-  _hud.shieldFill.style.width=player.maxShield>0?clamp(player.shield/player.maxShield*100,0,100)+'%':'0%';
-  _hud.mpFill.style.width=clamp(player.mana/player.maxMana*100,0,100)+'%';
-  _hud.xpFill.style.width=(player.xp/player.xpNext*100)+'%';
-  _hud.lvl.textContent='LVL '+player.level;
-  _hud.goldEl.textContent='GOLD '+gold;
-  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);_hud.matEl.textContent=shown.length?shown.join('  '):'';}
+  const shieldW=player.maxShield>0?clamp(player.shield/player.maxShield*100,0,100).toFixed(1):'0';
+  if(shieldW!==__npHudLast.shieldW){_hud.shieldFill.style.width=shieldW+'%';__npHudLast.shieldW=shieldW;}
+  const mpW=clamp(player.mana/player.maxMana*100,0,100).toFixed(1);
+  if(mpW!==__npHudLast.mpW){_hud.mpFill.style.width=mpW+'%';__npHudLast.mpW=mpW;}
+  const xpW=clamp(player.xp/player.xpNext*100,0,100).toFixed(1);
+  if(xpW!==__npHudLast.xpW){_hud.xpFill.style.width=xpW+'%';__npHudLast.xpW=xpW;}
+  const lvlText='LVL '+player.level;
+  if(lvlText!==__npHudLast.lvlText){_hud.lvl.textContent=lvlText;__npHudLast.lvlText=lvlText;}
+  const goldText='GOLD '+gold;
+  if(goldText!==__npHudLast.goldText){_hud.goldEl.textContent=goldText;__npHudLast.goldText=goldText;}
+  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);const matText=shown.length?shown.join('  '):'';if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}}
   // Weapon cooldown display
   if(_hud.wcdEl){
-    if(player.weapon==='gun')_hud.wcdEl.textContent=player.fireTimer>0?'RELOAD':L('READY');
-    else if(player.weapon==='sword')_hud.wcdEl.textContent=player.swordCd>0?'SWING':L('READY');
-    else if(player.weapon==='rocket')_hud.wcdEl.textContent=player.rocketCd>0?'RELOAD':L('READY');
-    else _hud.wcdEl.textContent=player.railCd>0?'CHARGE':L('READY');
+    let wcdText;
+    if(player.weapon==='gun')wcdText=player.fireTimer>0?'RELOAD':L('READY');
+    else if(player.weapon==='sword')wcdText=player.swordCd>0?'SWING':L('READY');
+    else if(player.weapon==='rocket')wcdText=player.rocketCd>0?'RELOAD':L('READY');
+    else wcdText=player.railCd>0?'CHARGE':L('READY');
+    if(wcdText!==__npHudLast.wcdText){_hud.wcdEl.textContent=wcdText;__npHudLast.wcdText=wcdText;}
   }
   for(let i=0;i<player.skills.length;i++){
     const sk=player.skills[i];
@@ -7952,11 +8344,15 @@ function updateHUD(){try{
     const ready=sk.t<=0;
     const hasMana=player.mana>=sk.cost;
     const ratio=(sk.cd>0)?clamp(sk.t/sk.cd,0,1):0;
-    el.classList.toggle('ready',ready&&hasMana);
-    el.classList.toggle('nomana',ready&&!hasMana);
-    const cdLayer=el.querySelector('.cd');
-    if(cdLayer)cdLayer.style.transform=ready&&hasMana?'scaleY(0)':`scaleY(${ratio})`;
-    const cdEl=el.querySelector('.kb');
+    const isReady=ready&&hasMana;
+    const noMana=ready&&!hasMana;
+    // Compare against the local mirror instead of reading classList: this is the
+    // per-frame path, so a steady frame must do zero DOM class operations.
+    if(__npSkillBtnState[i].ready!==isReady){el.classList.toggle('ready',isReady);__npSkillBtnState[i].ready=isReady;}
+    if(__npSkillBtnState[i].nomana!==noMana){el.classList.toggle('nomana',noMana);__npSkillBtnState[i].nomana=noMana;}
+    const cdLayer=__npHudCdLayers[i];
+    if(cdLayer)cdLayer.style.transform=isReady?'scaleY(0)':`scaleY(${ratio})`;
+    const cdEl=__npHudKeyLayers[i];
     if(cdEl)cdEl.textContent=ready?(hasMana?['E','R','F','G','T'][i]:'NO MANA'):(sk.t/1000).toFixed(1)+'s';
   }
 
@@ -7965,7 +8361,7 @@ function updateHUD(){try{
     for (let i = 0; i < player.skills.length; i++) {
       const sk = player.skills[i];
       if (!sk) continue;
-      const mBtn = document.getElementById('mSkill' + (i + 1));
+      const mBtn = __npMobileSkillBtns[i];
       if (mBtn) {
         const ready = sk.t <= 0;
         const hasMana = player.mana >= sk.cost;
@@ -7976,23 +8372,25 @@ function updateHUD(){try{
           ratio,
           (sk.t / 1000).toFixed(1) + 's',
           hasMana,
-          'NO MANA'
+          'NO MANA',
+          __npMobileCdLayers[i],
+          __npSkillBtnState[i]
         );
-        const letter = mBtn.querySelector('.mLetter');
-        if (letter) letter.textContent = skillKeys[i];
+        const letter = __npMobileLetterLayers[i];
+        if (letter && letter.textContent !== skillKeys[i]) letter.textContent = skillKeys[i];
       }
     }
-    const mDashBtn = document.getElementById('mDash');
+    const mDashBtn = __npMobileDashBtn;
     if (mDashBtn) {
       const dashReady = player.dashCd <= 0;
       const hasDashMana = player.mana >= MANA_COST.dash;
       const ratio = clamp(Math.max(0, player.dashCd) / 650, 0, 1);
-      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, 'NO MANA');
+      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, 'NO MANA', __npMobileDashCdLayer, __npDashBtnState);
     }
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
   if(_hud.sk[4]){const rc=plasmaColor(plasmaResonance());_hud.sk[4].style.color=rc.css;_hud.sk[4].style.borderColor=rc.css;}
   updateComboUI();
-}catch(_){try{const v=document.getElementById('lowHpVignette');if(v)v.classList.remove('red-active','green-fade');}catch(__){}}
+}catch(_){try{__npClearVignette();}catch(__){}}
 }
 
 function updateUpgradeList(){const el=document.getElementById('upgradeList');if(!el)return;el.innerHTML='';
@@ -8031,10 +8429,16 @@ function __npHandleAutoSaveOnUnload(){
 }
 addEventListener('beforeunload',__npHandleAutoSaveOnUnload,{capture:true});
 addEventListener('pagehide',__npHandleAutoSaveOnUnload,{capture:true});
-let last=performance.now();let fpsTimeAcc=0,fpsFrameAcc=0,fpsSampleAcc=0,displayFps=60;
+let last=performance.now();let fpsFrameAcc=0,fpsRealAcc=0,displayFps=60;
 let metricsTimer=0;
-function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isFinite(last))last=now;const rawDtMs=Math.min(Math.max(0,now-last),50);let dt=Math.min(rawDtMs/16.67,3);if(!Number.isFinite(dt))dt=1;last=now;
-  fpsTimeAcc+=rawDtMs;fpsFrameAcc++;fpsSampleAcc+=rawDtMs;if(fpsSampleAcc>=250){displayFps=Math.max(1,Math.round((fpsFrameAcc*1000)/fpsTimeAcc));dynParticleCap=displayFps>=55?400:displayFps>=45?300:displayFps>=35?220:160;fpsTimeAcc=0;fpsFrameAcc=0;fpsSampleAcc=0;const fpsEl=document.getElementById('fpsCounter');if(fpsEl)fpsEl.textContent=displayFps+' FPS';}
+const __npStatPanelEl=document.getElementById('statPanel');
+const __npFpsCounterEl=document.getElementById('fpsCounter'); // cache: avoids DOM lookup every 250ms
+function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isFinite(last))last=now;const rawDtMs=Math.min(Math.max(0,now-last),50);const realDtMs=Math.max(0,now-last); // unclamped real elapsed — used ONLY for honest FPS measurement
+let dt=Math.min(rawDtMs/16.67,3);if(!Number.isFinite(dt))dt=1;last=now;
+  // Invalidate the cached world->screen / viewport coefficients once per frame;
+  // the first transform call in the frame recomputes them. See __npViewRefresh().
+  __npW2SDirty=true;
+  fpsRealAcc+=realDtMs;fpsFrameAcc++;if(fpsRealAcc>=250){displayFps=Math.max(1,Math.round((fpsFrameAcc*1000)/fpsRealAcc));dynParticleCap=displayFps>=55?400:displayFps>=45?300:displayFps>=35?220:160;fpsFrameAcc=0;fpsRealAcc=0;if(__npFpsCounterEl)__npFpsCounterEl.textContent=displayFps+' FPS';}
   // Adaptive low quality mode: if FPS stays below 30, disable expensive effects
   if(displayFps<30)lowFpsTimer+=dt;else lowFpsTimer=Math.max(0,lowFpsTimer-dt*0.5);
   const wasLow=lowQuality;lowQuality=lowFpsTimer>60;
@@ -8052,7 +8456,7 @@ function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isF
       && transitionTimer<=0
     );
   }
-  if(document.getElementById('statPanel')&&(document.getElementById('statPanel')||__npNullEl).classList.contains('show')){if(metricsTimer%15===0)renderStatPanel();else drawStatPreview();}
+  if(__npStatPanelEl&&(__npStatPanelEl||__npNullEl).classList.contains('show')){if(metricsTimer%15===0)renderStatPanel();else drawStatPreview();}
   tickSceneTransition(dt);
   if(!ctx||!bgx){requestAnimationFrame(loop);return;}
   if(state==='menu'||state==='dead')renderBG();else{bgx.fillStyle=selectedAdventureMap==='sahara'?'#c9812f':'#02010a';bgx.fillRect(0,0,VW,VH);}
@@ -8061,7 +8465,7 @@ function loop(now){if(!Number.isFinite(now))now=performance.now();if(!Number.isF
   }
   // FPS cap throttles ONLY render calls — game logic runs full speed regardless.
   // Logic and render use separate baselines: `last` is the logic timestamp
-  // (used to compute dt, clamped to 80ms so a stall cannot teleport entities),
+  // (used to compute dt, clamped to 50ms so a stall cannot teleport entities),
   // `lastRenderTs` is the render timestamp (used to throttle draw calls). Both
   // are real-time, so a long stall cannot cause a catch-up burst of renders —
   // rAF only fires once per frame and we only render when shouldRender is true.
@@ -8274,6 +8678,8 @@ function startFreshRun(){
 
   // Reset map state & Sahara leak fix
   window.__advBoss1Spawned = false;
+  window.__advBoss1Defeated = false;
+  window.__advBoss2Defeated = false;
   window.__advBoss2Spawned = false;
   window.__advUFOActive = false;
   window.__advUFOState = null;
@@ -8314,7 +8720,7 @@ function restartRunFromPause(){
 }
 
 const __npRunSaveKey='np_runSave_v5';
-const __npRunSaveVersion=2;
+const __npRunSaveVersion=3; // v3: persists gameMode, selectedAdventureMap and adventure progression flags. v2 snapshots are invalidated safely (no silent restore of incompatible data).
 const __npMaterialPityKillThreshold=18;
 let __npMaterialPityKills=0;
 const __npMaterialPityMs=15000;
@@ -8442,8 +8848,14 @@ function isValidSavedRunSnapshot(snap){
   if(snap.dead===true||snap.state!=='playing')return false;
   if(!snap.player||typeof snap.player!=='object')return false;
   if(snap.player.dead===true)return false;
-  const hp=Number(snap.player.hp),wave=Number(snap.waveNum),scoreOk=Number.isFinite(Number(snap.score)),goldOk=Number.isFinite(Number(snap.gold));
+  const hp=Number(snap.player.hp),maxHp=Number(snap.player.maxHp),wave=Number(snap.waveNum),scoreOk=Number.isFinite(Number(snap.score)),goldOk=Number.isFinite(Number(snap.gold));
   if(!Number.isFinite(hp)||hp<=0)return false;
+  // A snapshot whose maxHp is missing or non-positive cannot describe a live
+  // player: every damage/heal path divides or clamps against it, so restoring
+  // one would either kill the player instantly or invert hp/maxHp. Restore also
+  // sanitises these, but rejecting them here keeps corrupt records out of the
+  // "Continue" path entirely (and out of the save bubble shown in the menu).
+  if(!Number.isFinite(maxHp)||maxHp<=0)return false;
   if(!Number.isFinite(wave)||wave<1)return false;
   if(!scoreOk||!goldOk)return false;
   if(!Array.isArray(snap.player.skills)||snap.player.skills.length<5)return false;
@@ -8487,9 +8899,30 @@ function clearRunSave(){
   __npSavedSnapshotCache=null;updateContinueButton();
 }
 function isRunAliveForSave(){return !!player&&state!=='dead'&&player.dead!==true&&Number(player.hp)>0;}
+function serializeAdvFlagsForSave(){
+  return {
+    boss1Spawned:!!window.__advBoss1Spawned,
+    boss2Spawned:!!window.__advBoss2Spawned,
+    boss1Defeated:!!window.__advBoss1Defeated,
+    boss2Defeated:!!window.__advBoss2Defeated,
+    ufoActive:!!window.__advUFOActive,
+    ufoState:window.__advUFOState&&typeof window.__advUFOState==='object'?{x:__npToFinite(window.__advUFOState.x,0),y:__npToFinite(window.__advUFOState.y,0),t:__npToFinite(window.__advUFOState.t,0),phase:String(window.__advUFOState.phase||'')}:null,
+    twisters:Array.isArray(window.__advTwisters)?window.__advTwisters.filter(t=>t&&typeof t==='object').map(t=>({x:__npToFinite(t.x,0),y:__npToFinite(t.y,0),vx:__npToFinite(t.vx,0),vy:__npToFinite(t.vy,0),ph:__npToFinite(t.ph,0)})):null
+  };
+}
+function reviveAdvFlags(adv){
+  if(!adv||typeof adv!=='object')return;
+  window.__advBoss1Spawned=!!adv.boss1Spawned;
+  window.__advBoss2Spawned=!!adv.boss2Spawned;
+  window.__advBoss1Defeated=!!adv.boss1Defeated;
+  window.__advBoss2Defeated=!!adv.boss2Defeated;
+  window.__advUFOActive=!!adv.ufoActive;
+  window.__advUFOState=adv.ufoState||null;
+  window.__advTwisters=Array.isArray(adv.twisters)?adv.twisters:undefined;
+}
 function buildRunSnapshot(){
   if(!isRunAliveForSave())return null;
-  return {v:__npRunSaveVersion,dead:false,t:Date.now(),state:'playing',difficulty,runId,hasRevivedThisRun:!!__cgHasRevivedThisRun,gold:__npToFinite(gold,0),highScore:__npToFinite(highScore,0),waveNum:Math.max(1,__npToFinite(waveNum,1)),waveTime:Math.max(0,__npToFinite(waveTime,0)),gameTime:Math.max(0,__npToFinite(gameTime,0)),score:Math.max(0,__npToFinite(score,0)),weather:typeof weather==='string'?weather:'clear',eventType:typeof eventType==='string'?eventType:'',questSystem:clonePlainSmall(questSystem,{}),player:serializePlayerForSave(player),stats:serializeStatsForSave(stats),turrets:serializeTurretsForSave(turrets)};
+  return {v:__npRunSaveVersion,dead:false,t:Date.now(),state:'playing',gameMode,difficulty,selectedAdventureMap,runId,hasRevivedThisRun:!!__cgHasRevivedThisRun,gold:__npToFinite(gold,0),highScore:__npToFinite(highScore,0),waveNum:Math.max(1,__npToFinite(waveNum,1)),waveTime:Math.max(0,__npToFinite(waveTime,0)),gameTime:Math.max(0,__npToFinite(gameTime,0)),score:Math.max(0,__npToFinite(score,0)),weather:typeof weather==='string'?weather:'clear',eventType:typeof eventType==='string'?eventType:'',questSystem:clonePlainSmall(questSystem,{}),adv:serializeAdvFlagsForSave(),player:serializePlayerForSave(player),stats:serializeStatsForSave(stats),turrets:serializeTurretsForSave(turrets)};
 }
 function saveRunState(opts){
   opts=opts||{};
@@ -8506,6 +8939,18 @@ function saveRunState(opts){
 }
 function restoreRunSnapshot(snap){
   if(!isValidSavedRunSnapshot(snap))return false;
+  // Restore mode/map BEFORE newGame() so newGame's weather/map init (e.g. Sahara
+  // sandstorm) matches the saved run, not whatever is currently selected in memory.
+  if(typeof snap.gameMode==='string')gameMode=snap.gameMode;
+  // Classic runs legitimately save selectedAdventureMap = null (startFreshRun
+  // clears it). Guarding on `typeof === 'string'` silently skipped that null, so
+  // a resumed Classic run kept the module default 'mutated' - spawnAt() then
+  // gave every enemy 1.5x radius and 1.25x HP, i.e. the save resumed on a
+  // harder map than the one that was played. Accept an explicit null, and any
+  // valid map id string; fall back to the mode's own default for anything else.
+  if(snap.selectedAdventureMap===null)selectedAdventureMap=null;
+  else if(typeof snap.selectedAdventureMap==='string')selectedAdventureMap=snap.selectedAdventureMap;
+  else selectedAdventureMap=(gameMode==='classic'?null:selectedAdventureMap);
   window.newGame();
   difficulty=Number.isFinite(Number(snap.difficulty))?Number(snap.difficulty):difficulty;
   document.querySelectorAll('.dbtn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===difficulty));
@@ -8513,14 +8958,26 @@ function restoreRunSnapshot(snap){
   runId=Number.isFinite(Number(snap.runId))?Number(snap.runId):runId;
   gold=__npToFinite(snap.gold,gold);highScore=__npToFinite(snap.highScore,highScore);
   waveNum=Math.max(1,__npToFinite(snap.waveNum,waveNum));waveTime=Math.max(0,__npToFinite(snap.waveTime,waveTime));gameTime=Math.max(0,__npToFinite(snap.gameTime,gameTime));score=Math.max(0,__npToFinite(snap.score,score));
-  weather=typeof snap.weather==='string'?snap.weather:weather;eventType=typeof snap.eventType==='string'?snap.eventType:eventType;questSystem=clonePlainSmall(snap.questSystem,questSystem||{});
-  if (questSystem) {
-    if (questSystem.main && questSystem.main.completed) { questSystem.main = generateQuest(); }
-    if (Array.isArray(questSystem.side)) {
-      questSystem.side = questSystem.side.filter(x => !x.completed);
-      while (questSystem.side.length < 2) { const sq = generateSideQuest(); if (sq) questSystem.side.push(sq); else break; }
+  weather=typeof snap.weather==='string'?snap.weather:weather;eventType=typeof snap.eventType==='string'?snap.eventType:eventType;
+  // Preserve quest progress exactly as saved (a completed main/side quest stays
+  // completed across reload; nothing is regenerated or dropped here).
+  questSystem=clonePlainSmall(snap.questSystem,questSystem||{});
+  if(!questSystem||!questSystem.main)initQuestSystem();
+  else if(!Array.isArray(questSystem.side))questSystem.side=[];
+  // A quest can be saved in the 1200 ms window between "rewards granted" and
+  // "replacement installed" (checkQuestComplete defers the swap on a timer that
+  // does not survive the save). Restoring such a snapshot kept the quest marked
+  // completed - trackQuestEvent() ignores completed quests and updateQuestUI()
+  // hides them - so the main quest line went dead for the rest of the run.
+  // Finish the swap here. The rewards were already paid before the save, so
+  // this path only regenerates the entry and never re-grants anything.
+  try{
+    if(questSystem.main&&questSystem.main.completed)__npReplaceCompletedQuest(questSystem.main);
+    else{
+      const done=(questSystem.side||[]).filter(q=>q&&q.completed);
+      for(const q of done)__npReplaceCompletedQuest(q);
     }
-  }
+  }catch(_){}
   // L-CRIT-2 FIX: restore stats counter FIRST so reapplyUpgradesFromCounter can read it.
   // Then call reapplyUpgradesFromCounter to rebuild all card-based stats (multishot,
   // pierce, critChance, lifesteal, thorns, momentum, etc.) that serializePlayerForSave
@@ -8546,7 +9003,18 @@ function restoreRunSnapshot(snap){
   // Resume từ checkpoint sạch: giữ turret đã craft, bỏ projectile/enemy transient để tránh crash/freeze từ save runtime cũ.
   enemies=[];bullets=[];ebullets=[];hazards=[];pickups=[];orbs=[];bossLasers=[];
   turrets=reviveRunCollection(snap.turrets||[]);
+  reviveAdvFlags(snap.adv);
   bossActive=false;bossRef=null;cutscene=null;slowmo=1;hitStop=0;spawnTimer=0;cam.x=player.x;cam.y=player.y;
+  // Adventure bosses are spawned once, by flag. Restoring cleared the boss
+  // entity and bossActive while KEEPING the *Spawned flag, so a save taken with
+  // a boss alive resumed with that boss gone for good - its gold, XP and
+  // kill credit lost. Re-arm the encounter only when it had begun and had NOT
+  // been defeated (a defeated boss must never respawn).
+  if(gameMode==='adventure'){
+    if(window.__advBoss1Spawned&&!window.__advBoss1Defeated)window.__npResumeBoss=1;
+    else if(window.__advBoss2Spawned&&!window.__advBoss2Defeated)window.__npResumeBoss=2;
+    else window.__npResumeBoss=0;
+  }else window.__npResumeBoss=0;
   (document.getElementById('slotRocket')||__npNullEl).classList.toggle('locked',!player.rocketUnlocked);
   const sr=document.getElementById('slotRail');if(sr)sr.classList.toggle('locked',!player.railUnlocked);
   window.setWeapon(player.weapon||'gun');setPhase();
@@ -8593,7 +9061,7 @@ function reapplyUpgradesFromCounter(){
 }
 function __cgMigrateLocalStorageToData(){
   if(!__cgDataAvailable())return;
-  const keys=[...Object.values(STORE),__npRunSaveKey,'np_next_revive_ad_ts','np_shop_reward_next_ts','np_adv_badges'];
+  const keys=[...Object.values(STORE),__npRunSaveKey,'np_next_revive_ad_ts','np_shop_reward_next_ts','np_adv_badges','np_artifacts'];
   const data=__cgGetDataModule();
   if(!data||typeof data.getItem!=='function'||typeof data.setItem!=='function')return;
   for(const key of keys){
@@ -8617,7 +9085,7 @@ function reloadProfileFromCrazyGamesData(){
     if(typeof advBadges!=='undefined')advBadges=loadJSON('np_adv_badges',advBadges||{mutated:0,sahara:0});
     const ach=loadJSON(STORE.achieve,achievements||{});if(ach&&typeof ach==='object'){Object.assign(achievements,ach);}
     const savedRun=loadSavedRunSnapshot();__npSavedSnapshotCache=savedRun?__npCompactSaveMeta(savedRun):null;
-    updateHighscoreDisplay();updateContinueButton();if(player){applyOwnedShopToPlayer();updateHUD&&updateHUD();}
+    updateHighscoreDisplay();updateContinueButton();if(player){updateHUD&&updateHUD();}
   }catch(_){}
 }
 function showContinueFromSave(){
@@ -8862,11 +9330,22 @@ const __npOriginalRenderBG=renderBG;
 renderBG=function(){
   if(!bgx)return;
   if(state==='menu' || state==='dead'){
-    if(state==='menu' && !__npSky.seed){
+    // BUGFIX: the menu sky used to be redrawn every frame in the 'dead' state
+    // even though the loop fills the whole background canvas with an opaque
+    // flat colour when dead (see the loop() background branch) and the game
+    // canvas is repainted over it. drawMenuSky() issues ~40 canvas operations
+    // plus a 28px shadowBlur + 3 gradients per call, so this was pure waste on
+    // the death screen — measured at 5% of total CPU in a 1500-frame profile.
+    if(state==='dead'){
+      bgx.fillStyle='#02010a';
+      bgx.fillRect(0,0,VW,VH);
+      return;
+    }
+    if(!__npSky.seed){
       __npSky.seed=(Math.random()*100000)|0;
       pickMenuSkyState(true);
     }
-    if(state==='menu'){const __now=performance.now();const __dtMenu=Math.min((__now-(__npMenuBgLastTs||__now))/16.67,3);__npMenuBgLastTs=__now;tickMenuSky(__dtMenu);} 
+    {const __now=performance.now();const __dtMenu=Math.min((__now-(__npMenuBgLastTs||__now))/16.67,3);__npMenuBgLastTs=__now;tickMenuSky(__dtMenu);}
     drawMenuSky();
     return;
   }
@@ -9129,7 +9608,7 @@ function restoreOverdriveTempBoost(backup){
 const __npOriginalFireGun=fireGun;
 fireGun=function(){
   if(!player) return;
-  player.fireTimer=player.gunRate;player.thrust=1;SFX.gun();
+  player.fireTimer=Number.isFinite(player.gunRate)?player.gunRate:230;player.thrust=1;SFX.gun();
   const baseA=player.angle;
   const ricochetActive=player.ricochetLevel>0 && Math.random()<player.ricochetChance;
   let aimA=baseA;
@@ -9361,6 +9840,12 @@ window.__cgMarkGameReady = function() {
   if (bar) bar.style.width = '100%';
   const ls = document.getElementById('loadingScreen');
   if (ls) {
+    // Stop intercepting input the moment the fade starts. The element is only
+    // removed by a timer 400 ms later, and a throttled/loaded tab can delay
+    // that timer indefinitely - leaving a fully transparent full-screen
+    // overlay that silently swallows every menu click. pointer-events:none is
+    // synchronous, so the menu is usable even if removal is late.
+    ls.style.pointerEvents = 'none';
     ls.style.transition = 'opacity .35s ease';
     ls.style.opacity = '0';
     setTimeout(() => { try { ls.remove(); } catch (_) {} }, 400);
@@ -9734,7 +10219,8 @@ const SHOP_REWARD_AD_MIN_GAP_MS=120000;
 let __cgShopRewardNextTs=loadNumber('np_shop_reward_next_ts',0);
 let __cgShopRewardTicker=0;
 function updateShopRewardAdButton(){const btn=document.getElementById('shopRewardAdBtn');if(!btn)return;if(window.CG_ADS_ENABLED === false){btn.style.display='none';btn.disabled=true;return;}const isLocal=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/i.test(location.hostname||'');const canShow=isLocal||(window.__PLATFORM__==='crazygames'&&__cgSDKInitialized&&!__cgHasAdblock);btn.style.display=canShow?'inline-block':'none';if(!canShow){btn.disabled=true;btn.textContent=currentLang==='vi'?'QC KHÔNG KHẢ DỤNG':'AD UNAVAILABLE';return;}const rem=Math.max(0,__cgShopRewardNextTs-Date.now());const ready=rem<=0&&!window.__cgAdPending&&!window.__cgIsAdPlaying;btn.disabled=!ready;if(ready)btn.textContent=currentLang==='vi'?'XEM QC · +25-50 VÀNG':'WATCH AD · +25-50 GOLD';else btn.textContent=(currentLang==='vi'?'QC VÀNG: ':'GOLD AD: ')+Math.ceil(rem/1000)+'s';}
-function grantShopRewardGold(){if(Date.now()<__cgShopRewardNextTs)return;const amount=randi(25,51);gold=(gold||0)+amount;if(stats)stats.goldEarned=(stats.goldEarned||0)+amount;saveProfileSoon&&saveProfileSoon();__cgShopRewardNextTs=Date.now()+randi(SHOP_REWARD_AD_MIN_GAP_MS,300001);try{__cgSetUserData('np_shop_reward_next_ts',String(__cgShopRewardNextTs));}catch(_){ }if(typeof player!=='undefined'&&player)floatText(player.x,player.y-44,'+'+amount+' GOLD','#ffd000',true);SFX.coin();window.renderShop&&window.renderShop();if(typeof player!=='undefined'&&player&&typeof updateHUD==='function')updateHUD();updateShopRewardAdButton();}
+function grantShopRewardGold(){if(Date.now()<__cgShopRewardNextTs)return;const amount=randi(25,51);addGold(amount); // routes through the tamper-guarded setter (clamp + rate limit) instead of a raw global write
+saveProfileSoon&&saveProfileSoon();__cgShopRewardNextTs=Date.now()+randi(SHOP_REWARD_AD_MIN_GAP_MS,300001);try{__cgSetUserData('np_shop_reward_next_ts',String(__cgShopRewardNextTs));}catch(_){ }if(typeof player!=='undefined'&&player)floatText(player.x,player.y-44,'+'+amount+' GOLD','#ffd000',true);SFX.coin();window.renderShop&&window.renderShop();if(typeof player!=='undefined'&&player&&typeof updateHUD==='function')updateHUD();updateShopRewardAdButton();}
 function requestShopRewardAd(){if(window.CG_ADS_ENABLED === false)return updateShopRewardAdButton();if(Date.now()<__cgShopRewardNextTs)return updateShopRewardAdButton();const isLocal=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/i.test(location.hostname||'');if(window.__PLATFORM__!=='crazygames'){if(isLocal){grantShopRewardGold();}return;}if(!__cgSDKInitialized||__cgHasAdblock){if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();return;}__cgRequestAdSafe('rewarded',grantShopRewardGold,()=>{if(typeof window.showAdblockWarning==='function')window.showAdblockWarning();updateShopRewardAdButton();});}
 const __shopRewardBtn=document.getElementById('shopRewardAdBtn');if(__shopRewardBtn)__shopRewardBtn.onclick=(e)=>{e.preventDefault();requestShopRewardAd();};if(window.__shopRewardInterval){try{clearInterval(window.__shopRewardInterval);}catch(_){}window.__shopRewardInterval=null;}window.__shopRewardInterval=setInterval(()=>{try{updateShopRewardAdButton();}catch(_){ }},1000);updateShopRewardAdButton();
 
@@ -9864,4 +10350,90 @@ try {
   // Without these, the patches outside this IIFE throw ReferenceError and boot stops.
   if (typeof hideRewardAdUI === 'function') window.hideRewardAdUI = hideRewardAdUI;
   if (typeof triggerGameOverAdUI === 'function') window.triggerGameOverAdUI = triggerGameOverAdUI;
-})();</script><script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a1b0fea74f7364c8',t:'MTc4NDAzNzAwOA=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body></html>
+
+  // QA/test hooks — no gameplay effect. They let the automated test suite drive
+  // and observe the single-file build without reaching into IIFE scope.
+  try{
+    window.__npQA={
+      getMode(){return gameMode;},
+      // Adventure boss-encounter state, for tests of the resume/defeat bookkeeping.
+      getAdvBoss(){return {
+        b1Spawned:!!window.__advBoss1Spawned, b2Spawned:!!window.__advBoss2Spawned,
+        b1Defeated:!!window.__advBoss1Defeated, b2Defeated:!!window.__advBoss2Defeated,
+        resume:window.__npResumeBoss||0,
+        pendingTimers:(window.__bossTimeouts||[]).length,
+        bosses:enemies.filter(e=>e&&e.type==='boss').map(e=>({enc:e.advEncounter,r:e.r})),
+      };},
+      startBossWave(enc){startBossWave(enc);},
+      // Start a boss-death cutscene (the only runtime path that changes zoom).
+      // Used to prove the cached world->screen transform tracks zoom, not just
+      // camera panning.
+      startCutscene(){
+        if(!player)return false;
+        cutscene={t:4000,x:player.x+300,y:player.y+300};
+        return true;
+      },
+      // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
+      // observe the entity without waiting on jsdom timers.
+      spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
+      getMap(){return selectedAdventureMap;},
+      getWeather(){return typeof weather==='string'?weather:'';},
+      getState(){return state;},
+      getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
+      getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
+      getMobile(){return mobileMode?mobileInput:null;},
+      getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null,mainProgress:questSystem.main&&Number.isFinite(questSystem.main.progress)?questSystem.main.progress:0,mainTotal:questSystem.main&&Number.isFinite(questSystem.main.total)?questSystem.main.total:0}:null;},
+      getPlayer(){return player;},
+      // Entity census for benchmarks/tests. Read-only, no gameplay effect.
+      getCounts(){return {enemies:enemies?enemies.length:0,bullets:bullets?bullets.length:0,particles:particles?particles.length:0,orbs:orbs?orbs.length:0,turrets:turrets?turrets.length:0,ebullets:ebullets?ebullets.length:0,walls:walls?walls.length:0};},
+      // Spatial-grid integrity: every live enemy must be findable exactly once.
+      checkGridIntegrity(){const listed=new Set();let entries=0,dupes=0;for(let i=0;i<spatialGrid.length;i++){let e=spatialGrid[i];while(e){entries++;if(listed.has(e))dupes++;listed.add(e);e=e._gnext;}}const alive=(enemies||[]).filter(function(e){return e&&e.hp>0&&!(e.dive&&e.under);});return {entries:entries,unique:listed.size,dupes:dupes,alive:alive.length,missing:alive.filter(function(e){return !listed.has(e);}).length};},
+      getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
+      gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
+      // Test/bench hook: kill the player through the real damage path so the
+      // death screen can be exercised without simulating combat.
+      finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},
+      // Vignette mirror state, so tests can assert the per-frame class cache
+      // never goes stale relative to the element's real class list.
+      getVignetteState(){return {red:__npVignetteRed,green:__npVignetteGreen,slow:__npSlowVignetteOn,cls:__npLowHpVignette?__npLowHpVignette.className:null};},
+      getBossLasersLen(){return bossLasers?bossLasers.length:0;},
+      getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
+      getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},
+      getBossActive(){return bossActive;},
+      // True once the entry transition has released gameplay input. startFreshRun()
+      // flips data-state to 'playing' at frame 0 of a 1200 ms wipe, so waiting on
+      // data-state alone returns while keys are still being discarded. E2E uses
+      // this to wait for genuine input readiness instead of guessing.
+      isInputReady(){return state==='playing'&&!__npTransitionGameplayHold&&!(typeof transitionTimer==='number'&&transitionTimer>0);},
+      // World->screen transform, for equivalence tests against the reference
+      // formula. Returns the cached coefficients alongside the mapping.
+      w2s(x,y){return {x:w2sx(x),y:w2sy(y),z:__npW2Sx,ox:__npW2Sox,oy:__npW2Soy};},
+      w2sCoeffs(){return {z:__npW2Sx,ox:__npW2Sox,oz:__npW2Sy,oy:__npW2Soy,camX:cam?cam.x:0,camY:cam?cam.y:0,zoom:zoom,shx:frameShakeX,shy:frameShakeY,VW:VW,VH:VH,viewL:__npViewL,viewR:__npViewR,viewT:__npViewT,viewB:__npViewB};},
+      // On-screen test, for tests of the cached viewport bounds.
+      vis(x,y,m){return vis(x,y,m);},
+      // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
+      // the suite can assert every catalogued upgrade resolves as intended
+      // (a duplicate definition once silently shadowed this and mislabelled 59
+      // of 67 upgrades).
+      // Save/restore round-trip helpers. buildRunSnapshot() is the exact
+      // serialization used by the real save path; restoreRunSnapshot() is the
+      // exact deserialization used by CONTINUE. Exposing both lets the suite
+      // prove a save survives a reload without hand-building snapshots.
+      buildRunSnapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
+      restoreRunSnapshot(snap){return typeof restoreRunSnapshot==='function'?restoreRunSnapshot(snap):false;},
+      getSelectedMap(){return selectedAdventureMap;},
+      setSelectedMap(m){selectedAdventureMap=m;},
+      getUpgradeRarity(u){return typeof getUpgradeRarity==='function'?getUpgradeRarity(u):null;},
+      getUpgradeRarityMap(){return typeof UPGRADE_RARITY_MAP!=='undefined'?UPGRADE_RARITY_MAP:null;},
+      getUpgradePool(){return typeof POOL!=='undefined'&&POOL?POOL.map(function(u){return {id:u.id,rarity:u.rarity||null,maxLevel:u.maxLevel||0};}):[];},
+      startUFOEvacuation(){if(typeof startUFOEvacuation==='function')startUFOEvacuation();},
+      trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
+      applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
+      fireGun(){if(typeof fireGun==='function')fireGun();},
+      checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},
+      forceSave(){return saveRunState({force:true});},
+      snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
+      restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;}
+    };
+  }catch(_){}
+})();</script></body></html>

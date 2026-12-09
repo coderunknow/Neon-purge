@@ -1,22 +1,17 @@
-# NEON PURGE Roadmap
-
 ## Product
 
+- [x] v1.0.0 release: single-file HTML5 runtime, GitHub Pages hosting, automated deploy
+- [x] Automated test suite: 77/77 passing (jsdom+Node, `npm test`) + structural smoke checks + DOM-churn budget
+- [x] Playwright E2E against the production build (desktop + mobile/tablet viewports)
+- [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
+- [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled
+- [x] HUD panel dedup: one interaction = one panel action
+- [x] Gold/score tamper guard: clamp (not reject) legitimate large writes; granted-gold accounting
+- [x] Repo hygiene: no committed build artifacts, committed package-lock.json, reproducible npm ci
 - [ ] Add polished 30–45s gameplay GIF/video for README demo
-- [ ] Publish a hosted playable build link in README
 - [ ] Expand difficulty/balance pass based on player retention data
-- [ ] Add progression/content goals for longer sessions
+- [ ] Physical-device testing (documented as NOT RUN in this release)
 
-## Community
+## Growth
 
-- [ ] Curate 10+ `good first issue` tasks
-- [ ] Maintain monthly devlog/release notes cadence
-- [ ] Grow contributor guide with architecture notes
-- [ ] Collect and prioritize feedback from issue templates
-
-## Distribution & Growth
-
-- [ ] Share each release in 3+ relevant communities
-- [ ] Build at least 2 integration/cross-promo partnerships
-- [ ] Track stars/forks/traffic after every campaign
-- [ ] Double down on top 2 channels by conversion
+See [/docs/GROWTH_PLAYBOOK.md](./docs/GROWTH_PLAYBOOK.md).
