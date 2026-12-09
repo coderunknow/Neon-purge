@@ -2,8 +2,14 @@
 
 ## Overview
 
-GitHub Pages is the sole production host for NEON PURGE. Vercel is used
-exclusively for PR preview deployments. Production deployment occurs **only**
+**Current state (2026-12-09):** the repository owner keeps GitHub Pages
+**disabled**. Production is served by Vercel (project `neon-purge`, production
+branch `main`), and Vercel also builds PR previews. The procedure below applies
+**only if GitHub Pages is enabled again** (Settings → Pages → Source: GitHub
+Actions). Until then the `Deploy to GitHub Pages` job on `main` fails its
+preflight by design.
+
+When Pages is enabled, it is the production host. Production deployment occurs **only**
 after all CI quality gates pass (smoke checks, the jsdom unit suite, build,
 version consistency, npm audit, Playwright E2E across Chromium/Firefox/WebKit +
 mobile/tablet). See docs/TESTING.md for the current counts.

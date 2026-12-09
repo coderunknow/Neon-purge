@@ -95,14 +95,14 @@ async function diagnose(page, panelSel) {
 
 // Wait (bounded) until a panel is shown or hidden. A bare expect().toHaveClass
 // reports only the regex, so on failure we attach the same diagnostic snapshot.
-async function waitForPanel(page, panelSel, shown) {
+async function waitForPanel(page, panelSel, shown, reason) {
   try {
     await page.waitForFunction(([sel, want]) => {
       const el = document.querySelector(sel);
       return !!el && el.classList.contains('show') === want;
     }, [panelSel, shown], { timeout: PANEL_WAIT_MS });
   } catch (err) {
-    const what = shown ? 'never opened' : 'never closed';
+    const what = reason || (shown ? 'never opened' : 'never closed');
     throw new Error(`${panelSel} ${what} (${JSON.stringify(await diagnose(page, panelSel))}): ${err.message}`);
   }
 }
@@ -119,11 +119,7 @@ async function waitForPlaying(page, panelSel) {
 // Press a shortcut and assert the panel opens, with diagnostics on failure.
 async function pressAndExpectPanel(page, shortcut, panelSel) {
   await page.keyboard.press(shortcut);
-  try {
-    await expect(page.locator(panelSel)).toHaveClass(/show/);
-  } catch (err) {
-    throw new Error(`${panelSel} did not open on \"${shortcut}\" (${JSON.stringify(await diagnose(page, panelSel))}): ${err.message}`);
-  }
+  await waitForPanel(page, panelSel, true, `did not open on "${shortcut}"`);
 }
 
 test.describe('menu + boot', () => {
@@ -189,7 +185,7 @@ test.describe('menu + boot', () => {
     const openDesktop = async (shortcut, panelSel, closeSel) => {
       await pressAndExpectPanel(page, shortcut, panelSel);
       await clickNow(closeSel);
-      await expect(page.locator(panelSel)).not.toHaveClass(/show/);
+      await waitForPanel(page, panelSel, false);
       await waitForPlaying(page, panelSel);
     };
     // Back-buttons differ by panel: shopBack restores the pause menu
