@@ -327,9 +327,53 @@ test('continue restores mode/map/adventure-flags/quests and does not re-trigger 
   const ufo = win.__advUFOState;
   assert(ufo && ufo.x === 100 && ufo.y === 200 && ufo.t === 5 && ufo.phase === 'beaming', 'ufo state restored');
   assert(Array.isArray(win.__advTwisters) && win.__advTwisters.length === 1 && win.__advTwisters[0].x === 10, 'twisters restored');
+  // The snapshot holds a COMPLETED main quest - i.e. the run was saved in the
+  // 1200 ms window where checkQuestComplete() had already paid the rewards but
+  // not yet installed the replacement. Restoring used to keep it completed, and
+  // because trackQuestEvent() ignores completed quests and updateQuestUI()
+  // hides them, the main quest line was dead for the rest of the run. The
+  // restore must now finish the swap: a fresh, incomplete main quest.
   const q = win.__npQA.getQuest();
-  assert(q && q.mainCompleted === true, 'quest progress preserved (main completed)');
+  assert(q && q.mainCompleted === false,
+    'a completed quest is replaced on restore (the main quest line stays alive)');
+  assert(q.mainId !== 'kill_boss', 'the finished quest is not reinstated');
   // Clean up the save we injected.
+  win.localStorage.removeItem('np_runSave_v5');
+});
+
+// ---------------------------------------------------------------------------
+// 7b. A save taken in the quest-replacement window does not kill the quest line
+// ---------------------------------------------------------------------------
+test('restoring a save with a finished quest installs a fresh one and never re-pays rewards', () => {
+  win.backToMenu(); advance(200, 50);
+  const mkSnap = () => ({
+    v: 3, dead: false, t: Date.now(), state: 'playing',
+    gameMode: 'classic', selectedAdventureMap: null, difficulty: 2, runId: 778,
+    hasRevivedThisRun: false, gold: 500, highScore: 1000, waveNum: 3, waveTime: 100,
+    gameTime: 50000, score: 1200, weather: 'clear', eventType: '',
+    questSystem: {
+      main: { id: 'kills', type: 'kill', target: 'any', total: 10, progress: 10, completed: true, main: true, title: 'EXTERMINATE', reward: { xp: 250, mats: { bolt: 3 } } },
+      side: [], completed: 1, nextId: 1,
+    },
+    adv: {},
+    player: { x: 500, y: 500, hp: 80, maxHp: 120, shield: 0, maxShield: 0, mana: 50, maxMana: 100, level: 5, xp: 20, xpNext: 30, dmg: 30, speed: 4, weapon: 'gun', rocketUnlocked: false, railUnlocked: false, skills: [{ t: 0, active: 0 }, { t: 0, active: 0 }, { t: 0, active: 0 }, { t: 0, active: 0 }, { t: 0, active: 0 }], passives: {}, ultimates: {}, materials: { bolt: 0, screw: 0, feather: 0, crystal: 0, chip: 0 }, weaponsUsed: ['gun'], matrixLevel: 0, matrixCd: 0, matrixCount: 0, parasiticLevel: 0, parasiticCd: 0, parasiticActive: 0, ricochetLevel: 0, ricochetChance: 0.25, ricochetExplosion: 1, overdriveLevel: 0 },
+    stats: { dmgDealt: 0, dmgTaken: 0, kills: 0, bossKills: 0, upgrades: {}, bossSkillUpgrades: {}, goldEarned: 0, maxCombo: 0 },
+    turrets: [],
+  });
+
+  const before = win.__npQA.getPlayer();
+  const xpBefore = before ? before.xp : null;
+
+  assert(win.__npQA.restore(mkSnap()) === true, 'restore accepts the snapshot');
+  const q = win.__npQA.getQuest();
+  assert(q.mainCompleted === false, 'main quest is open again, not stuck completed');
+  assert(q.mainId !== 'kills', 'the finished quest was replaced');
+
+  const after = win.__npQA.getPlayer();
+  if (xpBefore !== null && after) {
+    // Rewards were paid before the save; the restore must not pay them twice.
+    assert(after.xp === 20, `xp is exactly the saved value, not re-awarded (got ${after.xp})`);
+  }
   win.localStorage.removeItem('np_runSave_v5');
 });
 

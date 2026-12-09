@@ -1,7 +1,7 @@
 ## Product
 
 - [x] v1.0.0 release: single-file HTML5 runtime, GitHub Pages hosting, automated deploy
-- [x] Automated test suite: 69/69 passing (jsdom+Node, `npm test`) + structural smoke checks + DOM-churn budget
+- [x] Automated test suite: 70/70 passing (jsdom+Node, `npm test`) + structural smoke checks + DOM-churn budget
 - [x] Playwright E2E against the production build (desktop + mobile/tablet viewports)
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
 - [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled
