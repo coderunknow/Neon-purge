@@ -123,10 +123,19 @@ test.describe('menu + boot', () => {
     // Touch: #hudBtns is hidden on purpose (body.mobile-mode #hudBtns{
     // display:none!important}) and panels are reached from the pause menu,
     // which is the documented mobile path (mMenu -> SHOP / STATS).
+    // The game gives every button a damped spring that writes style.transform
+    // each frame. Playwright's default click waits for the element to stop moving,
+    // and on a starved WebKit runner the spring takes long enough to decay that
+    // the stability check times out ("element is not stable") - the button was
+    // there and clickable the whole time. These assertions are about panel state,
+    // not pixel stability, so dispatch the click without the animation wait.
+    const clickNow = async (sel) => {
+      await page.locator(sel).click({ force: true, noWaitAfter: true });
+    };
     const openDesktop = async (shortcut, panelSel, closeSel) => {
       await page.keyboard.press(shortcut);
       await expect(page.locator(panelSel)).toHaveClass(/show/);
-      await page.locator(closeSel).click();
+      await clickNow(closeSel);
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
       await page.waitForFunction(() => document.body.dataset.state === 'playing');
     };
@@ -137,9 +146,9 @@ test.describe('menu + boot', () => {
     const openTouch = async (pauseBtnSel, panelSel, closeSel) => {
       await tapMobileMenu(page);
       await expect(page.locator('#pause')).toHaveClass(/show/);
-      await page.locator(pauseBtnSel).click();
+      await clickNow(pauseBtnSel);
       await expect(page.locator(panelSel)).toHaveClass(/show/);
-      await page.locator(closeSel).click();
+      await clickNow(closeSel);
       await expect(page.locator(panelSel)).not.toHaveClass(/show/);
       // Panels opened from the pause menu return to it; only a panel opened
       // straight from gameplay resumes. Closing STATS used to leave
@@ -260,6 +269,13 @@ test.describe('tablet viewport', () => {
 
 test.describe('performance (real browser frame timing)', () => {
   test('maintains consistent frame times during combat (Chromium/Firefox/WebKit)', async ({ page }) => {
+    // This test deliberately measures a starved environment, so it is the one
+    // place where the runner being slow is expected, not a failure. The default
+    // 30 s budget covers startClassicRun (~1.2 s of transition on an idle
+    // machine) plus an 8 s in-page sample - which a contended WebKit job cannot
+    // fit, timing out before any assertion runs. Give it room to collect the
+    // sample it is designed to tolerate.
+    test.setTimeout(90000);
     const errors = collectErrors(page);
     await page.goto('/');
     await startClassicRun(page);
