@@ -248,9 +248,14 @@ function tickGame(win, now) {
  *
  * @returns {{next:(win:any, stepMs?:number)=>number, peek:()=>number, reset:()=>void}}
  */
-function frameClock(stepMs) {
+function frameClock(stepMs, minStart) {
   const base = () => {
-    try { return Math.ceil(performance.now()); } catch (_) { return 0; }
+    let now = 0;
+    try { now = Math.ceil(performance.now()); } catch (_) { now = 0; }
+    // A window booted earlier in the same process already advanced its own
+    // synthetic clock past performance.now(); start above it so dt is never
+    // negative (which clamps to 3.0 and freezes the entry transition).
+    return Number.isFinite(minStart) ? Math.max(now, Math.ceil(minStart)) : now;
   };
   let t = base();
   let step = stepMs || 16;

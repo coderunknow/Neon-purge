@@ -1406,6 +1406,12 @@ function desktopStartRun(w, d){
   while(d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(w, 16);
   return fc;
 }
+function padvance(w, n){
+  for(let i = 0; i < n; i++) HARNESS.frameClock && null; // no-op guard
+  // Drive real frames through the window's rAF queue.
+  let t = Math.ceil(performance.now());
+  for(let i = 0; i < n; i++){ t += 16; HARNESS.tickGame(w, t); }
+}
 function pressEscape(w, d){
   d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Escape', code:'Escape', keyCode:27, bubbles:true, cancelable:true}));
 }
@@ -1457,7 +1463,10 @@ test('mobileUI aria-hidden flips to false when the controls are shown', () => {
   const r = HARNESS.bootGame(w, BUNDLE, {});
   if(r.thrown) throw r.thrown;
   const ui = w.document.getElementById('mobileUI');
-  const fc = HARNESS.frameClock();
+  // Anchor above the suite's monotonic clock: this window boots late in the
+  // run, and a clock behind the game's `last` produces a clamped dt that
+  // freezes the entry transition.
+  const fc = HARNESS.frameClock(16, __monoClock || 0);
   fc.run(w, 20, 50);
   // jsdom reports a coarse pointer, so the game boots in mobile mode. At the
   // menu the controls are CSS-hidden, so aria-hidden must be "true".
@@ -1471,6 +1480,38 @@ test('mobileUI aria-hidden flips to false when the controls are shown', () => {
   assert(ui.style.display === 'block', `mobile UI displayed in-game, got ${ui.style.display}`);
   assert(ui.getAttribute('aria-hidden') === 'false',
     `displayed mobile UI must not be aria-hidden, got ${ui.getAttribute('aria-hidden')}`);
+});
+
+// ---------------------------------------------------------------------------
+// 60. HUD panels open on the first key/tap during the entry transition.
+//     Regression: openShopFromGame/openCraftPanel/openStatPanel all bailed out
+//     while __npTransitionGameplayHold/transitionTimer were set, which is the
+//     whole first 1200 ms after state becomes 'playing'. The Playwright spec
+//     "HUD panels open once per tap and return to the game" pressed B/K/TAB
+//     immediately and #shopPanel never received .show.
+// ---------------------------------------------------------------------------
+test('gameplay panels open during the entry transition', () => {
+  const {win: w, doc: d} = bootDesktop();
+  desktopStartRun(w, d);
+  assert(w.__npQA.getState() === 'playing', 'reached playing');
+  const cases = [
+    {key: 'b', panel: '#shopPanel', close: '#shopBack'},
+    {key: 'k', panel: '#craftPanel', close: '#craftBack'},
+    {key: 'Tab', panel: '#statPanel', close: '#statClose'},
+  ];
+  for(const c of cases){
+    d.body.dispatchEvent(new w.KeyboardEvent('keydown', {
+      key: c.key, code: c.key === 'Tab' ? 'Tab' : 'Key' + c.key.toUpperCase(),
+      keyCode: c.key === 'Tab' ? 9 : c.key.toUpperCase().charCodeAt(0),
+      bubbles: true, cancelable: true,
+    }));
+    const panel = d.querySelector(c.panel);
+    assert(panel.classList.contains('show'), `${c.panel} must open on "${c.key}" during the transition`);
+    padvance(w, 10);
+    d.querySelector(c.close).click();
+    padvance(w, 10);
+    assert(!panel.classList.contains('show'), `${c.panel} closes again`);
+  }
 });
 
 // ---------------------------------------------------------------------------
