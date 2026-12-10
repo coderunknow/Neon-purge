@@ -83,7 +83,7 @@ function flatten(result) {
   return out;
 }
 
-function recordOf(target, metrics) {
+function recordOf(target, metrics, allocations) {
   // Provenance: an external --target is attributed to the commit the caller
   // names (git HEAD only describes the working tree's index.html).
   const isWorkingIndex = path.resolve(target) === path.join(ROOT, 'index.html');
@@ -99,6 +99,10 @@ function recordOf(target, metrics) {
     // for a run that was in fact seeded.)
     config: Object.assign({}, CONFIG, { seed: (cfgForRun && cfgForRun.seed !== undefined) ? cfgForRun.seed : 20261210 }),
     metrics,
+    // Object allocations inside the measured pass, when the bundle exposes counters
+    // (null against a commit that predates __npPoolStats, so an old baseline is never
+    // silently compared with a new one).
+    allocations: allocations || null,
     // Per-canvas detail for diagnosis; not gated (the totals are).
     detail: { menu: lastDetail.menu, combat: lastDetail.combat },
   };
@@ -127,7 +131,8 @@ function main() {
   console.log(`  target: ${path.relative(ROOT, target)}  sha256 ${metrics ? sha256(target).slice(0, 12) : ''}…`);
   console.log(`  combat census: ${metrics['combat.enemies']} enemies, ${metrics['combat.bullets']} bullets (state=${metrics['combat.state']})`);
   for (const phase of ['menu', 'combat']) {
-    console.log(`\n  ${phase}:`);
+    if (result.allocationsShown !== false && phase === 'combat') { /* printed below */ }
+  console.log(`\n  ${phase}:`);
     const byCanvas = result[phase].byCanvas;
     const labels = Object.keys(byCanvas).filter((k) => !k.startsWith('__') && byCanvas[k].total > 0);
     labels.sort((a, b) => byCanvas[b].total - byCanvas[a].total);
@@ -142,8 +147,19 @@ function main() {
   }
 
   if (args.json) {
-    fs.writeFileSync(path.resolve(args.json), JSON.stringify(recordOf(target, metrics), null, 2) + '\n');
+    fs.writeFileSync(path.resolve(args.json), JSON.stringify(recordOf(target, metrics, result.poolStats), null, 2) + '\n');
     console.log('\nwrote ' + args.json);
+  }
+
+  if (result.poolStats) {
+    const ps = result.poolStats;
+    console.log('\n  object allocations during the measured pass (fresh = allocated, reused = taken from a pool):');
+    for (const kind of ['bullets', 'particles', 'orbs', 'trails']) {
+      const f = ps[kind + 'Fresh'], r = ps[kind + 'Reused'], t = f + r;
+      console.log(`    ${kind.padEnd(10)} fresh ${String(f).padStart(6)}   reused ${String(r).padStart(6)}   reuse ${(t ? r / t * 100 : 0).toFixed(1)} %`);
+    }
+  } else {
+    console.log('\n  object allocations: the target bundle has no __npPoolStats counters (predates the hook).');
   }
 
   if (args.update) {
@@ -151,7 +167,7 @@ function main() {
       console.error('\n--update refused: working-tree index.html differs from HEAD; commit first so the record is attributable.');
       return 1;
     }
-    fs.writeFileSync(BASELINE_PATH, JSON.stringify(recordOf(target, metrics), null, 2) + '\n');
+    fs.writeFileSync(BASELINE_PATH, JSON.stringify(recordOf(target, metrics, result.poolStats), null, 2) + '\n');
     console.log(`\nwrote ${path.relative(ROOT, BASELINE_PATH)} from ${path.relative(ROOT, target) || target} @ ${(args_commit || git(['rev-parse', 'HEAD'])).slice(0, 7)}`);
     return 0;
   }

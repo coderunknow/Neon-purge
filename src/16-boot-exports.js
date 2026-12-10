@@ -701,6 +701,16 @@ try {
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
       applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
       fireGun(){if(typeof fireGun==='function')fireGun();},
+      // Release hooks for the pool-idempotence test: a double release is the only way
+      // to reach the aliasing bug the __pooled guard prevents.
+      // Returns whether the call completed WITHOUT throwing — a hole in the bullet list
+      // (freeBullet(undefined)) used to raise a TypeError from inside the release.
+      releaseBullet(b){if(typeof freeBullet!=='function')return false;freeBullet(b);return true;},
+      poolAliasing(){return typeof window.__npPoolAliasing==='function'?window.__npPoolAliasing():null;},
+      poolOverlap(){return typeof window.__npPoolLiveOverlap==='function'?window.__npPoolLiveOverlap():null;},
+      poolSizes(){return typeof window.__npPoolSizes==='function'?window.__npPoolSizes():null;},
+      poolStats(){return typeof window.__npPoolStats==='function'?window.__npPoolStats():null;},
+      poolStatsReset(){return typeof window.__npPoolStatsReset==='function'?window.__npPoolStatsReset():null;},
       checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},
       forceSave(){return saveRunState({force:true});},
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},

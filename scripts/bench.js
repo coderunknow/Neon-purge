@@ -85,6 +85,16 @@ function reduceRuns(runs) {
     heapGrowthMB: best((r) => r.heapGrowthMB),
   };
   if (runs[0].counts) reduced.counts = runs[0].counts;
+  // Per-repetition values, so the record supports a paired sign test (and a re-analysis
+  // with any statistic) long after the run. Aggregates alone could not: a median of
+  // medians hides whether EVERY rep moved in the same direction, which is the only
+  // reading that survives this machine's noise floor.
+  reduced.perRun = runs.map((r) => ({
+    bootMs: r.bootMs,
+    menuMean: r.menu.mean, combatMean: r.combat.mean, combatP95: r.combat.p95, combatP99: r.combat.p99,
+    cyclesMean: r.cycles.mean, heapGrowthMB: r.heapGrowthMB, heapUsedMB: r.heapUsedMB,
+    combatOver16: r.combatOver16 || 0,
+  }));
   reduced.spread = {
     combatMeanMin: Math.min(...runs.map((r) => r.combat.mean)),
     combatMeanMax: Math.max(...runs.map((r) => r.combat.mean)),
@@ -127,12 +137,26 @@ function runInterleaved(paths, opts, repeat) {
   return perTarget.map(reduceRuns);
 }
 
+// Percent change with a DIRECTION that is always true.
+//
+// The old form divided by `before`, which is wrong for metrics that can go negative:
+// heap growth per cycle is negative whenever the GC reclaims more than the run
+// allocates, and -3.91 MB is BETTER than -2.95 MB, yet dividing by a negative
+// baseline printed "+32.7 % (worse)" — a sign inversion in the headline table.
+// Dividing by |before| keeps the percentage's sign equal to the actual direction of
+// the change, and the verdict is taken from the absolute delta, never the ratio.
+// For a negative baseline the magnitude is still only a rough scale (the reference
+// point is zero growth), so the table also prints the absolute delta for those rows.
 function pct(before, after, lowerIsBetter) {
-  if (!Number.isFinite(before) || !Number.isFinite(after) || before === 0) return 'n/a';
-  const d = ((after - before) / before) * 100;
+  if (!Number.isFinite(before) || !Number.isFinite(after)) return 'n/a';
+  const d = after - before;
+  if (before === 0) return d === 0 ? '0.0%' : 'n/a (baseline 0)';
+  const ratio = (d / Math.abs(before)) * 100;
   const good = lowerIsBetter ? d < 0 : d > 0;
-  const sign = d > 0 ? '+' : '';
-  return `${sign}${d.toFixed(1)}%${good ? ' (better)' : d === 0 ? '' : ' (worse)'}`;
+  const sign = ratio > 0 ? '+' : '';
+  const verdict = d === 0 ? '' : good ? ' (better)' : ' (worse)';
+  const abs = before < 0 || after < 0 ? ` (${d >= 0 ? '+' : ''}${d.toFixed(2)} MB)` : '';
+  return `${sign}${ratio.toFixed(1)}%${abs}${verdict}`;
 }
 
 function fmt(n, d) { return Number.isFinite(n) ? n.toFixed(d === undefined ? 3 : d) : 'n/a'; }
@@ -277,4 +301,8 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((e) => { console.error('BENCH FAILED:', e.stack || e); process.exit(1); });
+if (require.main === module) {
+  main().catch((e) => { console.error('BENCH FAILED:', e.stack || e); process.exit(1); });
+}
+
+module.exports = { pct, median, reduceRuns };

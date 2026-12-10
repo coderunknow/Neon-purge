@@ -389,6 +389,10 @@ function measureCanvasOps(bundle, userOpts) {
   // Pin the weather for the whole ramp + measured window when asked: rain alone
   // is ~400 canvas ops/frame, so an unpinned window would measure which weather
   // the seed rolled rather than what the renderer costs.
+  // Start object-allocation counting before any frame is driven: the counters are
+  // lazily enabled by __npPoolStats(), so reading them only at the end would report
+  // zeros for the whole measured pass (that is exactly what the first version did).
+  if (typeof win.__npPoolStatsReset === 'function') win.__npPoolStatsReset();
   const pin = () => {
     if (!opts.weather) return;
     if (win.__npQA && win.__npQA.setWeather) { win.__npQA.setWeather(opts.weather); return; }
@@ -405,7 +409,12 @@ function measureCanvasOps(bundle, userOpts) {
   // The window is intentionally NOT closed: a pending music promise can resolve
   // after teardown and touch document.* (see measureDomChurn). The process
   // exits right after the measurement anyway.
-  return { menu, combat, frames: { menu: opts.menuFrames, combat: opts.combatFrames } };
+  // Object-allocation counters (see __npPoolStats in src/06). Reported with the draw
+  // calls because they answer the other half of the pooling claim: jsdom timing cannot
+  // resolve a few thousand short-lived objects per run, a counter can. Null when the
+  // bundle predates the hook, so comparing against an old commit stays honest.
+  const poolStats = typeof win.__npPoolStats === 'function' ? win.__npPoolStats() : null;
+  return { menu, combat, frames: { menu: opts.menuFrames, combat: opts.combatFrames }, poolStats };
 }
 
 function qa(win) { return win.__npQA; }

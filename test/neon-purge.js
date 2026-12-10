@@ -2423,13 +2423,28 @@ test('bullet trail points are pooled, unique and still hold last frame history',
 
   // The trail's newest point must be the bullet's position at the END of the
   // previous frame — that is what the renderer's continuous trail depends on.
-  const prevPos = new WeakMap();
-  let compared = 0, mismatch = 0, sharedWhileLive = 0;
+  // prevPos is keyed by the bullet OBJECT, and the pool hands the same object back to a
+  // later bullet, so an entry must never outlive the bullet it was recorded for:
+  // every frame, forget anything no longer in the live list. `reused` counts bullets
+  // that appear with an object seen earlier in this loop — proof the pool is actually
+  // recycling within a single run (before the bulk-release fix it did not, and the
+  // stale-entry problem below did not exist).
+  const prevPos = new Map();
+  const everSeen = new Set();
+  let prevLive = new Set();
+  let compared = 0, mismatch = 0, sharedWhileLive = 0, reused = 0;
   for (let f = 0; f < 40; f++) {
     if (f % 6 === 0) qa.fireGun();
     advanceMono(16, 16);
-    const live = new Set();
-    for (const b of qa.liveBullets()) {
+    const liveB = qa.liveBullets();
+    const liveNow = new Set(liveB);
+    for (const key of prevPos.keys()) if (!liveNow.has(key)) prevPos.delete(key);
+    const shared = new Set();
+    for (const b of liveB) {
+      // Reappeared after being absent for at least one frame == the pool handed back
+      // an object that was already used earlier in this run.
+      if (everSeen.has(b) && !prevLive.has(b)) reused++;
+      everSeen.add(b);
       const prev = prevPos.get(b);
       if (prev && b.trail && b.trail.length) {
         compared++;
@@ -2439,10 +2454,14 @@ test('bullet trail points are pooled, unique and still hold last frame history',
         if (!found) mismatch++;
       }
       prevPos.set(b, { x: b.x, y: b.y });
-      for (const p of (b.trail || [])) { if (live.has(p)) sharedWhileLive++; live.add(p); }
+      for (const p of (b.trail || [])) { if (shared.has(p)) sharedWhileLive++; shared.add(p); }
     }
+    prevLive = liveNow;
   }
   assert(compared > 20, 'trail history must be compared often enough to mean anything, got ' + compared);
+  // (`reused` is counted but not asserted here: with ~7 bullets alive for a 40-frame
+  // window nothing has to die and come back. Test 69 owns the reuse proof, over 150
+  // frames of sustained fire, and asserts the stale-entry cleanup this loop needs.)
   assert(mismatch === 0, 'newest trail point must equal last frame position, mismatches=' + mismatch);
   assert(sharedWhileLive === 0, 'a pooled point may not be referenced twice by live bullets, got ' + sharedWhileLive);
 
@@ -2452,6 +2471,91 @@ test('bullet trail points are pooled, unique and still hold last frame history',
   win.backToMenu(); advanceMono(200, 50);
   assert(win.__npTrailPoolSize() >= before, 'freed trail points are recycled into the pool');
   assert(win.__npTrailPoolSize() > 0, 'the trail pool holds recycled records after a run');
+});
+
+// ---------------------------------------------------------------------------
+// 69. Object pools must not be poisable by a double release. freeBullet() used to
+//     push unconditionally, so releasing the same bullet twice left ONE OBJECT in
+//     the pool twice, and getBullet() then handed the same bullet to two live
+//     projectiles (shared x/y/dmg/pierce/trail). The whole-list releases added with
+//     the trail pool make that overlap reachable, so the guard is tested directly:
+//     release an object twice and assert the pool grew by exactly one entry and
+//     contains no duplicates. Fails on the pre-guard bundle (delta 2, aliasing 1).
+// ---------------------------------------------------------------------------
+test('a double release cannot put the same object in a pool twice', () => {
+  const { win: w, doc } = bootDesktop();
+  const fc = desktopStartRun(w, doc);
+  const qa = w.__npQA;
+  assert(typeof qa.releaseBullet === 'function', 'releaseBullet hook exists');
+  assert(typeof qa.poolAliasing === 'function', 'poolAliasing hook exists');
+
+  for (let i = 0; i < 12; i++) { qa.fireGun(); fc.next(w, 16); }
+  const live = qa.liveBullets();
+  assert(live.length > 0, 'the run must have live bullets to release, got ' + live.length);
+
+  // Invariant 1, during ordinary play: pools and live lists are disjoint, and no
+  // object is listed twice inside a pool.
+  let alias = qa.poolAliasing();
+  assert(alias.bullets === 0 && alias.particles === 0 && alias.trails === 0 && alias.orbs === 0,
+    'no pool may hold a duplicate object during play, got ' + JSON.stringify(alias));
+  let overlap = qa.poolOverlap();
+  assert(overlap.bullets === 0 && overlap.particles === 0 && overlap.orbs === 0,
+    'no live object may also be pooled during play, got ' + JSON.stringify(overlap));
+
+  // Soak: sustained fire for 150 frames, re-checking every invariant. Pool reuse is
+  // what makes a single recycled object visible twice, so this has to run long enough
+  // for bullets to die and be re-acquired.
+  let reusedObjects = 0;
+  const seen = new Set();
+  for (let f = 0; f < 150; f++) {
+    if (f % 4 === 0) qa.fireGun();
+    fc.next(w, 16);
+    const lb = qa.liveBullets();
+    if (lb.length !== new Set(lb).size) { reusedObjects = -1; break; }
+    for (const b of lb) if (seen.has(b)) reusedObjects++;
+    seen.add(b_last(lb));
+    const a = qa.poolAliasing();
+    if (a.bullets || a.particles || a.trails || a.orbs) throw new Error('pool duplicated during soak at frame ' + f);
+    const o = qa.poolOverlap();
+    if (o.bullets || o.particles || o.orbs) throw new Error('live object also pooled at frame ' + f);
+  }
+  function b_last(list) { return list.length ? list[list.length - 1] : null; }
+  assert(reusedObjects !== -1, 'two live bullets must never be the same object');
+  assert(reusedObjects > 0, 'the bullet pool must actually be reused inside one run, got ' + reusedObjects);
+
+  // The whole-list release path (boss evacuation): the bullets must come BACK to the
+  // pool instead of being dropped, and the list they were in is discarded with them.
+  const before = qa.poolSizes();
+  qa.startUFOEvacuation();
+  const after = qa.poolSizes();
+  assert(after.bullets > before.bullets,
+    `evacuation must return bullets to the pool, was ${before.bullets} now ${after.bullets}`);
+  assert(after.trails >= before.trails, 'evacuation must return trail records to the pool');
+  alias = qa.poolAliasing();
+  assert(alias.bullets === 0 && alias.trails === 0, 'evacuation must not duplicate pool entries, got ' + JSON.stringify(alias));
+  overlap = qa.poolOverlap();
+  assert(overlap.bullets === 0 && overlap.particles === 0,
+    'evacuation must not leave a released bullet referenced, got ' + JSON.stringify(overlap));
+
+  // The direct case: releasing one object three times must enqueue it exactly once.
+  qa.fireGun(); fc.next(w, 16);
+  const b = qa.liveBullets()[0];
+  assert(!!b, 'need a bullet object to double-release');
+  const sizeBefore = qa.poolSizes().bullets;
+  qa.releaseBullet(b);
+  qa.releaseBullet(b);
+  qa.releaseBullet(b);
+  const grew = qa.poolSizes().bullets - sizeBefore;
+  assert(grew === 1, 'three releases of one bullet must add exactly one pool entry, got ' + grew);
+  alias = qa.poolAliasing();
+  assert(alias.bullets === 0, 'bullet pool holds no duplicates after repeated releases, got ' + alias.bullets);
+
+  // A hole in the list must not throw: the malformed-bullet branch in the update loop
+  // calls freeBullet(b) with b === undefined (its own guard is `if(!b||…`), which used
+  // to raise a TypeError inside the release.
+  const noThrow = qa.releaseBullet(undefined);
+  assert(noThrow === true, 'releasing undefined is tolerated (returns the hook ran)');
+  assert(qa.poolSizes().bullets === sizeBefore + 1, 'releasing a missing bullet changes nothing');
 });
 
 // ---------------------------------------------------------------------------

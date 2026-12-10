@@ -32,7 +32,7 @@ function segHit(ax,ay,bx,by,rr,cx,cy,cr){const R=rr+cr;const dx=bx-ax,dy=by-ay;c
 function startUFOEvacuation(){
   if(!player)return; // defensive: player must exist
   bossActive=false;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
-  enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;bullets.length=0;ebullets.length=0;
+  enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;releaseBullets(bullets);bullets.length=0;ebullets.length=0;
   if(bossLasers)bossLasers.length=0; // clear boss lasers so they don't persist during evacuation
   player.iframe=9999;player.speed=0;
   window.__advUFOState={x:player.x,y:player.y-600,t:0,phase:'approaching'};

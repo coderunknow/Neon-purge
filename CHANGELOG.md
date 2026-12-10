@@ -60,6 +60,22 @@ outputs stay equal.
   `hw/hh/right/bottom` in `drawGrid` are computed once. Also fixes a latent
   wrong fallback: a rare material's icon fell back to a common-material colour.
 
+### Fixed (pool integrity)
+- **A double release could poison the object pools.** `freeBullet()` and
+  `freeParticle()` pushed unconditionally, so releasing the same object twice left it
+  in the pool twice — and the next two `getBullet()` calls handed ONE bullet object to
+  two live projectiles, which then shared position, damage, pierce count and trail
+  array. Each bullet carries a `__pooled` marker now; a repeated release is a no-op.
+  `freeBullet(undefined)` (reachable from the malformed-bullet branch, whose own guard
+  is `if(!b||…)`) no longer throws inside the release.
+- **Whole-list resets dropped pooled objects on the floor.** `startUFOEvacuation()`
+  (`bullets.length=0`) and the checkpoint restore (`bullets=[]`) discarded every live
+  bullet without releasing it, so neither the bullets nor their trail records came
+  back to the pools mid-run — the pools were refilled by allocation, which is what
+  pooling exists to avoid. Both sites now go through `releaseBullets()` /
+  `releaseParticles()`. `startRun()` deliberately empties the pools
+  (`bulletPool.length=0;…`), so it was left alone.
+
 ### Costs
 - The shipped single file grows 635,304 → 649,854 bytes (+2.3 %; `gzip -9`
   181,944 → 187,444, +3.0 %) for the caches, buckets and probes above. Boot time was NOT improved by this branch — the seeded
@@ -68,7 +84,7 @@ outputs stay equal.
   read as a universal speed-up.
 
 ### Tests
-- Five new regression checks (66–68c): draw-call budgets for weather/minimap/menu,
+- Six new regression checks (66–69): draw-call budgets for weather/minimap/menu,
   minimap bake invalidation, `isOnScreen`↔`vis` formula parity, bullet trail-point
   pooling, low-health vignette gradient caching. All five **fail on the pre-change
   bundle** (`node test/neon-purge.js /tmp/base43.html` → 81/86 with exactly these
@@ -151,10 +167,14 @@ outputs stay equal.
 - New: starting a fresh run drops a pending boss-resume request, and the boss
   warning countdown is tracked so leaving the run cancels it. Both are
   sensitivity-checked (removing either fix fails the matching test).
+- New (test 69): a bullet released twice must enter the pool once, and the
+  whole-list reset must return bullets and trail records to the pools. It **fails on
+  the immediately-preceding bundle** (`86/87`), proving the guard is what makes it
+  pass, and it asserts `poolAliasing()` is 0 for all three pools.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 86 unit checks total (81 before the canvas draw-call budget guards).
+- 87 unit checks total (81 before the canvas draw-call budget guards).
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now
