@@ -3285,7 +3285,13 @@ function resize(force,opts){
     window.updateMobileLayoutVars(VW,VH);
     return;
   }
+  const __dprChanged=(typeof DPR==='number'&&DPR!==nextDPR);
   VW=vp.w;VH=vp.h;DPR=nextDPR;
+  if(__dprChanged&&typeof window.__npInvalidateMenuSky==='function'){
+    // The canvas resizes below clear bgcv unconditionally; the menu background cache must
+    // not survive that, or the menu draws an empty bitmap until the periodic redraw lands.
+    window.__npInvalidateMenuSky();
+  }
   
   // Body/html are sized via CSS (100dvw/100dvh) — no JS injection needed.
   // Only ensure overflow is hidden.
@@ -3549,11 +3555,46 @@ function rebuildEnemyGrid(){clearGrid();for(let i=0;i<enemies.length;i++){const 
 const rainCv=document.getElementById('rainCanvas');
 const rainCtx=rainCv?rainCv.getContext('2d'):null;
 const rainDrops=[],snowDrops=[];let __weatherVisual=0,__weatherVisualTarget=0;
+// ── Weather batching ────────────────────────────────────────────────────────
+// Every rain drop used to be one globalAlpha write + beginPath + stroke: 170
+// separate rasterisations per frame on a full-viewport layer (measured 427
+// canvas operations per combat frame). A drop's base opacity `o` never changes
+// after init, so the drops are bucketed by opacity ONCE and each bucket is
+// emitted as a single path with one stroke(). Geometry (moveTo/lineTo per
+// drop), draw order and position updates are unchanged; the only difference is
+// that a drop's alpha becomes its bucket's mean — a deviation of at most
+// 1/(2*24) ≈ 0.021, invisible on 1 px streaks.
+//
+// Position updates are kept in a SEPARATE index-ordered pass so the global
+// Math.random() call sequence is bit-for-bit what it was: bucket order would
+// otherwise reorder the wrap-around rand() calls and shift every later random
+// consumer (spawns, crits, drops).
+const WEATHER_ALPHA_LEVELS=24;
+function newWeatherGroup(){
+  const g={buckets:new Array(WEATHER_ALPHA_LEVELS),mean:new Float64Array(WEATHER_ALPHA_LEVELS)};
+  for(let i=0;i<WEATHER_ALPHA_LEVELS;i++)g.buckets[i]=[];
+  return g;
+}
+const rainGroup=newWeatherGroup(),snowGroup=newWeatherGroup();
+function bucketWeather(drops,group){
+  for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){group.buckets[b].length=0;group.mean[b]=0;}
+  for(let i=0;i<drops.length;i++){
+    const d=drops[i];
+    let b=(d.o*WEATHER_ALPHA_LEVELS)|0;
+    if(!(b>=0))b=0;else if(b>=WEATHER_ALPHA_LEVELS)b=WEATHER_ALPHA_LEVELS-1;
+    d._bi=i;d._b=b;
+    group.buckets[b].push(d);
+    group.mean[b]+=d.o;
+  }
+  for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){const n=group.buckets[b].length;if(n)group.mean[b]/=n;}
+}
+window.__npWeatherGroup=function(){return {rain:rainGroup,snow:snowGroup,levels:WEATHER_ALPHA_LEVELS};};
 function resizeRainCanvas(){if(!rainCv||!rainCtx)return;const bw=Math.max(1,Math.round(VW*DPR)),bh=Math.max(1,Math.round(VH*DPR));if(rainCv.width!==bw)rainCv.width=bw;if(rainCv.height!==bh)rainCv.height=bh;rainCv.style.width=VW+'px';rainCv.style.height=VH+'px';rainCtx.setTransform(DPR,0,0,DPR,0,0);}
 window.resizeRainCanvas = resizeRainCanvas;
 function initRain(){rainDrops.length=0;snowDrops.length=0;if(!rainCv)return;window.resizeRainCanvas();
   for(let i=0;i<170;i++)rainDrops.push({x:rand(0,VW),y:rand(0,VH),l:rand(10,28),s:rand(8,20),o:rand(.15,.42)});
-  for(let i=0;i<190;i++)snowDrops.push({x:rand(0,VW),y:rand(0,VH),r:rand(1,3.4),s:rand(0.45,2.2),o:rand(.18,.72),w:rand(-0.8,0.8),ph:rand(0,TAU)});}
+  for(let i=0;i<190;i++)snowDrops.push({x:rand(0,VW),y:rand(0,VH),r:rand(1,3.4),s:rand(0.45,2.2),o:rand(.18,.72),w:rand(-0.8,0.8),ph:rand(0,TAU)});
+  bucketWeather(rainDrops,rainGroup);bucketWeather(snowDrops,snowGroup);}
 function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQuality||mobileLowPerf){rc.clearRect(0,0,VW,VH);return;}rc.clearRect(0,0,VW,VH);
   const activeWeather=(state==='playing'||state==='paused'||state==='levelup')&&weather!=='clear';
   __weatherVisualTarget=activeWeather?1:0;
@@ -3564,7 +3605,20 @@ function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQual
   const sand=(weather==='sandstorm');
   if(sand){
     const count=Math.floor(rainDrops.length*0.85);rc.strokeStyle='rgba(255,204,85,0.55)';rc.lineWidth=2;
-    for(let i=0;i<count;i++){const d=rainDrops[i];rc.globalAlpha=d.o*1.4*__weatherVisual;rc.beginPath();rc.moveTo(d.x,d.y);rc.lineTo(d.x-d.l*1.8,d.y+d.l*0.3);rc.stroke();d.y+=d.s*dt*0.4;d.x-=dt*14;if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}
+    const GB=rainGroup.buckets,GM=rainGroup.mean;
+    for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){
+      const arr=GB[b];if(!arr.length)continue;
+      if(arr[0]._bi>=count)continue; // whole bucket is past the draw cut
+      let drawn=false;
+      rc.beginPath();
+      for(let k=0;k<arr.length;k++){
+        const d=arr[k];if(d._bi>=count)break;
+        rc.moveTo(d.x,d.y);rc.lineTo(d.x-d.l*1.8,d.y+d.l*0.3);drawn=true;
+      }
+      if(!drawn)continue;
+      rc.globalAlpha=GM[b]*1.4*__weatherVisual;rc.stroke();
+    }
+    for(let i=0;i<count;i++){const d=rainDrops[i];d.y+=d.s*dt*0.4;d.x-=dt*14;if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}
     if(typeof window.__advTwisters==='undefined'||!Array.isArray(window.__advTwisters)||window.__advTwisters.length===0){window.__advTwisters=Array.from({length:4},()=>({x:rand(100,WORLD-100),y:rand(100,WORLD-100),vx:rand(-2,2),vy:rand(-1,1),ph:rand(0,TAU)}));}
     if(Array.isArray(window.__advTwisters))for(const tw of window.__advTwisters){
       tw.x+=tw.vx*dt*2;tw.y+=tw.vy*dt*2;tw.ph+=dt*0.1;
@@ -3583,9 +3637,41 @@ function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQual
     }
   }
   if(rain){const acid=weather==='acidrain',hard=weather==='storm'||weather==='thunderstorm'||acid;const count=hard?rainDrops.length:Math.floor(rainDrops.length*0.62);rc.strokeStyle=acid?'rgba(150,255,90,.45)':'rgba(140,180,255,.38)';rc.lineWidth=hard?1.35:1;
-    for(let i=0;i<count;i++){const d=rainDrops[i];rc.globalAlpha=d.o*(hard?1.25:.72)*__weatherVisual;rc.beginPath();rc.moveTo(d.x,d.y);rc.lineTo(d.x-(hard?5:1),d.y+d.l*(hard?1.45:1));rc.stroke();d.y+=d.s*dt*(hard?1.65:1);d.x-=dt*(hard?4.5:1);if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}}
+    const GB=rainGroup.buckets,GM=rainGroup.mean;
+    const hLine=hard?5:1,hLen=hard?1.45:1;
+    for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){
+      const arr=GB[b];if(!arr.length)continue;
+      if(arr[0]._bi>=count)continue; // whole bucket is past the draw cut
+      let drawn=false;
+      rc.beginPath();
+      for(let k=0;k<arr.length;k++){
+        const d=arr[k];if(d._bi>=count)break;
+        rc.moveTo(d.x,d.y);rc.lineTo(d.x-hLine,d.y+d.l*hLen);drawn=true;
+      }
+      if(!drawn)continue;
+      rc.globalAlpha=GM[b]*(hard?1.25:.72)*__weatherVisual;rc.stroke();
+    }
+    const dvy=dt*(hard?1.65:1),dvx=dt*(hard?4.5:1);
+    for(let i=0;i<count;i++){const d=rainDrops[i];d.y+=d.s*dvy;d.x-=dvx;if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}}
   if(snow){const hard=weather==='blizzard';const count=hard?snowDrops.length:Math.floor(snowDrops.length*0.65);rc.fillStyle='rgba(235,250,255,.9)';
-    for(let i=0;i<count;i++){const d=snowDrops[i];const gust=hard?8:1.2;rc.globalAlpha=d.o*(hard?1:.75)*__weatherVisual;rc.beginPath();rc.arc(d.x,d.y,d.r*(hard?1.12:1),0,TAU);rc.fill();d.ph+=0.02*dt;d.y+=d.s*dt*(hard?2.1:1);d.x+=(d.w+Math.sin(d.ph)*0.55-gust)*dt;if(d.y>VH+10){d.y=-10;d.x=rand(0,VW);}if(d.x<-20)d.x=VW+20;if(d.x>VW+20)d.x=-20;}}
+    const GB=snowGroup.buckets,GM=snowGroup.mean,rMul=hard?1.12:1;
+    for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){
+      const arr=GB[b];if(!arr.length)continue;
+      if(arr[0]._bi>=count)continue; // whole bucket is past the draw cut
+      let drawn=false;
+      rc.beginPath();
+      for(let k=0;k<arr.length;k++){
+        const d=arr[k];if(d._bi>=count)break;
+        const rr=d.r*rMul;
+        // moveTo to the arc's start point keeps each flake its own subpath;
+        // without it a single fill() would also stroke a line between flakes.
+        rc.moveTo(d.x+rr,d.y);rc.arc(d.x,d.y,rr,0,TAU);drawn=true;
+      }
+      if(!drawn)continue;
+      rc.globalAlpha=GM[b]*(hard?1:.75)*__weatherVisual;rc.fill();
+    }
+    const gust=hard?8:1.2,dvy=dt*(hard?2.1:1);
+    for(let i=0;i<count;i++){const d=snowDrops[i];d.ph+=0.02*dt;d.y+=d.s*dvy;d.x+=(d.w+Math.sin(d.ph)*0.55-gust)*dt;if(d.y>VH+10){d.y=-10;d.x=rand(0,VW);}if(d.x<-20)d.x=VW+20;if(d.x>VW+20)d.x=-20;}}
   rc.globalAlpha=1;}
 function drawRain(dt,intense){drawWeather(dt);}
 addEventListener('game:window.resize',window.resizeRainCanvas,{passive:true});
@@ -4482,25 +4568,95 @@ function renderShop(){
 
 /* ===== OBJECT POOLS ===== */
 const bulletPool=[],particlePool=[],orbPool=[];
-function getBullet(){const b=bulletPool.pop()||{};if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else b.trail.length=0;b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
-function freeBullet(b){if(b.hit){if(b.hit.clear)b.hit.clear();else b.hit.length=0;}if(b.trail)b.trail.length=0;else b.trail=[];b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;bulletPool.push(b);}
-function getParticle(){const p=particlePool.pop()||{};p.vx=0;p.vy=0;p.life=0;p.maxLife=1;p.r=1;p.spark=false;p.trail=false;return p;}
-function freeParticle(p){if(particlePool.length<500)particlePool.push(p);}
+// Allocation accounting. The pooling claim is about objects that no longer have to be
+// allocated, and on this machine that is invisible in wall-clock time (±12 % noise
+// floor) — so it is counted instead. __npPoolProbe is false in normal play, where each
+// getter pays one boolean read; __npPoolStats() turns it on for a measurement pass.
+let __npPoolProbe=false;
+const __npPoolAlloc={bulletsFresh:0,bulletsReused:0,particlesFresh:0,particlesReused:0,orbsFresh:0,orbsReused:0,trailsFresh:0,trailsReused:0};
+function getBullet(){const p=bulletPool.pop();if(__npPoolProbe){if(p)__npPoolAlloc.bulletsReused++;else __npPoolAlloc.bulletsFresh++;}const b=p||{};b.__pooled=false;if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else clearBulletTrail(b);b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
+// __pooled is the double-release guard. freeBullet used to push unconditionally, so
+// any path that released the same bullet twice left ONE OBJECT in the pool twice —
+// and getBullet() then handed the same bullet to two live projectiles, which share
+// position, damage, pierce count and trail array. That is not hypothetical: bulk
+// clears (releaseBullets below) plus the per-collision release loop overlap exactly
+// once, and it took a test to prove the pool could be poisoned. Invariant: an object
+// sitting in a pool is always marked; handing it out clears the mark.
+function freeBullet(b){if(!b||b.__pooled)return;b.__pooled=true;if(b.hit){if(b.hit.clear)b.hit.clear();else b.hit.length=0;}if(b.trail)clearBulletTrail(b);else b.trail=[];b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;bulletPool.push(b);}
+function getParticle(){const q=particlePool.pop();if(__npPoolProbe){if(q)__npPoolAlloc.particlesReused++;else __npPoolAlloc.particlesFresh++;}const p=q||{};p.__pooled=false;p.vx=0;p.vy=0;p.life=0;p.maxLife=1;p.r=1;p.spark=false;p.trail=false;return p;}
+// The marker is only set when the object is ACTUALLY stored: the pool is capped, and
+// marking a dropped object as pooled would claim it is reusable while nothing holds it.
+function freeParticle(p){if(!p||p.__pooled)return;if(particlePool.length<500){p.__pooled=true;particlePool.push(p);}}
+// Bulk release for the reset paths. `bullets.length=0` and `bullets=[]` drop every
+// live bullet WITHOUT freeBullet(), so neither the bullet nor its trail records ever
+// returned to a pool: a boss-death clear threw away up to 260 bullets and ~3,900
+// trail points, and the next run allocated them again. The guard above makes this
+// safe to call even if some of those bullets were already released individually.
+function releaseBullets(list){if(!Array.isArray(list))return 0;for(let i=0;i<list.length;i++)freeBullet(list[i]);return list.length;}
+// (There is deliberately no releaseParticles(): every list drop that also contains
+// particles either keeps those particles alive — the checkpoint restore — or empties the
+// particle pool on the very next line — startRun() — so a bulk particle release has no
+// correct call site today.)
 const ORIGINAL_BULLET_TRAIL_CAP=15;
 function getProjectileTrailCap(b){
   const reach=player&&Number.isFinite(player.range)?player.range:1;
   const scaled=Math.round(ORIGINAL_BULLET_TRAIL_CAP*(0.25+Math.max(0,reach-1)*0.42));
   return clamp(scaled,3,Math.floor(ORIGINAL_BULLET_TRAIL_CAP*2/3));
 }
+// Trail points come from a pool. A live trail pushed a fresh {x,y} literal per
+// bullet per frame — 60 bullets at 60 fps is 3,600 short-lived objects a second,
+// all of them garbage-collected moments later — and the pool already exists for
+// the bullets themselves, so this closes the remaining hole in that path.
+const trailPointPool=[];
+const TRAIL_POOL_LIMIT=768;
+function getTrailPoint(x,y){const q=trailPointPool.pop();if(__npPoolProbe){if(q)__npPoolAlloc.trailsReused++;else __npPoolAlloc.trailsFresh++;}const p=q||{x:0,y:0};p.x=x;p.y=y;return p;}
+function recycleTrailPoint(p){if(p&&trailPointPool.length<TRAIL_POOL_LIMIT)trailPointPool.push(p);}
+function pushBulletTrail(b,x,y){b.trail.push(getTrailPoint(x,y));}
+function clearBulletTrail(b){const t=b.trail;if(!t)return;for(let i=0;i<t.length;i++)recycleTrailPoint(t[i]);t.length=0;}
 function trimBulletTrail(b){
   const cap=b.trailCap||getProjectileTrailCap(b);
-  while(b.trail&&b.trail.length>cap)b.trail.shift();
+  while(b.trail&&b.trail.length>cap)recycleTrailPoint(b.trail.shift());
 }
+window.__npTrailPoolSize=function(){return trailPointPool.length;};
+// Pool occupancy probe for the regression test. __npTrailPoolSize alone could not
+// see the bug: a bulk clear leaves the trail pool EMPTY, which looks identical to
+// "pooling never filled it".
+window.__npPoolSizes=function(){return {bullets:bulletPool.length,particles:particlePool.length,trails:trailPointPool.length};};
+// How many pool entries are duplicates of another entry, i.e. objects that could be
+// handed to two live entities at once. 0 is the only acceptable value, and it is the
+// observable consequence of the __pooled guard.
+window.__npPoolStats=function(){
+  __npPoolProbe=true;
+  return Object.assign({},__npPoolAlloc);
+};
+window.__npPoolStatsReset=function(){__npPoolProbe=true;for(const k in __npPoolAlloc)__npPoolAlloc[k]=0;};
+window.__npPoolAliasing=function(){
+  const dup=(a)=>{const seen=new Set(a);return a.length-seen.size;};
+  return {bullets:dup(bulletPool),particles:dup(particlePool),trails:dup(trailPointPool),orbs:dup(orbPool)};
+};
+// The invariant the guards exist to protect: an object that is still referenced by a
+// live list must never also sit in a pool. A bulk release that forgets to detach its
+// array breaks exactly this, and it is invisible until two entities share one object.
+window.__npPoolLiveOverlap=function(){
+  const count=function(pool,live){if(!Array.isArray(live))return 0;const inPool=new Set(pool);let n=0;for(let i=0;i<live.length;i++)if(inPool.has(live[i]))n++;return n;};
+  return {bullets:count(bulletPool,bullets),particles:count(particlePool,typeof particles!=='undefined'?particles:null),orbs:count(orbPool,typeof orbs!=='undefined'?orbs:null)};
+};
 
-function getOrb(){const o=orbPool.pop()||{};o.x=0;o.y=0;o.val=0;return o;}
-function freeOrb(o){orbPool.push(o);}
+function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orbsReused++;else __npPoolAlloc.orbsFresh++;}const o=g||{};o.__pooled=false;o.x=0;o.y=0;o.val=0;return o;}
+// Same double-release guard as the bullet pool, plus the cap the other two pools
+// already had: freeOrb was the only unbounded pool in the game (a drop burst of 40
+// orbs per kill, every kill, for the whole run).
+const ORB_POOL_LIMIT=512;
+function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o.__pooled=true;orbPool.push(o);}}
 
-function buildWalls(){walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
+// Bumped on every arena geometry rebuild. The minimap bakes its static layer under a
+// key of (size, pad, scale, runId, wall count) — and runId is RESTORED by
+// restoreRunSnapshot(), which regenerates the walls first: a Continue in the same page
+// can therefore produce a byte-identical key for a DIFFERENT arena, and the bake would
+// keep painting the previous level's walls. Count alone cannot see this (the layout is
+// random but the count is fixed), so the rebuild itself is versioned.
+let arenaVersion=0;
+function buildWalls(){arenaVersion++;walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
   for(let i=0;i<35;i++){const sz=randi(40,120),x=rand(160,WORLD-260),y=rand(160,WORLD-260);if(dist2(x,y,WORLD/2,WORLD/2)<300*300)continue;walls.push({x,y,w:sz,h:randi(40,120),crate:Math.random()<0.6});}}
 function circleVsWalls(x,y,r,pass){if(pass)return{x,y};for(const w of walls){const inside=x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h;if(inside){const ld=x-w.x,rd=w.x+w.w-x,td=y-w.y,bd=w.y+w.h-y;const m=Math.min(ld,rd,td,bd);if(m===ld)x=w.x-r-1;else if(m===rd)x=w.x+w.w+r+1;else if(m===td)y=w.y-r-1;else y=w.y+w.h+r+1;continue;}const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h);const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy;if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;x+=dx/d*push;y+=dy/d*push;}}return{x,y};}
 function ptInWall(x,y){for(const w of walls){if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return true;}return false;}
@@ -4754,6 +4910,10 @@ function newGame(){
     skills:[{name:'TIME FRACTURE',cd:24000,t:0,active:0,cost:MANA_COST.sk0},{name:'NOVA BURST',cd:30000,t:0,cost:MANA_COST.sk1},{name:'PHANTOM RUSH',cd:20000,t:0,active:0,cost:MANA_COST.sk2},{name:'ORBITAL SHIELD',cd:28000,t:0,active:0,cost:MANA_COST.sk3},{name:'PLASMA STORM',cd:35000,t:0,active:0,cost:MANA_COST.sk4}],ultimates:{},ult:null};
   cam={x:WORLD/2,y:WORLD/2};camShake=0;hitStop=0;bgPulse=0;spawnTimer=0;gameTime=0;waveTime=0;score=0;waveNum=1;
   bossActive=false;bossRef=null;upgradeChoices=[];bossReward=false;cutscene=null;slowmo=1;zoom=1;
+  // zoom and the camera were just reset; if this newGame() ran in the middle of a frame
+  // (a player death inside update()), the shared w2s/vis cache still holds the boss
+  // cutscene's zoom=1.5. Re-mark it so the next transform call refreshes it.
+  __npW2SDirty=true;
   _phantomWasActive=false;
   streakCount=0;streakTimer=0;firstStrike=false;aceWindow=0;aceKills=0;
   stats={dmgDealt:0,dmgTaken:0,kills:0,bossKills:0,upgrades:{},goldEarned:0,maxCombo:0};
@@ -4813,6 +4973,10 @@ function __npViewRefresh(){
   __npW2SDirty=false;
 }
 __npViewRefresh();
+// QA view of the shared transform cache: `dirty` is the invalidation flag, bounds are the
+// cached viewport. Used to prove that mid-frame camera/zoom writers (die(), newGame())
+// actually invalidate it instead of leaving one frame drawn with stale coefficients.
+window.__npViewCacheInfo=function(){return {dirty:__npW2SDirty,zoom:zoom,camX:cam&&cam.x,camY:cam&&cam.y,l:__npViewL,r:__npViewR,t:__npViewT,b:__npViewB};};
 function w2sx(x){
   if(__npW2SDirty)__npViewRefresh();
   const v=Number.isFinite(x)?x:0;
@@ -5190,6 +5354,60 @@ function bindHoldButton(el, fn){let down=false, pid=null;const fire=(ev)=>{if(!m
   el.addEventListener('pointerdown',fire);const up=(ev)=>{if(ev.pointerId!==pid)return;try{el.releasePointerCapture(ev.pointerId);}catch(_){}down=false;pid=null;ev.preventDefault();};
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',()=>{down=false;pid=null;});}
 let minimapFrame=0;
+// ── Minimap static layer ────────────────────────────────────────────────────
+// The arena walls never move during a run (buildWalls() runs once per run) and
+// the minimap scale only depends on its size, yet every minimap frame re-drew
+// all 39 wall rectangles: ~80 canvas operations per frame for pixels that are
+// identical to the previous frame. Those pixels are now baked into one small
+// offscreen canvas, keyed on size + run + wall count, and blitted. The dynamic
+// dots (enemies, pickups, hazards, player) still draw every frame.
+//
+// Style writes on this context go through mmFill/mmStroke/mmWidth: the same
+// colour is reused by many entities in a row, and each redundant assignment is
+// a state change the rasteriser has to consider. drawMinimap owns this context
+// exclusively and never calls save/restore, so the cache cannot go stale.
+let __npMinimapBake=null,__npMinimapBakeKey='';
+let __npMmFill=null,__npMmStroke=null,__npMmWidth=null;
+function mmFill(m,col){if(__npMmFill!==col){m.fillStyle=col;__npMmFill=col;}}
+function mmStroke(m,col){if(__npMmStroke!==col){m.strokeStyle=col;__npMmStroke=col;}}
+function mmWidth(m,v){if(__npMmWidth!==v){m.lineWidth=v;__npMmWidth=v;}}
+function getMinimapBake(size,pad,scale){
+  // arenaVersion, not just walls.length: a restored run regenerates the arena under the
+  // SAME runId, and the wall count is constant, so the old key could not tell two
+  // different arenas apart and the minimap kept the previous level baked.
+  const key=size+'|'+pad+'|'+scale+'|'+runId+'|'+arenaVersion+'|'+(walls?walls.length:-1);
+  if(__npMinimapBake&&__npMinimapBakeKey===key)return __npMinimapBake;
+  let cv=__npMinimapBake?__npMinimapBake.cv:null;
+  if(!cv){cv=document.createElement('canvas');}
+  // Reuse the one bake canvas and resize it in place: allocating a fresh element
+  // every time the minimap switches size (mobile portrait <-> desktop) would put
+  // the churn back where we removed it.
+  if(cv.width!==size)cv.width=size;
+  if(cv.height!==size)cv.height=size;
+  const g=cv.getContext('2d');
+  const iw=size-pad*2,ih=size-pad*2;
+  g.clearRect(0,0,size,size);
+  g.fillStyle='rgba(4,2,12,.82)';g.fillRect(0,0,size,size);
+  g.strokeStyle='rgba(255,255,255,.11)';g.lineWidth=1;g.strokeRect(.5,.5,size-1,size-1);
+  g.fillStyle='rgba(255,255,255,.05)';g.fillRect(pad,pad,iw,ih);
+  if(Array.isArray(walls))for(const w of walls){g.fillStyle=w.crate?'rgba(90,138,255,.35)':'rgba(140,111,214,.24)';g.fillRect(pad+w.x*scale,pad+w.y*scale,w.w*scale,w.h*scale);}
+  __npMinimapBake={cv:cv};__npMinimapBakeKey=key;
+  return __npMinimapBake;
+}
+// Probe for tests/benchmarks. Calls the bake resolver directly, so it reports
+// the key the NEXT draw would use even when drawMinimap is being throttled or
+// suppressed by lowQuality — otherwise a test would be measuring frame timing
+// instead of cache invalidation.
+window.__npMinimapBakeInfo=function(){
+  const size=mobileMode&&VW<860?60:156,pad=6,iw=size-pad*2,ih=size-pad*2,scale=Math.min(iw/WORLD,ih/WORLD);
+  const b=getMinimapBake(size,pad,scale);
+  // geo is a cheap geometry signature. Test 73 needs it to prove the interesting case:
+  // two arenas with the SAME wall count but different rectangles, which the old key could
+  // not tell apart.
+  let geo=0;
+  for(let i=0;i<(walls?walls.length:0);i++){const w=walls[i];geo=(geo*31+((w.x|0)^((w.y|0)*7)^((w.w|0)*13)^((w.h|0)*3)))>>>0;}
+  return {key:__npMinimapBakeKey,size:size,baked:!!b,walls:walls?walls.length:0,runId:runId,arenaVersion:typeof arenaVersion==='number'?arenaVersion:-1,geo:geo};
+};
 function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
   if(state!=='playing'){
     if(lowQuality||mobileLowPerf){c.style.display='none';return;}
@@ -5198,19 +5416,20 @@ function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
   const size=mobileMode&&VW<860?60:156;
   if(c.width!==size||c.height!==size){c.width=size;c.height=size;c.style.width=size+'px';c.style.height=size+'px';}const m=minimapCtx;const pad=6,iw=size-pad*2,ih=size-pad*2,scale=Math.min(iw/WORLD,ih/WORLD);
   const show=state!=='menu'&&state!=='dead';c.style.display=show?'block':'none';if(!show){m.clearRect(0,0,size,size);return;}
-  m.clearRect(0,0,size,size);m.fillStyle='rgba(4,2,12,.82)';m.fillRect(0,0,size,size);m.strokeStyle='rgba(255,255,255,.11)';m.lineWidth=1;m.strokeRect(.5,.5,size-1,size-1);
-  m.fillStyle='rgba(255,255,255,.05)';m.fillRect(pad,pad,iw,ih);
-  for(const w of walls){const x=pad+w.x*scale,y=pad+w.y*scale,ww=w.w*scale,hh=w.h*scale;m.fillStyle=w.crate?'rgba(90,138,255,.35)':'rgba(140,111,214,.24)';m.fillRect(x,y,ww,hh);}
-  // Hazards on minimap
-  for(const h of hazards){m.fillStyle=h.type==='fire'?'rgba(255,80,0,.4)':'rgba(90,140,255,.4)';m.beginPath();m.arc(pad+h.x*scale,pad+h.y*scale,h.r*scale,0,TAU);m.fill();}
+  const bake=getMinimapBake(size,pad,scale);
+  // A fresh (possibly resized) target canvas starts at default state, so the
+  // style cache must not claim anything is already applied.
+  __npMmFill=null;__npMmStroke=null;__npMmWidth=null;
+  m.clearRect(0,0,size,size);m.drawImage(bake.cv,0,0);
+  for(const h of hazards){mmFill(m,h.type==='fire'?'rgba(255,80,0,.4)':'rgba(90,140,255,.4)');m.beginPath();m.arc(pad+h.x*scale,pad+h.y*scale,h.r*scale,0,TAU);m.fill();}
   // Pickups on minimap
-  for(const p of pickups){m.fillStyle=p.type==='material'?'#9ff4ff':'#ffd000';m.fillRect(pad+p.x*scale-1,pad+p.y*scale-1,3,3);}
-  if(turrets)for(const t of turrets){const x=pad+t.x*scale,y=pad+t.y*scale;const col=t.type==='heal'?'#16c98a':(t.type==='laser'?'#ff2b2b':(t.type==='rapid'?'#3aa0ff':'#ffd000'));m.fillStyle=col;m.fillRect(x-1.5,y-1.5,3,3);}
+  for(const p of pickups){mmFill(m,p.type==='material'?'#9ff4ff':'#ffd000');m.fillRect(pad+p.x*scale-1,pad+p.y*scale-1,3,3);}
+  if(turrets)for(const t of turrets){const x=pad+t.x*scale,y=pad+t.y*scale;const col=t.type==='heal'?'#16c98a':(t.type==='laser'?'#ff2b2b':(t.type==='rapid'?'#3aa0ff':'#ffd000'));mmFill(m,col);m.fillRect(x-1.5,y-1.5,3,3);}
   for(const e of enemies){if(e.dive&&e.under)continue;const x=pad+e.x*scale,y=pad+e.y*scale;let col='#ff2b2b';if(e.type==='boss')col=e.col||'#ff7b00';else if(e.type==='miniboss')col='#ff5500';else if(e.type==='sniper')col='#5a8cff';else if(e.type==='mole')col='#9b6b3a';else if(e.type==='summoner')col='#b06bff';else if(e.type==='fast')col='#ffd000';else if(e.type==='tank')col='#44aa66';else if(e.type==='healer')col='#00ff88';else if(e.type==='teleporter')col='#cc44ff';else if(e.type==='laser')col='#ff0066';else if(e.type==='splitter')col='#44cccc';else if(e.type==='warden')col='#5a8cff';
     if(e.elite)col='#ffd000';
-    m.fillStyle=col;m.fillRect(x-1,y-1,e.type==='boss'||e.type==='miniboss'?4:2,e.type==='boss'||e.type==='miniboss'?4:2);}
-  if(player){const x=pad+player.x*scale,y=pad+player.y*scale;const wc=player.weapon==='gun'?'#1fb6c9':(player.weapon==='rocket'?'#ff7b00':(player.weapon==='rail'?'#8dfcff':'#16c98a'));m.fillStyle=wc;m.fillRect(x-2,y-2,4,4);m.strokeStyle=wc;m.lineWidth=2;m.beginPath();m.moveTo(x,y);m.lineTo(x+Math.cos(player.angle)*8*scale*12,y+Math.sin(player.angle)*8*scale*12);m.stroke();}
-  m.strokeStyle='rgba(31,182,201,.7)';m.strokeRect(pad,pad,iw,ih);}
+    mmFill(m,col);m.fillRect(x-1,y-1,e.type==='boss'||e.type==='miniboss'?4:2,e.type==='boss'||e.type==='miniboss'?4:2);}
+  if(player){const x=pad+player.x*scale,y=pad+player.y*scale;const wc=player.weapon==='gun'?'#1fb6c9':(player.weapon==='rocket'?'#ff7b00':(player.weapon==='rail'?'#8dfcff':'#16c98a'));mmFill(m,wc);m.fillRect(x-2,y-2,4,4);mmStroke(m,wc);mmWidth(m,2);m.beginPath();m.moveTo(x,y);m.lineTo(x+Math.cos(player.angle)*8*scale*12,y+Math.sin(player.angle)*8*scale*12);m.stroke();}
+  mmStroke(m,'rgba(31,182,201,.7)');m.strokeRect(pad,pad,iw,ih);}
 
 function mouseWorldX(){return (mouse.x-VW/2)/zoom+cam.x;}
 function mouseWorldY(){return (mouse.y-VH/2)/zoom+cam.y;}
@@ -6462,7 +6681,12 @@ function startSmoothPushOut(){
 }
 function playerInWall(){for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h)return true;}return false;}
 function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius);for(const e of nearby){if(e.dive&&e.under)continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
-function isOnScreen(e,margin=320){return e.x>cam.x-VW/2/zoom-margin&&e.x<cam.x+VW/2/zoom+margin&&e.y>cam.y-VH/2/zoom-margin&&e.y<cam.y+VH/2/zoom+margin;}
+// Same test as vis(), kept as the entity-shaped wrapper callers use. It used to
+// re-derive cam/zoom/VW/VH on every call — up to six divisions per call and
+// ~40 calls per frame in a crowded wave — while vis() reads the per-frame
+// cached bounds (see __npViewRefresh). The expressions are algebraically
+// identical, so the result is bit-for-bit the same.
+function isOnScreen(e,margin=320){return vis(e.x,e.y,margin);}
 
 function segHit(ax,ay,bx,by,rr,cx,cy,cr){const R=rr+cr;const dx=bx-ax,dy=by-ay;const fx=ax-cx,fy=ay-cy;
   const a=dx*dx+dy*dy;if(a<1e-6)return (fx*fx+fy*fy)<=R*R;
@@ -6471,7 +6695,7 @@ function segHit(ax,ay,bx,by,rr,cx,cy,cr){const R=rr+cr;const dx=bx-ax,dy=by-ay;c
 function startUFOEvacuation(){
   if(!player)return; // defensive: player must exist
   bossActive=false;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
-  enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;bullets.length=0;ebullets.length=0;
+  enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;releaseBullets(bullets);bullets.length=0;ebullets.length=0;
   if(bossLasers)bossLasers.length=0; // clear boss lasers so they don't persist during evacuation
   player.iframe=9999;player.speed=0;
   window.__advUFOState={x:player.x,y:player.y-600,t:0,phase:'approaching'};
@@ -6711,19 +6935,19 @@ function update(dt){
   // Spatial grid is rebuilt before weapons and again after enemy movement for fresh queries
 
   for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];
-    if(!b||!Number.isFinite(b.x)||!Number.isFinite(b.y)||!Number.isFinite(b.vx)||!Number.isFinite(b.vy)){bullets.splice(i,1);if(b)b.trail=[];freeBullet(b);continue;}
+    if(!b||!Number.isFinite(b.x)||!Number.isFinite(b.y)||!Number.isFinite(b.vx)||!Number.isFinite(b.vy)){bullets.splice(i,1);freeBullet(b);continue;}
     
     if(!b.trail) b.trail=[];
-    if(b.maxLife && b.life >= b.maxLife - 0.01) b.trail.length = 0;
+    if(b.maxLife && b.life >= b.maxLife - 0.01) clearBulletTrail(b);
     
     // Lưu vị trí trước khi tính toán khung hình mới
-    b.trail.push({x:b.x, y:b.y});
+    pushBulletTrail(b,b.x,b.y);
     trimBulletTrail(b);
 
     if(b.homing){const t=nearestEnemy(b.x,b.y,b.hit);if(t){const a=Math.atan2(t.y-b.y,t.x-b.x);b.vx=lerp(b.vx,Math.cos(a)*8,0.1);b.vy=lerp(b.vy,Math.sin(a)*8,0.1);}}
     
     const bSpeed=Math.hypot(b.vx,b.vy);
-    if(!isFinite(bSpeed)||bSpeed<0){bullets.splice(i,1);b.trail=[];freeBullet(b);continue;}
+    if(!isFinite(bSpeed)||bSpeed<0){bullets.splice(i,1);freeBullet(b);continue;}
     const MAX_STEP=lowQuality?16:8; 
     const steps=Math.min(lowQuality?3:5,Math.max(1,Math.ceil(bSpeed*dt/MAX_STEP)));
     const subDt=dt/steps;
@@ -6738,7 +6962,7 @@ function update(dt){
       
       if(ptInWall(b.x,b.y)){
         if(b.explosive){explodeRocketBullet(b);}else{burst(b.x,b.y,'#88a',4,3,12);}
-        bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+        bullets.splice(i,1);freeBullet(b);removed=true;break;}
       
       const segLen=hypot(b.x-prevX,b.y-prevY);
       const _mx=(b.x+prevX)*0.5,_my=(b.y+prevY)*0.5;
@@ -6751,7 +6975,7 @@ function update(dt){
         if(b.hit.has?b.hit.has(e):b.hit.includes(e))continue;
         
         if(segHit(prevX, prevY, b.x, b.y, b.r, e.x, e.y, e.r)){
-          if(b.explosive){explodeRocketBullet(b);bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+          if(b.explosive){explodeRocketBullet(b);bullets.splice(i,1);freeBullet(b);removed=true;break;}
           const{d,crit}=rollDmg(b.dmg);const kb=Math.atan2(b.vy,b.vx);
           hurtEnemy(e,d,Math.cos(kb)*4,Math.sin(kb)*4,crit,b.source||'gun');burst(b.x,b.y,e.col,4,4,14);hitStop=Math.max(hitStop,2);shake(2);b.hit.add(e);
           if(e.dead||e.hp<=0){const eIdx=enemies.indexOf(e);if(eIdx>=0)killEnemy(eIdx);}
@@ -6761,23 +6985,23 @@ function update(dt){
               const na=Math.atan2(nt.y-b.y,nt.x-b.x);
               const sp=Math.hypot(b.vx,b.vy);
               // Lưu điểm va chạm vào trail để tạo đường bẻ lái chính xác
-              b.trail.push({x:b.x, y:b.y});
+              pushBulletTrail(b,b.x,b.y);
               b.vx=Math.cos(na)*sp;b.vy=Math.sin(na)*sp;b.bounce--;
               trimBulletTrail(b);
               burst(b.x,b.y,'#ffd000',3,3,10);break;
             } else {
-              if(b.pierce>0){b.pierce--;continue;}else{bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+              if(b.pierce>0){b.pierce--;continue;}else{bullets.splice(i,1);freeBullet(b);removed=true;break;}
             }
           }
           else if(b.pierce>0){b.pierce--;continue;}
-          else{bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+          else{bullets.splice(i,1);freeBullet(b);removed=true;break;}
         }
       }
     }
     
     if(!removed){
       b.life-=dt;
-      if(b.life<=0){if(b.explosive)explodeRocketBullet(b,0.5);bullets.splice(i,1);b.trail=[];freeBullet(b);}
+      if(b.life<=0){if(b.explosive)explodeRocketBullet(b,0.5);bullets.splice(i,1);freeBullet(b);}
     }
   }
 
@@ -7438,6 +7662,10 @@ function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,le
 // so without this the red damage vignette stayed on screen for the whole death
 // screen and the cached class state went stale. Clear both here.
 __npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a',50,10,80);shake(20);cutscene=null;slowmo=1;zoom=1;
+  // the cutscene drove zoom to 1.5; culling may already have refreshed the shared
+  // transform cache this frame, so mark it dirty or the death frame draws the arena
+  // with the cutscene's coefficients while the game is logically back at zoom 1
+  __npW2SDirty=true;
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
   clearRunSave();
@@ -7569,6 +7797,11 @@ function drawSaharaDunes(){
   }
   ctx.globalAlpha=1;ctx.restore();
 }
+// Constant lookup tables for the per-frame render loops. Declared once: they were
+// rebuilt inside the loops before (object/array literals per entity per frame).
+const PICKUP_COLORS={health:'#e0418a',mana:'#3aa0ff',shield:'#5a8cff',speed:'#ffd000',damage:'#ff7b00',material:'#9ff4ff'};
+const PICKUP_ICONS={health:'\u2764',mana:'\uD83D\uDCA7',shield:'\uD83D\uDEE1',speed:'\u26A1',damage:'\uD83D\uDD25'};
+const DECOR_COLORS=['#1fb6c9','#e0418a','#8c6fd6','#16c98a'];
 function drawEnvDecor(){if(GFX<2||lowQuality)return;
   // Ambient floating particles in world
   const t=gameTime*0.001;
@@ -7578,15 +7811,21 @@ function drawEnvDecor(){if(GFX<2||lowQuality)return;
     if(!vis(px,py,30))continue;
     const sx=w2sx(px),sy=w2sy(py);
     ctx.globalAlpha=0.15+0.1*sin(t*2+i);
-    ctx.fillStyle=['#1fb6c9','#e0418a','#8c6fd6','#16c98a'][i%4];
+    ctx.fillStyle=DECOR_COLORS[i&3];
     ctx.fillRect(sx,sy,2,2);
   }
   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';}
 function drawGrid(){if(selectedAdventureMap==='sahara'){drawSaharaDunes();return;}if(lowQuality)return;const g=64,snap=v=>Math.round(v)+0.5;ctx.strokeStyle=bossActive?'rgba(140,30,30,0.10)':'rgba(70,35,140,0.10)';ctx.lineWidth=1;ctx.beginPath();
-  const startX=Math.floor((cam.x-VW/2/zoom)/g)*g,startY=Math.floor((cam.y-VH/2/zoom)/g)*g;
-  for(let x=startX;x<cam.x+VW/2/zoom;x+=g){const sx=snap(w2sx(x));ctx.moveTo(sx,0);ctx.lineTo(sx,VH);}
-  for(let y=startY;y<cam.y+VH/2/zoom;y+=g){const sy=snap(w2sy(y));ctx.moveTo(0,sy);ctx.lineTo(VW,sy);}ctx.stroke();}
+  // The viewport edges are constant for the whole frame; reading them inside the
+  // loop conditions cost a division per grid line (~60 per frame).
+  const hw=VW/2/zoom,hh=VH/2/zoom,right=cam.x+hw,bottom=cam.y+hh;
+  const startX=Math.floor((cam.x-hw)/g)*g,startY=Math.floor((cam.y-hh)/g)*g;
+  for(let x=startX;x<right;x+=g){const sx=snap(w2sx(x));ctx.moveTo(sx,0);ctx.lineTo(sx,VH);}
+  for(let y=startY;y<bottom;y+=g){const sy=snap(w2sy(y));ctx.moveTo(0,sy);ctx.lineTo(VW,sy);}ctx.stroke();}
 let vignette=null;
+// Cached low-health vignette gradient (see the damage-flash block in render()).
+let __npLowHpGrad=null,__npLowHpKey='';
+window.__npLowHpGradInfo=function(){return {has:!!__npLowHpGrad,key:__npLowHpKey};};
 function buildVignette(){vignette=document.createElement('canvas');vignette.width=VW;vignette.height=VH;const g=vignette.getContext('2d');
   const grd=g.createRadialGradient(VW/2,VH/2,Math.min(VW,VH)*0.35,VW/2,VH/2,Math.max(VW,VH)*0.75);grd.addColorStop(0,'rgba(0,0,0,0)');grd.addColorStop(1,'rgba(0,0,0,0.5)');g.fillStyle=grd;g.fillRect(0,0,VW,VH);}
 buildVignette();addEventListener('game:window.resize',buildVignette,{passive:true});
@@ -7788,19 +8027,41 @@ function drawIrisTransition(progress) {
 }
 
 
+// Border-wall gradients, cached. A CanvasGradient's coordinates live in the user
+// space in effect when it is PAINTED, so painting in a translated space lets one
+// gradient object serve every frame and every border wall of the same edge and
+// length. Before this, all four arena borders rebuilt a gradient plus three
+// colour stops on every single frame (measured: 4 gradient objects/frame).
+// Key resolution is half a pixel, which is below the visible threshold and
+// regenerates as soon as the camera zoom changes the wall's screen length.
+const wallGradCache=new Map();
+const WALL_GRAD_LIMIT=24;
+function borderWallGradient(w,ww,wh){
+  const horizontal=w.edge==='left'||w.edge==='right';
+  const len=Math.max(1,horizontal?ww:wh);
+  const key=w.edge+'|'+(Math.round(len*2)/2);
+  const hit=wallGradCache.get(key);
+  if(hit)return hit;
+  let g;
+  if(w.edge==='top')g=ctx.createLinearGradient(0,0,0,len);
+  else if(w.edge==='bottom')g=ctx.createLinearGradient(0,len,0,0);
+  else if(w.edge==='left')g=ctx.createLinearGradient(0,0,len,0);
+  else g=ctx.createLinearGradient(len,0,0,0);
+  g.addColorStop(0,'rgba(31,182,201,.34)');g.addColorStop(.35,'rgba(18,11,38,.95)');g.addColorStop(1,'rgba(2,1,10,.98)');
+  if(wallGradCache.size>=WALL_GRAD_LIMIT)wallGradCache.clear();
+  wallGradCache.set(key,g);
+  return g;
+}
+window.__npWallGradCacheSize=function(){return wallGradCache.size;};
 function drawWallRect(w,sx,sy,ww,wh){
   const hi=GFX>=2&&!lowQuality;
   ctx.save();
   if(w.border){
-    let g;
-    if(w.edge==='top')g=ctx.createLinearGradient(sx,sy,sx,sy+wh);
-    else if(w.edge==='bottom')g=ctx.createLinearGradient(sx,sy+wh,sx,sy);
-    else if(w.edge==='left')g=ctx.createLinearGradient(sx,sy,sx+ww,sy);
-    else g=ctx.createLinearGradient(sx+ww,sy,sx,sy);
-    g.addColorStop(0,'rgba(31,182,201,.34)');g.addColorStop(.35,'rgba(18,11,38,.95)');g.addColorStop(1,'rgba(2,1,10,.98)');
-    ctx.fillStyle=g;ctx.fillRect(sx,sy,ww,wh);
+    const g=borderWallGradient(w,ww,wh);
+    ctx.translate(sx,sy);
+    ctx.fillStyle=g;ctx.fillRect(0,0,ww,wh);
     if(hi){ctx.shadowColor='#1fb6c9';ctx.shadowBlur=14*zoom;}
-    ctx.strokeStyle='rgba(31,182,201,.65)';ctx.lineWidth=Math.max(1.5,2*zoom);ctx.strokeRect(sx+1,sy+1,ww-2,wh-2);ctx.restore();return;
+    ctx.strokeStyle='rgba(31,182,201,.65)';ctx.lineWidth=Math.max(1.5,2*zoom);ctx.strokeRect(1,1,ww-2,wh-2);ctx.restore();return;
   }
   const col=w.crate?'#5ad6ff':'#8c6fd6';
   ctx.fillStyle=w.crate?'rgba(12,28,48,.94)':'rgba(18,11,38,.95)';
@@ -7880,12 +8141,20 @@ function render(){
     ctx.globalAlpha=alpha*2;ctx.strokeStyle=h.type==='fire'?'#ff7700':'#66aaff';ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1;}
 
   // Draw pickups
+  // PICKUP_COLORS / PICKUP_ICONS are constant lookups; building them inside the
+  // loop allocated two objects per pickup per frame (120 objects/s at 5 pickups).
+  // The text state is identical for every pickup, so it is set once per group
+  // instead of once per item. Material colour/icon still depend on the drop's
+  // material, so those stay per-pickup.
+  let __npPickupSeen=false;
   for(const pk of pickups){if(!vis(pk.x,pk.y,20))continue;const sx=w2sx(pk.x),sy=w2sy(pk.y);
     const bob=Math.sin(pk.pulse)*4;
-    const cols={health:'#e0418a',mana:'#3aa0ff',shield:'#5a8cff',speed:'#ffd000',damage:'#ff7b00',material:(pk.mat&&MATERIALS[pk.mat]&&MATERIALS[pk.mat].rarity==='rare')?'#b06bff':'#9ff4ff'};
-    const icons={health:'❤',mana:'💧',shield:'🛡',speed:'⚡',damage:'🔥',material:(pk.mat&&MATERIALS[pk.mat]?MATERIALS[pk.mat].icon:'◆')};
-    glow(sx,sy+bob,cols[pk.type]||'#fff',16*zoom,0.5);
-    ctx.fillStyle=cols[pk.type]||'#fff';ctx.font='16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(icons[pk.type]||'?',sx,sy+bob);}
+    const rare=pk.mat&&MATERIALS[pk.mat]&&MATERIALS[pk.mat].rarity==='rare';
+    const col=pk.type==='material'?(rare?'#b06bff':'#9ff4ff'):(PICKUP_COLORS[pk.type]||'#fff');
+    const icon=pk.type==='material'?(pk.mat&&MATERIALS[pk.mat]?MATERIALS[pk.mat].icon:'◆'):(PICKUP_ICONS[pk.type]||'?');
+    if(!__npPickupSeen){__npPickupSeen=true;ctx.font='16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';}
+    glow(sx,sy+bob,col,16*zoom,0.5);
+    ctx.fillStyle=col;ctx.fillText(icon,sx,sy+bob);}
 
   drawTurrets();
   ctx.globalCompositeOperation='lighter';
@@ -8102,11 +8371,25 @@ function render(){
     const intensity = 1 - (player.hp / (player.maxHp * 0.35));
     const pulse = 0.5 + 0.5 * Math.sin(gameTime * 0.012);
     ctx.save();
-    const g = ctx.createRadialGradient(VW/2, VH/2, 0, VW/2, VH/2, Math.max(VW, VH) * 0.9);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.55, `rgba(80,0,0,${0.08 * intensity * pulse})`);
-    g.addColorStop(0.78, `rgba(35,0,0,${0.24 * intensity})`);
-    g.addColorStop(1, `rgba(0,0,0,${0.38 * intensity})`);
+    // The low-health vignette rebuilt a full-viewport radial gradient every
+    // frame. Its geometry is constant (centre + radius depend only on VW/VH),
+    // only the three stop alphas drift, and they drift slowly: the pulse has a
+    // ~0.9 s period. So the gradient is cached under quantised stop alphas
+    // (1/64 ≈ 0.016, below the visible threshold) and rebuilt only when the
+    // key changes.
+    const a1 = Math.round(0.08 * intensity * pulse * 64);
+    const a2 = Math.round(0.24 * intensity * 64);
+    const a3 = Math.round(0.38 * intensity * 64);
+    const key = VW + 'x' + VH + '|' + a1 + ',' + a2 + ',' + a3;
+    let g = (key === __npLowHpKey && __npLowHpGrad) ? __npLowHpGrad : null;
+    if (!g) {
+      g = ctx.createRadialGradient(VW/2, VH/2, 0, VW/2, VH/2, Math.max(VW, VH) * 0.9);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.55, `rgba(80,0,0,${a1 / 64})`);
+      g.addColorStop(0.78, `rgba(35,0,0,${a2 / 64})`);
+      g.addColorStop(1, `rgba(0,0,0,${a3 / 64})`);
+      __npLowHpGrad = g; __npLowHpKey = key;
+    }
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, VW, VH);
     ctx.restore();
@@ -8986,6 +9269,10 @@ function restoreRunSnapshot(snap){
   if(Array.isArray(sp.skills)){for(let i=0;i<Math.min(player.skills.length,sp.skills.length);i++){player.skills[i].t=Math.max(0,__npToFinite(sp.skills[i].t,0));player.skills[i].active=Math.max(0,__npToFinite(sp.skills[i].active,0));}}
   normalizePlayerAfterLoad();
   // Resume từ checkpoint sạch: giữ turret đã craft, bỏ projectile/enemy transient để tránh crash/freeze từ save runtime cũ.
+  // Only the lists that are actually discarded here may be released. Particles
+  // survive a checkpoint resume, so releasing them would park live objects in the
+  // pool (the overlap probe in __npPoolLiveOverlap exists to catch exactly that).
+  releaseBullets(bullets);
   enemies=[];bullets=[];ebullets=[];hazards=[];pickups=[];orbs=[];bossLasers=[];
   turrets=reviveRunCollection(snap.turrets||[]);
   reviveAdvFlags(snap.adv);
@@ -9208,6 +9495,13 @@ function tickMenuSky(dt){
     if(Math.random()<0.72) pickMenuSkyState(false);
   }
 }
+// Star buckets: 3 colours × 10 alpha levels, allocated once and reused every
+// frame. Each entry holds a flat [x,y,x,y,…] list of star positions.
+const MENU_STAR_COLORS=['#fff','#9ff4ff','#c8a6ff'];
+const MENU_STAR_LEVELS=10;
+const __npStarBuckets=new Array(3*MENU_STAR_LEVELS);
+for(let i=0;i<__npStarBuckets.length;i++)__npStarBuckets[i]=[];
+window.__npMenuStarBuckets=function(){const out=[];for(let i=0;i<__npStarBuckets.length;i++)out.push(__npStarBuckets[i].length/2);return out;};
 function drawMenuSky(){
   if(!bgx)return;
   const s1=__npSkyStates[__npSky.state]||__npSkyStates.day;
@@ -9264,13 +9558,35 @@ function drawMenuSky(){
   bgx.save();
   bgx.globalCompositeOperation='lighter';
   const starCount=Math.floor(90+stars*130);
+  // Stars twinkle by changing their alpha every frame, which used to mean one
+  // globalAlpha write + one fillStyle write + one fillRect per star (~360 canvas
+  // operations per frame at the main menu). All stars share one size in a frame,
+  // so they are bucketed by colour and quantised alpha and each bucket is filled
+  // as ONE path. Alpha is quantised relative to the frame's own maximum, so the
+  // worst-case deviation is starsMax/(2*10) ≈ 0.02 — far below what a 2 px dot
+  // can show. Positions, sizes, colours and the twinkle phase are untouched.
+  const szStar=1.2+stars*1.8;
+  const alphaMax=Math.max(0.001,(0.08+stars*0.55));
+  const buckets=__npStarBuckets;
+  for(let i=0;i<buckets.length;i++)buckets[i].length=0;
   for(let i=0;i<starCount;i++){
     const sx=((i*97+__npSky.seed*31)%997)/997*VW;
     const sy=((i*193+__npSky.seed*53)%733)/733*VH*0.55;
     const tw=0.45+0.55*((Math.sin((__npSky.elapsed*0.0015)+i*1.7)+1)*0.5);
-    bgx.globalAlpha=clamp01((0.08+stars*0.55)*tw);
-    bgx.fillStyle=i%3===0?'#fff':i%3===1?'#9ff4ff':'#c8a6ff';
-    bgx.fillRect(sx,sy,1.2+stars*1.8,1.2+stars*1.8);
+    let lv=(clamp01((0.08+stars*0.55)*tw)/alphaMax*MENU_STAR_LEVELS)|0;
+    if(lv>=MENU_STAR_LEVELS)lv=MENU_STAR_LEVELS-1;else if(lv<0)lv=0;
+    buckets[(i%3)*MENU_STAR_LEVELS+lv].push(sx,sy);
+  }
+  for(let c=0;c<3;c++){
+    bgx.fillStyle=MENU_STAR_COLORS[c];
+    for(let l=0;l<MENU_STAR_LEVELS;l++){
+      const list=buckets[c*MENU_STAR_LEVELS+l];
+      const n=list.length;if(!n)continue;
+      bgx.globalAlpha=alphaMax*(l+0.5)/MENU_STAR_LEVELS;
+      bgx.beginPath();
+      for(let k=0;k<n;k+=2)bgx.rect(list[k],list[k+1],szStar,szStar);
+      bgx.fill();
+    }
   }
   bgx.globalAlpha=1;
   bgx.restore();
@@ -9312,6 +9628,19 @@ function drawMenuSky(){
   bgx.restore();
 }
 const __npOriginalRenderBG=renderBG;
+// Menu repaint throttle state. The sky's animations are slow (sun bob ≈ 130 s,
+// grid scroll ≈ 2.7 px/s, star twinkle ≈ 4 s), so repainting at 1/3 rate is
+// visually identical while giving the main thread 2 frames in 3 back.
+let __npMenuSkyFrame=0,__npMenuSkyDraws=0,__npMenuSkyW=0,__npMenuSkyH=0,__npMenuSkyState='',__npMenuSkyDpr=0;
+const __npMenuSkyEvery=3,__npMenuSkyEverySlow=5;
+// cacheW/cacheH/cacheDpr are the invalidation key the repaint test compares against the
+// live viewport, so a test can tell "no repaint needed" from "repaint condition missed".
+// Explicit invalidation entry point for resize(): assigning canvas width/height clears
+// the bitmap, so a DPR change must throw away the cached menu background even when VW/VH
+// are identical (the mobileLowPerf toggle does exactly that). Zeroing the size markers is
+// how the render path learns the cache is empty.
+window.__npInvalidateMenuSky=function(){__npMenuSkyW=0;__npMenuSkyH=0;__npMenuSkyDpr=0;};
+window.__npMenuSkyInfo=function(){return {frame:__npMenuSkyFrame,draws:__npMenuSkyDraws,every:__npMenuSkyEvery,slow:__npMenuSkyEverySlow,VW:VW,VH:VH,state:state,dpr:devicePixelRatio||1,cacheW:__npMenuSkyW,cacheH:__npMenuSkyH,cacheDpr:__npMenuSkyDpr,activeEvery:(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery};};
 renderBG=function(){
   if(!bgx)return;
   if(state==='menu' || state==='dead'){
@@ -9322,6 +9651,7 @@ renderBG=function(){
     // plus a 28px shadowBlur + 3 gradients per call, so this was pure waste on
     // the death screen — measured at 5% of total CPU in a 1500-frame profile.
     if(state==='dead'){
+      __npMenuSkyState=state;
       bgx.fillStyle='#02010a';
       bgx.fillRect(0,0,VW,VH);
       return;
@@ -9331,7 +9661,21 @@ renderBG=function(){
       pickMenuSkyState(true);
     }
     {const __now=performance.now();const __dtMenu=Math.min((__now-(__npMenuBgLastTs||__now))/16.67,3);__npMenuBgLastTs=__now;tickMenuSky(__dtMenu);}
-    drawMenuSky();
+    __npMenuSkyFrame++;
+    const __busy=__npSky.transition<1||!!formWipe;
+    const __every=(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery;
+    // DPR is part of the invalidation key: resize() assigns bgcv.width = VW*DPR, and
+    // ASSIGNING a canvas width/height clears its bitmap even when VW/VH are unchanged —
+    // exactly what the mobileLowPerf toggle does (nextDPR drops 2 -> 1 with the same CSS
+    // size, src/01-viewport-layout.js:164-167). The cleared background then draws as
+    // nothing on every frame. The effective DPR must be read, not window.devicePixelRatio:
+    // the raw value does not change when mobileLowPerf clamps it.
+    const __dpr=(typeof DPR==='number'&&DPR>0)?DPR:1;
+    const __repaint=__busy||VW!==__npMenuSkyW||VH!==__npMenuSkyH||__dpr!==__npMenuSkyDpr||state!==__npMenuSkyState||(__npMenuSkyFrame%__every===0);
+    if(__repaint){
+      __npMenuSkyW=VW;__npMenuSkyH=VH;__npMenuSkyDpr=__dpr;__npMenuSkyState=state;__npMenuSkyDraws++;
+      drawMenuSky();
+    }
     return;
   }
   return __npOriginalRenderBG();
@@ -10363,6 +10707,13 @@ try {
       spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
+      // Test/bench hook: pin the weather so a measurement window has a known
+      // draw workload. Rain streaks alone are ~400 canvas operations per frame,
+      // so an unpinned window measures the weather lottery instead of the code.
+      setWeather(w){if(typeof w!=='string'||!w)return null;weather=w;_prevWeather=w;weatherTimer=Infinity;return weather;},
+      // Quality/auto-scaling state, so tests can assert the render path they are
+      // measuring (glow and particle caps change the draw-call profile entirely).
+      getQuality(){return {GFX:typeof GFX==='number'?GFX:-1,lowQuality:!!lowQuality,mobileLowPerf:!!mobileLowPerf,mobileMode:!!mobileMode,fpsCap:typeof fpsCap==='number'?fpsCap:0,displayFps:typeof displayFps==='number'?displayFps:0,dynParticleCap:typeof dynParticleCap==='number'?dynParticleCap:0};},
       getState(){return state;},
       getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
@@ -10396,6 +10747,16 @@ try {
       w2sCoeffs(){return {z:__npW2Sx,ox:__npW2Sox,oz:__npW2Sy,oy:__npW2Soy,camX:cam?cam.x:0,camY:cam?cam.y:0,zoom:zoom,shx:frameShakeX,shy:frameShakeY,VW:VW,VH:VH,viewL:__npViewL,viewR:__npViewR,viewT:__npViewT,viewB:__npViewB};},
       // On-screen test, for tests of the cached viewport bounds.
       vis(x,y,m){return vis(x,y,m);},
+      // Entity-shaped on-screen test used by the simulation (culling, offscreen
+      // despawn, separation). Exposed so tests can prove it agrees with vis()
+      // and with the original uncached formula while the camera moves.
+      onScreen(x,y,m){return isOnScreen({x:x,y:y},m);},
+      // Live projectile trail points, as the SAME objects the renderer iterates.
+      // Lets a test assert no two bullets share a pooled point (a pool that hands
+      // out the same record twice would tear one bullet's trail into another's).
+      trailPoints(){const out=[];for(const b of (bullets||[])){if(b&&Array.isArray(b.trail))for(const p of b.trail)out.push(p);}return out;},
+      liveBullets(){return (bullets||[]).slice();},
+      bulletTrailLens(){return (bullets||[]).map(b=>b&&Array.isArray(b.trail)?b.trail.length:-1);},
       // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
       // the suite can assert every catalogued upgrade resolves as intended
       // (a duplicate definition once silently shadowed this and mislabelled 59
@@ -10415,6 +10776,16 @@ try {
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
       applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
       fireGun(){if(typeof fireGun==='function')fireGun();},
+      // Release hooks for the pool-idempotence test: a double release is the only way
+      // to reach the aliasing bug the __pooled guard prevents.
+      // Returns whether the call completed WITHOUT throwing — a hole in the bullet list
+      // (freeBullet(undefined)) used to raise a TypeError from inside the release.
+      releaseBullet(b){if(typeof freeBullet!=='function')return false;freeBullet(b);return true;},
+      poolAliasing(){return typeof window.__npPoolAliasing==='function'?window.__npPoolAliasing():null;},
+      poolOverlap(){return typeof window.__npPoolLiveOverlap==='function'?window.__npPoolLiveOverlap():null;},
+      poolSizes(){return typeof window.__npPoolSizes==='function'?window.__npPoolSizes():null;},
+      poolStats(){return typeof window.__npPoolStats==='function'?window.__npPoolStats():null;},
+      poolStatsReset(){return typeof window.__npPoolStatsReset==='function'?window.__npPoolStatsReset():null;},
       checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},
       forceSave(){return saveRunState({force:true});},
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},

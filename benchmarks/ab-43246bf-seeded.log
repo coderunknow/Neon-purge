@@ -1,0 +1,54 @@
+  rep 1/5 np
+  rep 1/5 Neon-purge
+  rep 2/5 np
+  rep 2/5 Neon-purge
+  rep 3/5 np
+  rep 3/5 Neon-purge
+  rep 4/5 np
+  rep 4/5 Neon-purge
+  rep 5/5 np
+  rep 5/5 Neon-purge
+
+== baseline: ../../../tmp/np/base43.html ==
+  repetitions: 5 (median reported)
+  boot: 414.42 ms
+  menu   mean 0.171 ms  median 0.148 ms  p95 0.246  p99 0.359  max 3.509  (n=300)
+  combat mean 0.416 ms  median 0.331 ms  p95 0.721  p99 2.863  max 7.663  (n=600)
+  cycles mean 16.949 ms  median 16.707  max 22.264
+  combat frames > 16.67 ms: 0
+  death  mean 0.084 ms  median 0.132  max 0.320
+  heap growth/cycles 8.27 MB   heap 70.47 MB   rss 159.87 MB
+  combat run spread: mean 0.406 … 0.448 ms
+  DOM ops/frame: getElementById 0.00  querySelector 0.00  querySelectorAll 0.00  classList 1.00  attributes 0.00  style/text writes 3.03  TOTAL 4.03
+
+== candidate: index.html ==
+  repetitions: 5 (median reported)
+  boot: 432.84 ms
+  menu   mean 0.131 ms  median 0.097 ms  p95 0.189  p99 0.282  max 3.615  (n=300)
+  combat mean 0.387 ms  median 0.313 ms  p95 0.689  p99 2.999  max 7.580  (n=600)
+  cycles mean 16.279 ms  median 16.001  max 21.832
+  combat frames > 16.67 ms: 0
+  death  mean 0.090 ms  median 0.114  max 3.663
+  heap growth/cycles 8.51 MB   heap 66.27 MB   rss 163.08 MB
+  combat run spread: mean 0.355 … 0.414 ms
+  DOM ops/frame: getElementById 0.00  querySelector 0.00  querySelectorAll 0.00  classList 1.00  attributes 0.00  style/text writes 3.03  TOTAL 4.03
+
+== A/B comparison (interleaved, 5 reps; median | best-of-run) ==
+  baseline commit 43246bf9fcf9fe83d25764989cf5d84465d85c51 sha256 13dd44cbf21c…   candidate sha256 2f3d3451b796…
+  metric                         baseline  candidate     Δ median  base best  cand best       Δ best
+  boot (ms)                        414.42     432.84 +4.4% (worse)     397.13     386.82 -2.6% (better)
+  menu mean (ms)                    0.171      0.131 -23.3% (better)      0.163      0.086 -47.5% (better)
+  combat mean (ms)                  0.416      0.387 -6.8% (better)      0.406      0.355 -12.6% (better)
+  combat p95 (ms)                   0.721      0.689 -4.4% (better)      0.716      0.607 -15.3% (better)
+  combat p99 (ms)                   2.863      2.999 +4.8% (worse)      2.300      2.392 +4.0% (worse)
+  cycle mean (ms)                  16.949     16.279 -3.9% (better)     16.326     15.186 -7.0% (better)
+  heap growth (MB)                   8.27       8.51 +2.9% (worse)      -3.29      -3.07 -6.9% (better)
+  combat >16.67ms frames                0          0          n/a        n/a        n/a          n/a
+  DOM ops/frame (exact)              4.03       4.03         0.0%        n/a        n/a          n/a
+    · querySelector/frame            0.00       0.00          n/a        n/a        n/a          n/a
+    · classList ops/frame            1.00       1.00         0.0%        n/a        n/a          n/a
+    · style/text writes/frame        3.03       3.03         0.0%        n/a        n/a          n/a
+    · getElementById/frame           0.00       0.00          n/a        n/a        n/a          n/a
+    · attribute ops/frame            0.00       0.00          n/a        n/a        n/a          n/a
+
+wrote benchmarks/ab-43246bf-seeded.json

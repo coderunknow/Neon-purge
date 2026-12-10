@@ -22,6 +22,11 @@ const DEFAULTS = {
   cycles: 15,
   warmupFrames: 60,
   stepMs: 16,
+  // undefined = the platform PRNG (what a player gets). A number installs the
+  // harness xorshift, which makes spawn schedules identical between repetitions
+  // and between the two arms of an A/B — the only way to compare small effects
+  // on a shared 2-core box without drowning in the ±12 % census noise.
+  seed: undefined,
   startCombat: true,
   hard: true,
   deathFrames: 300,
@@ -73,7 +78,7 @@ function startClassicRun(win, opts, state) {
 function measure(bundle, userOpts) {
   const opts = Object.assign({}, DEFAULTS, userOpts || {});
   const tBoot0 = process.hrtime.bigint();
-  const res = boot(bundle);
+  const res = boot(bundle, { seed: opts.seed });
   const tBoot1 = process.hrtime.bigint();
 
   if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
@@ -261,6 +266,162 @@ function measureDomChurn(bundle, userOpts) {
   return { perFrame, frames, counts: (win.__npQA && win.__npQA.getCounts) ? win.__npQA.getCounts() : null };
 }
 
+/**
+ * Count CANVAS draw operations per frame, per canvas element.
+ *
+ * WHY THIS EXISTS. jsdom never paints, so every canvas call in the game is a
+ * noop and frame-time benchmarks are blind to the renderer. But a browser is
+ * not: path ops, gradients, shadowBlur and text draws are exactly what makes a
+ * frame slow there. This probe (see harness STUBS) tallies those calls, which
+ * turns "the background issues 3 gradients + 39 strokes with a 10px shadow
+ * blur every single frame" into a number that is deterministic and comparable
+ * across commits — no timing noise at all.
+ *
+ * @param {object} bundle result of harness.loadBundle()
+ * @param {object} [userOpts] {menuFrames, combatFrames, stepMs, warmupFrames}
+ * @returns {{menu:object, combat:object, frames:object, canvasAllocations:object}}
+ */
+function measureCanvasOps(bundle, userOpts) {
+  const opts = Object.assign({}, DEFAULTS, { menuFrames: 200, combatFrames: 200 }, userOpts || {});
+  const { createWindow, bootGame } = require('./harness');
+  // Auto-fire + a ramp-up phase: the measured window must contain bullets,
+  // trails, particles, glow blits and a real enemy census, otherwise the
+  // counters describe an idle arena instead of a combat frame. (opts.settings
+  // lets a caller override; pass {} for the game's own defaults.)
+  // Fixed PRNG seed: the entity census (and therefore the op counts) must be
+  // identical between runs, or the gate measures spawn luck instead of code.
+  // Verified behaviour, measured rather than assumed: the seed makes the COMBAT
+  // counters bit-reproducible (two runs of the same file agreed to 3 decimals on
+  // every bucket), while the MENU counters still drift 0.1-1.1 % because the sky
+  // transition advances on wall-clock elapsed time and its every-3rd-frame
+  // refresh therefore lands at a different phase. The gate keeps per-bucket
+  // slack for exactly that reason — it is not tolerance for sloppiness.
+  //
+  // The seed has to be on the window before bootGame() evaluates the stub, because
+  // that is where the PRNG is installed; createWindow() is the step that can do it,
+  // so seeding travels as an option rather than as an assignment after the fact.
+  // opts.seed === false, or a non-finite value (NaN from a missing --seed), means
+  // "no seeding": the platform PRNG stays in place. It must NOT arrive as a number,
+  // because the stub's (NaN >>> 0) || 1 would quietly install seed 1 — which is what
+  // happened before check 71, while the report still claimed seed: null.
+  const seed = opts.seed === false || (opts.seed !== undefined && !Number.isFinite(opts.seed))
+    ? undefined
+    : (opts.seed === undefined ? 20261210 : opts.seed);
+  const bootWindowOpts = {
+    settings: Object.assign({ autoFire: true, musicWanted: false }, opts.settings || {}),
+    seed: opts.seed === false ? undefined : seed,
+  };
+  const { win } = createWindow(bundle, bootWindowOpts);
+  win.__npProbeCanvas = true;
+
+  const KEYS = ['path', 'draw', 'text', 'state', 'transform', 'gradient', 'dash', 'imageData',
+    'style', 'shadowOn', 'blit', 'other', 'total'];
+
+  const shimOpts = {};
+  if (opts.weather) {
+    // Works against commits that predate the __npQA.setWeather hook: the shim is
+    // appended inside the IIFE, so both arms get the same pinned workload.
+    const i = bundle.gameScript.lastIndexOf('})();');
+    if (i >= 0) {
+      shimOpts.gameScript = bundle.gameScript.slice(0, i) +
+        'window.__npPinWeather=function(w){weather=w;_prevWeather=w;weatherTimer=Infinity;};' +
+        bundle.gameScript.slice(i);
+    }
+  }
+  const res = bootGame(win, bundle, shimOpts);
+  if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
+  if (res.errs.length) throw new Error('BOOT ERRORS: ' + JSON.stringify(res.errs));
+
+  // Count offscreen canvas allocations: the glow cache creating one per frame
+  // is the classic way a "cached" sprite sheet quietly stops being cached.
+  let allocs = 0;
+  const doc = win.document;
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = function (tag) { if (String(tag).toLowerCase() === 'canvas') allocs++; return origCreate.apply(null, arguments); };
+
+  const snapshot = () => {
+    const out = {};
+    const ops = win.__npCanvasOps;
+    for (const label of ops.__all) out[label] = Object.assign({}, ops[label]);
+    out.__allocs = allocs;
+    return out;
+  };
+  const totalOf = (d) => {
+    const t = {};
+    for (const k of KEYS) t[k] = 0;
+    for (const label of Object.keys(d)) {
+      if (label === '__allocs') { t.__allocs = d[label]; continue; }
+      for (const k of KEYS) t[k] += d[label][k] || 0;
+    }
+    return t;
+  };
+  const perFrame = (totals, frames) => {
+    const out = {};
+    for (const k of KEYS) out[k] = (totals[k] || 0) / frames;
+    out.__allocs = (totals.__allocs || 0) / frames;
+    return out;
+  };
+  // Reset every tally, run `frames` frames, read the tallies back. The probe
+  // zeroes counters in place, so what comes out IS the work of those frames.
+  const window_ = (frames, drive) => {
+    win.__npCanvasOpsReset();
+    allocs = 0;
+    drive(frames);
+    const d = snapshot();
+    return { byCanvas: d, total: perFrame(totalOf(d), frames) };
+  };
+
+  // Auto-fire earns XP, and an open level-up panel PAUSES the simulation (update()
+  // only runs while state==='playing'). Leaving it open would measure a frozen
+  // scene instead of a combat frame, so every level-up is dismissed through the
+  // real card click path, exactly as a player would.
+  const dismissLevelUp = () => {
+    const st = win.__npQA ? win.__npQA.getState() : doc.body.dataset.state;
+    if (st !== 'levelup') return;
+    const c = doc.querySelector('#cards .card');
+    if (c) c.click();
+  };
+  const drive = (n) => { for (let i = 0; i < n; i++) { state.t += opts.stepMs; tickGame(win, state.t); dismissLevelUp(); } };
+
+  const state = { t: 0 };
+  for (let i = 0; i < opts.warmupFrames; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+
+  const menu = window_(opts.menuFrames, (n) => {
+    for (let i = 0; i < n; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+  });
+
+  startClassicRun(win, opts, state);
+  // Pin the weather for the whole ramp + measured window when asked: rain alone
+  // is ~400 canvas ops/frame, so an unpinned window would measure which weather
+  // the seed rolled rather than what the renderer costs.
+  // Start object-allocation counting before any frame is driven: the counters are
+  // lazily enabled by __npPoolStats(), so reading them only at the end would report
+  // zeros for the whole measured pass (that is exactly what the first version did).
+  if (typeof win.__npPoolStatsReset === 'function') win.__npPoolStatsReset();
+  const pin = () => {
+    if (!opts.weather) return;
+    if (win.__npQA && win.__npQA.setWeather) { win.__npQA.setWeather(opts.weather); return; }
+    if (typeof win.__npPinWeather === 'function') win.__npPinWeather(opts.weather);
+  };
+  pin();
+  if (opts.rampFrames) drive(opts.rampFrames);
+  pin();
+
+  const combat = window_(opts.combatFrames, (n) => { drive(n); });
+  combat.byCanvas.__state = win.__npQA ? win.__npQA.getState() : doc.body.dataset.state;
+  combat.counts = win.__npQA && win.__npQA.getCounts ? win.__npQA.getCounts() : null;
+
+  // The window is intentionally NOT closed: a pending music promise can resolve
+  // after teardown and touch document.* (see measureDomChurn). The process
+  // exits right after the measurement anyway.
+  // Object-allocation counters (see __npPoolStats in src/06). Reported with the draw
+  // calls because they answer the other half of the pooling claim: jsdom timing cannot
+  // resolve a few thousand short-lived objects per run, a counter can. Null when the
+  // bundle predates the hook, so comparing against an old commit stays honest.
+  const poolStats = typeof win.__npPoolStats === 'function' ? win.__npPoolStats() : null;
+  return { menu, combat, frames: { menu: opts.menuFrames, combat: opts.combatFrames }, poolStats };
+}
+
 function qa(win) { return win.__npQA; }
 
-module.exports = { DEFAULTS, stats, measure, measureDomChurn, startClassicRun };
+module.exports = { DEFAULTS, stats, measure, measureDomChurn, measureCanvasOps, startClassicRun };

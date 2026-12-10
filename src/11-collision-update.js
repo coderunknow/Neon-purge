@@ -18,7 +18,12 @@ function startSmoothPushOut(){
 }
 function playerInWall(){for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h)return true;}return false;}
 function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius);for(const e of nearby){if(e.dive&&e.under)continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
-function isOnScreen(e,margin=320){return e.x>cam.x-VW/2/zoom-margin&&e.x<cam.x+VW/2/zoom+margin&&e.y>cam.y-VH/2/zoom-margin&&e.y<cam.y+VH/2/zoom+margin;}
+// Same test as vis(), kept as the entity-shaped wrapper callers use. It used to
+// re-derive cam/zoom/VW/VH on every call — up to six divisions per call and
+// ~40 calls per frame in a crowded wave — while vis() reads the per-frame
+// cached bounds (see __npViewRefresh). The expressions are algebraically
+// identical, so the result is bit-for-bit the same.
+function isOnScreen(e,margin=320){return vis(e.x,e.y,margin);}
 
 function segHit(ax,ay,bx,by,rr,cx,cy,cr){const R=rr+cr;const dx=bx-ax,dy=by-ay;const fx=ax-cx,fy=ay-cy;
   const a=dx*dx+dy*dy;if(a<1e-6)return (fx*fx+fy*fy)<=R*R;
@@ -27,7 +32,7 @@ function segHit(ax,ay,bx,by,rr,cx,cy,cr){const R=rr+cr;const dx=bx-ax,dy=by-ay;c
 function startUFOEvacuation(){
   if(!player)return; // defensive: player must exist
   bossActive=false;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
-  enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;bullets.length=0;ebullets.length=0;
+  enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;releaseBullets(bullets);bullets.length=0;ebullets.length=0;
   if(bossLasers)bossLasers.length=0; // clear boss lasers so they don't persist during evacuation
   player.iframe=9999;player.speed=0;
   window.__advUFOState={x:player.x,y:player.y-600,t:0,phase:'approaching'};
@@ -267,19 +272,19 @@ function update(dt){
   // Spatial grid is rebuilt before weapons and again after enemy movement for fresh queries
 
   for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];
-    if(!b||!Number.isFinite(b.x)||!Number.isFinite(b.y)||!Number.isFinite(b.vx)||!Number.isFinite(b.vy)){bullets.splice(i,1);if(b)b.trail=[];freeBullet(b);continue;}
+    if(!b||!Number.isFinite(b.x)||!Number.isFinite(b.y)||!Number.isFinite(b.vx)||!Number.isFinite(b.vy)){bullets.splice(i,1);freeBullet(b);continue;}
     
     if(!b.trail) b.trail=[];
-    if(b.maxLife && b.life >= b.maxLife - 0.01) b.trail.length = 0;
+    if(b.maxLife && b.life >= b.maxLife - 0.01) clearBulletTrail(b);
     
     // Lưu vị trí trước khi tính toán khung hình mới
-    b.trail.push({x:b.x, y:b.y});
+    pushBulletTrail(b,b.x,b.y);
     trimBulletTrail(b);
 
     if(b.homing){const t=nearestEnemy(b.x,b.y,b.hit);if(t){const a=Math.atan2(t.y-b.y,t.x-b.x);b.vx=lerp(b.vx,Math.cos(a)*8,0.1);b.vy=lerp(b.vy,Math.sin(a)*8,0.1);}}
     
     const bSpeed=Math.hypot(b.vx,b.vy);
-    if(!isFinite(bSpeed)||bSpeed<0){bullets.splice(i,1);b.trail=[];freeBullet(b);continue;}
+    if(!isFinite(bSpeed)||bSpeed<0){bullets.splice(i,1);freeBullet(b);continue;}
     const MAX_STEP=lowQuality?16:8; 
     const steps=Math.min(lowQuality?3:5,Math.max(1,Math.ceil(bSpeed*dt/MAX_STEP)));
     const subDt=dt/steps;
@@ -294,7 +299,7 @@ function update(dt){
       
       if(ptInWall(b.x,b.y)){
         if(b.explosive){explodeRocketBullet(b);}else{burst(b.x,b.y,'#88a',4,3,12);}
-        bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+        bullets.splice(i,1);freeBullet(b);removed=true;break;}
       
       const segLen=hypot(b.x-prevX,b.y-prevY);
       const _mx=(b.x+prevX)*0.5,_my=(b.y+prevY)*0.5;
@@ -307,7 +312,7 @@ function update(dt){
         if(b.hit.has?b.hit.has(e):b.hit.includes(e))continue;
         
         if(segHit(prevX, prevY, b.x, b.y, b.r, e.x, e.y, e.r)){
-          if(b.explosive){explodeRocketBullet(b);bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+          if(b.explosive){explodeRocketBullet(b);bullets.splice(i,1);freeBullet(b);removed=true;break;}
           const{d,crit}=rollDmg(b.dmg);const kb=Math.atan2(b.vy,b.vx);
           hurtEnemy(e,d,Math.cos(kb)*4,Math.sin(kb)*4,crit,b.source||'gun');burst(b.x,b.y,e.col,4,4,14);hitStop=Math.max(hitStop,2);shake(2);b.hit.add(e);
           if(e.dead||e.hp<=0){const eIdx=enemies.indexOf(e);if(eIdx>=0)killEnemy(eIdx);}
@@ -317,23 +322,23 @@ function update(dt){
               const na=Math.atan2(nt.y-b.y,nt.x-b.x);
               const sp=Math.hypot(b.vx,b.vy);
               // Lưu điểm va chạm vào trail để tạo đường bẻ lái chính xác
-              b.trail.push({x:b.x, y:b.y});
+              pushBulletTrail(b,b.x,b.y);
               b.vx=Math.cos(na)*sp;b.vy=Math.sin(na)*sp;b.bounce--;
               trimBulletTrail(b);
               burst(b.x,b.y,'#ffd000',3,3,10);break;
             } else {
-              if(b.pierce>0){b.pierce--;continue;}else{bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+              if(b.pierce>0){b.pierce--;continue;}else{bullets.splice(i,1);freeBullet(b);removed=true;break;}
             }
           }
           else if(b.pierce>0){b.pierce--;continue;}
-          else{bullets.splice(i,1);b.trail=[];freeBullet(b);removed=true;break;}
+          else{bullets.splice(i,1);freeBullet(b);removed=true;break;}
         }
       }
     }
     
     if(!removed){
       b.life-=dt;
-      if(b.life<=0){if(b.explosive)explodeRocketBullet(b,0.5);bullets.splice(i,1);b.trail=[];freeBullet(b);}
+      if(b.life<=0){if(b.explosive)explodeRocketBullet(b,0.5);bullets.splice(i,1);freeBullet(b);}
     }
   }
 

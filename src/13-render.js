@@ -118,6 +118,11 @@ function drawSaharaDunes(){
   }
   ctx.globalAlpha=1;ctx.restore();
 }
+// Constant lookup tables for the per-frame render loops. Declared once: they were
+// rebuilt inside the loops before (object/array literals per entity per frame).
+const PICKUP_COLORS={health:'#e0418a',mana:'#3aa0ff',shield:'#5a8cff',speed:'#ffd000',damage:'#ff7b00',material:'#9ff4ff'};
+const PICKUP_ICONS={health:'\u2764',mana:'\uD83D\uDCA7',shield:'\uD83D\uDEE1',speed:'\u26A1',damage:'\uD83D\uDD25'};
+const DECOR_COLORS=['#1fb6c9','#e0418a','#8c6fd6','#16c98a'];
 function drawEnvDecor(){if(GFX<2||lowQuality)return;
   // Ambient floating particles in world
   const t=gameTime*0.001;
@@ -127,15 +132,21 @@ function drawEnvDecor(){if(GFX<2||lowQuality)return;
     if(!vis(px,py,30))continue;
     const sx=w2sx(px),sy=w2sy(py);
     ctx.globalAlpha=0.15+0.1*sin(t*2+i);
-    ctx.fillStyle=['#1fb6c9','#e0418a','#8c6fd6','#16c98a'][i%4];
+    ctx.fillStyle=DECOR_COLORS[i&3];
     ctx.fillRect(sx,sy,2,2);
   }
   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';}
 function drawGrid(){if(selectedAdventureMap==='sahara'){drawSaharaDunes();return;}if(lowQuality)return;const g=64,snap=v=>Math.round(v)+0.5;ctx.strokeStyle=bossActive?'rgba(140,30,30,0.10)':'rgba(70,35,140,0.10)';ctx.lineWidth=1;ctx.beginPath();
-  const startX=Math.floor((cam.x-VW/2/zoom)/g)*g,startY=Math.floor((cam.y-VH/2/zoom)/g)*g;
-  for(let x=startX;x<cam.x+VW/2/zoom;x+=g){const sx=snap(w2sx(x));ctx.moveTo(sx,0);ctx.lineTo(sx,VH);}
-  for(let y=startY;y<cam.y+VH/2/zoom;y+=g){const sy=snap(w2sy(y));ctx.moveTo(0,sy);ctx.lineTo(VW,sy);}ctx.stroke();}
+  // The viewport edges are constant for the whole frame; reading them inside the
+  // loop conditions cost a division per grid line (~60 per frame).
+  const hw=VW/2/zoom,hh=VH/2/zoom,right=cam.x+hw,bottom=cam.y+hh;
+  const startX=Math.floor((cam.x-hw)/g)*g,startY=Math.floor((cam.y-hh)/g)*g;
+  for(let x=startX;x<right;x+=g){const sx=snap(w2sx(x));ctx.moveTo(sx,0);ctx.lineTo(sx,VH);}
+  for(let y=startY;y<bottom;y+=g){const sy=snap(w2sy(y));ctx.moveTo(0,sy);ctx.lineTo(VW,sy);}ctx.stroke();}
 let vignette=null;
+// Cached low-health vignette gradient (see the damage-flash block in render()).
+let __npLowHpGrad=null,__npLowHpKey='';
+window.__npLowHpGradInfo=function(){return {has:!!__npLowHpGrad,key:__npLowHpKey};};
 function buildVignette(){vignette=document.createElement('canvas');vignette.width=VW;vignette.height=VH;const g=vignette.getContext('2d');
   const grd=g.createRadialGradient(VW/2,VH/2,Math.min(VW,VH)*0.35,VW/2,VH/2,Math.max(VW,VH)*0.75);grd.addColorStop(0,'rgba(0,0,0,0)');grd.addColorStop(1,'rgba(0,0,0,0.5)');g.fillStyle=grd;g.fillRect(0,0,VW,VH);}
 buildVignette();addEventListener('game:window.resize',buildVignette,{passive:true});
@@ -337,19 +348,41 @@ function drawIrisTransition(progress) {
 }
 
 
+// Border-wall gradients, cached. A CanvasGradient's coordinates live in the user
+// space in effect when it is PAINTED, so painting in a translated space lets one
+// gradient object serve every frame and every border wall of the same edge and
+// length. Before this, all four arena borders rebuilt a gradient plus three
+// colour stops on every single frame (measured: 4 gradient objects/frame).
+// Key resolution is half a pixel, which is below the visible threshold and
+// regenerates as soon as the camera zoom changes the wall's screen length.
+const wallGradCache=new Map();
+const WALL_GRAD_LIMIT=24;
+function borderWallGradient(w,ww,wh){
+  const horizontal=w.edge==='left'||w.edge==='right';
+  const len=Math.max(1,horizontal?ww:wh);
+  const key=w.edge+'|'+(Math.round(len*2)/2);
+  const hit=wallGradCache.get(key);
+  if(hit)return hit;
+  let g;
+  if(w.edge==='top')g=ctx.createLinearGradient(0,0,0,len);
+  else if(w.edge==='bottom')g=ctx.createLinearGradient(0,len,0,0);
+  else if(w.edge==='left')g=ctx.createLinearGradient(0,0,len,0);
+  else g=ctx.createLinearGradient(len,0,0,0);
+  g.addColorStop(0,'rgba(31,182,201,.34)');g.addColorStop(.35,'rgba(18,11,38,.95)');g.addColorStop(1,'rgba(2,1,10,.98)');
+  if(wallGradCache.size>=WALL_GRAD_LIMIT)wallGradCache.clear();
+  wallGradCache.set(key,g);
+  return g;
+}
+window.__npWallGradCacheSize=function(){return wallGradCache.size;};
 function drawWallRect(w,sx,sy,ww,wh){
   const hi=GFX>=2&&!lowQuality;
   ctx.save();
   if(w.border){
-    let g;
-    if(w.edge==='top')g=ctx.createLinearGradient(sx,sy,sx,sy+wh);
-    else if(w.edge==='bottom')g=ctx.createLinearGradient(sx,sy+wh,sx,sy);
-    else if(w.edge==='left')g=ctx.createLinearGradient(sx,sy,sx+ww,sy);
-    else g=ctx.createLinearGradient(sx+ww,sy,sx,sy);
-    g.addColorStop(0,'rgba(31,182,201,.34)');g.addColorStop(.35,'rgba(18,11,38,.95)');g.addColorStop(1,'rgba(2,1,10,.98)');
-    ctx.fillStyle=g;ctx.fillRect(sx,sy,ww,wh);
+    const g=borderWallGradient(w,ww,wh);
+    ctx.translate(sx,sy);
+    ctx.fillStyle=g;ctx.fillRect(0,0,ww,wh);
     if(hi){ctx.shadowColor='#1fb6c9';ctx.shadowBlur=14*zoom;}
-    ctx.strokeStyle='rgba(31,182,201,.65)';ctx.lineWidth=Math.max(1.5,2*zoom);ctx.strokeRect(sx+1,sy+1,ww-2,wh-2);ctx.restore();return;
+    ctx.strokeStyle='rgba(31,182,201,.65)';ctx.lineWidth=Math.max(1.5,2*zoom);ctx.strokeRect(1,1,ww-2,wh-2);ctx.restore();return;
   }
   const col=w.crate?'#5ad6ff':'#8c6fd6';
   ctx.fillStyle=w.crate?'rgba(12,28,48,.94)':'rgba(18,11,38,.95)';
@@ -429,12 +462,20 @@ function render(){
     ctx.globalAlpha=alpha*2;ctx.strokeStyle=h.type==='fire'?'#ff7700':'#66aaff';ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1;}
 
   // Draw pickups
+  // PICKUP_COLORS / PICKUP_ICONS are constant lookups; building them inside the
+  // loop allocated two objects per pickup per frame (120 objects/s at 5 pickups).
+  // The text state is identical for every pickup, so it is set once per group
+  // instead of once per item. Material colour/icon still depend on the drop's
+  // material, so those stay per-pickup.
+  let __npPickupSeen=false;
   for(const pk of pickups){if(!vis(pk.x,pk.y,20))continue;const sx=w2sx(pk.x),sy=w2sy(pk.y);
     const bob=Math.sin(pk.pulse)*4;
-    const cols={health:'#e0418a',mana:'#3aa0ff',shield:'#5a8cff',speed:'#ffd000',damage:'#ff7b00',material:(pk.mat&&MATERIALS[pk.mat]&&MATERIALS[pk.mat].rarity==='rare')?'#b06bff':'#9ff4ff'};
-    const icons={health:'❤',mana:'💧',shield:'🛡',speed:'⚡',damage:'🔥',material:(pk.mat&&MATERIALS[pk.mat]?MATERIALS[pk.mat].icon:'◆')};
-    glow(sx,sy+bob,cols[pk.type]||'#fff',16*zoom,0.5);
-    ctx.fillStyle=cols[pk.type]||'#fff';ctx.font='16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(icons[pk.type]||'?',sx,sy+bob);}
+    const rare=pk.mat&&MATERIALS[pk.mat]&&MATERIALS[pk.mat].rarity==='rare';
+    const col=pk.type==='material'?(rare?'#b06bff':'#9ff4ff'):(PICKUP_COLORS[pk.type]||'#fff');
+    const icon=pk.type==='material'?(pk.mat&&MATERIALS[pk.mat]?MATERIALS[pk.mat].icon:'◆'):(PICKUP_ICONS[pk.type]||'?');
+    if(!__npPickupSeen){__npPickupSeen=true;ctx.font='16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';}
+    glow(sx,sy+bob,col,16*zoom,0.5);
+    ctx.fillStyle=col;ctx.fillText(icon,sx,sy+bob);}
 
   drawTurrets();
   ctx.globalCompositeOperation='lighter';
@@ -651,11 +692,25 @@ function render(){
     const intensity = 1 - (player.hp / (player.maxHp * 0.35));
     const pulse = 0.5 + 0.5 * Math.sin(gameTime * 0.012);
     ctx.save();
-    const g = ctx.createRadialGradient(VW/2, VH/2, 0, VW/2, VH/2, Math.max(VW, VH) * 0.9);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.55, `rgba(80,0,0,${0.08 * intensity * pulse})`);
-    g.addColorStop(0.78, `rgba(35,0,0,${0.24 * intensity})`);
-    g.addColorStop(1, `rgba(0,0,0,${0.38 * intensity})`);
+    // The low-health vignette rebuilt a full-viewport radial gradient every
+    // frame. Its geometry is constant (centre + radius depend only on VW/VH),
+    // only the three stop alphas drift, and they drift slowly: the pulse has a
+    // ~0.9 s period. So the gradient is cached under quantised stop alphas
+    // (1/64 ≈ 0.016, below the visible threshold) and rebuilt only when the
+    // key changes.
+    const a1 = Math.round(0.08 * intensity * pulse * 64);
+    const a2 = Math.round(0.24 * intensity * 64);
+    const a3 = Math.round(0.38 * intensity * 64);
+    const key = VW + 'x' + VH + '|' + a1 + ',' + a2 + ',' + a3;
+    let g = (key === __npLowHpKey && __npLowHpGrad) ? __npLowHpGrad : null;
+    if (!g) {
+      g = ctx.createRadialGradient(VW/2, VH/2, 0, VW/2, VH/2, Math.max(VW, VH) * 0.9);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.55, `rgba(80,0,0,${a1 / 64})`);
+      g.addColorStop(0.78, `rgba(35,0,0,${a2 / 64})`);
+      g.addColorStop(1, `rgba(0,0,0,${a3 / 64})`);
+      __npLowHpGrad = g; __npLowHpKey = key;
+    }
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, VW, VH);
     ctx.restore();

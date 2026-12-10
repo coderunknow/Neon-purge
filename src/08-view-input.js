@@ -57,6 +57,10 @@ function newGame(){
     skills:[{name:'TIME FRACTURE',cd:24000,t:0,active:0,cost:MANA_COST.sk0},{name:'NOVA BURST',cd:30000,t:0,cost:MANA_COST.sk1},{name:'PHANTOM RUSH',cd:20000,t:0,active:0,cost:MANA_COST.sk2},{name:'ORBITAL SHIELD',cd:28000,t:0,active:0,cost:MANA_COST.sk3},{name:'PLASMA STORM',cd:35000,t:0,active:0,cost:MANA_COST.sk4}],ultimates:{},ult:null};
   cam={x:WORLD/2,y:WORLD/2};camShake=0;hitStop=0;bgPulse=0;spawnTimer=0;gameTime=0;waveTime=0;score=0;waveNum=1;
   bossActive=false;bossRef=null;upgradeChoices=[];bossReward=false;cutscene=null;slowmo=1;zoom=1;
+  // zoom and the camera were just reset; if this newGame() ran in the middle of a frame
+  // (a player death inside update()), the shared w2s/vis cache still holds the boss
+  // cutscene's zoom=1.5. Re-mark it so the next transform call refreshes it.
+  __npW2SDirty=true;
   _phantomWasActive=false;
   streakCount=0;streakTimer=0;firstStrike=false;aceWindow=0;aceKills=0;
   stats={dmgDealt:0,dmgTaken:0,kills:0,bossKills:0,upgrades:{},goldEarned:0,maxCombo:0};
@@ -116,6 +120,10 @@ function __npViewRefresh(){
   __npW2SDirty=false;
 }
 __npViewRefresh();
+// QA view of the shared transform cache: `dirty` is the invalidation flag, bounds are the
+// cached viewport. Used to prove that mid-frame camera/zoom writers (die(), newGame())
+// actually invalidate it instead of leaving one frame drawn with stale coefficients.
+window.__npViewCacheInfo=function(){return {dirty:__npW2SDirty,zoom:zoom,camX:cam&&cam.x,camY:cam&&cam.y,l:__npViewL,r:__npViewR,t:__npViewT,b:__npViewB};};
 function w2sx(x){
   if(__npW2SDirty)__npViewRefresh();
   const v=Number.isFinite(x)?x:0;
@@ -493,6 +501,60 @@ function bindHoldButton(el, fn){let down=false, pid=null;const fire=(ev)=>{if(!m
   el.addEventListener('pointerdown',fire);const up=(ev)=>{if(ev.pointerId!==pid)return;try{el.releasePointerCapture(ev.pointerId);}catch(_){}down=false;pid=null;ev.preventDefault();};
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',()=>{down=false;pid=null;});}
 let minimapFrame=0;
+// ── Minimap static layer ────────────────────────────────────────────────────
+// The arena walls never move during a run (buildWalls() runs once per run) and
+// the minimap scale only depends on its size, yet every minimap frame re-drew
+// all 39 wall rectangles: ~80 canvas operations per frame for pixels that are
+// identical to the previous frame. Those pixels are now baked into one small
+// offscreen canvas, keyed on size + run + wall count, and blitted. The dynamic
+// dots (enemies, pickups, hazards, player) still draw every frame.
+//
+// Style writes on this context go through mmFill/mmStroke/mmWidth: the same
+// colour is reused by many entities in a row, and each redundant assignment is
+// a state change the rasteriser has to consider. drawMinimap owns this context
+// exclusively and never calls save/restore, so the cache cannot go stale.
+let __npMinimapBake=null,__npMinimapBakeKey='';
+let __npMmFill=null,__npMmStroke=null,__npMmWidth=null;
+function mmFill(m,col){if(__npMmFill!==col){m.fillStyle=col;__npMmFill=col;}}
+function mmStroke(m,col){if(__npMmStroke!==col){m.strokeStyle=col;__npMmStroke=col;}}
+function mmWidth(m,v){if(__npMmWidth!==v){m.lineWidth=v;__npMmWidth=v;}}
+function getMinimapBake(size,pad,scale){
+  // arenaVersion, not just walls.length: a restored run regenerates the arena under the
+  // SAME runId, and the wall count is constant, so the old key could not tell two
+  // different arenas apart and the minimap kept the previous level baked.
+  const key=size+'|'+pad+'|'+scale+'|'+runId+'|'+arenaVersion+'|'+(walls?walls.length:-1);
+  if(__npMinimapBake&&__npMinimapBakeKey===key)return __npMinimapBake;
+  let cv=__npMinimapBake?__npMinimapBake.cv:null;
+  if(!cv){cv=document.createElement('canvas');}
+  // Reuse the one bake canvas and resize it in place: allocating a fresh element
+  // every time the minimap switches size (mobile portrait <-> desktop) would put
+  // the churn back where we removed it.
+  if(cv.width!==size)cv.width=size;
+  if(cv.height!==size)cv.height=size;
+  const g=cv.getContext('2d');
+  const iw=size-pad*2,ih=size-pad*2;
+  g.clearRect(0,0,size,size);
+  g.fillStyle='rgba(4,2,12,.82)';g.fillRect(0,0,size,size);
+  g.strokeStyle='rgba(255,255,255,.11)';g.lineWidth=1;g.strokeRect(.5,.5,size-1,size-1);
+  g.fillStyle='rgba(255,255,255,.05)';g.fillRect(pad,pad,iw,ih);
+  if(Array.isArray(walls))for(const w of walls){g.fillStyle=w.crate?'rgba(90,138,255,.35)':'rgba(140,111,214,.24)';g.fillRect(pad+w.x*scale,pad+w.y*scale,w.w*scale,w.h*scale);}
+  __npMinimapBake={cv:cv};__npMinimapBakeKey=key;
+  return __npMinimapBake;
+}
+// Probe for tests/benchmarks. Calls the bake resolver directly, so it reports
+// the key the NEXT draw would use even when drawMinimap is being throttled or
+// suppressed by lowQuality — otherwise a test would be measuring frame timing
+// instead of cache invalidation.
+window.__npMinimapBakeInfo=function(){
+  const size=mobileMode&&VW<860?60:156,pad=6,iw=size-pad*2,ih=size-pad*2,scale=Math.min(iw/WORLD,ih/WORLD);
+  const b=getMinimapBake(size,pad,scale);
+  // geo is a cheap geometry signature. Test 73 needs it to prove the interesting case:
+  // two arenas with the SAME wall count but different rectangles, which the old key could
+  // not tell apart.
+  let geo=0;
+  for(let i=0;i<(walls?walls.length:0);i++){const w=walls[i];geo=(geo*31+((w.x|0)^((w.y|0)*7)^((w.w|0)*13)^((w.h|0)*3)))>>>0;}
+  return {key:__npMinimapBakeKey,size:size,baked:!!b,walls:walls?walls.length:0,runId:runId,arenaVersion:typeof arenaVersion==='number'?arenaVersion:-1,geo:geo};
+};
 function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
   if(state!=='playing'){
     if(lowQuality||mobileLowPerf){c.style.display='none';return;}
@@ -501,19 +563,20 @@ function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
   const size=mobileMode&&VW<860?60:156;
   if(c.width!==size||c.height!==size){c.width=size;c.height=size;c.style.width=size+'px';c.style.height=size+'px';}const m=minimapCtx;const pad=6,iw=size-pad*2,ih=size-pad*2,scale=Math.min(iw/WORLD,ih/WORLD);
   const show=state!=='menu'&&state!=='dead';c.style.display=show?'block':'none';if(!show){m.clearRect(0,0,size,size);return;}
-  m.clearRect(0,0,size,size);m.fillStyle='rgba(4,2,12,.82)';m.fillRect(0,0,size,size);m.strokeStyle='rgba(255,255,255,.11)';m.lineWidth=1;m.strokeRect(.5,.5,size-1,size-1);
-  m.fillStyle='rgba(255,255,255,.05)';m.fillRect(pad,pad,iw,ih);
-  for(const w of walls){const x=pad+w.x*scale,y=pad+w.y*scale,ww=w.w*scale,hh=w.h*scale;m.fillStyle=w.crate?'rgba(90,138,255,.35)':'rgba(140,111,214,.24)';m.fillRect(x,y,ww,hh);}
-  // Hazards on minimap
-  for(const h of hazards){m.fillStyle=h.type==='fire'?'rgba(255,80,0,.4)':'rgba(90,140,255,.4)';m.beginPath();m.arc(pad+h.x*scale,pad+h.y*scale,h.r*scale,0,TAU);m.fill();}
+  const bake=getMinimapBake(size,pad,scale);
+  // A fresh (possibly resized) target canvas starts at default state, so the
+  // style cache must not claim anything is already applied.
+  __npMmFill=null;__npMmStroke=null;__npMmWidth=null;
+  m.clearRect(0,0,size,size);m.drawImage(bake.cv,0,0);
+  for(const h of hazards){mmFill(m,h.type==='fire'?'rgba(255,80,0,.4)':'rgba(90,140,255,.4)');m.beginPath();m.arc(pad+h.x*scale,pad+h.y*scale,h.r*scale,0,TAU);m.fill();}
   // Pickups on minimap
-  for(const p of pickups){m.fillStyle=p.type==='material'?'#9ff4ff':'#ffd000';m.fillRect(pad+p.x*scale-1,pad+p.y*scale-1,3,3);}
-  if(turrets)for(const t of turrets){const x=pad+t.x*scale,y=pad+t.y*scale;const col=t.type==='heal'?'#16c98a':(t.type==='laser'?'#ff2b2b':(t.type==='rapid'?'#3aa0ff':'#ffd000'));m.fillStyle=col;m.fillRect(x-1.5,y-1.5,3,3);}
+  for(const p of pickups){mmFill(m,p.type==='material'?'#9ff4ff':'#ffd000');m.fillRect(pad+p.x*scale-1,pad+p.y*scale-1,3,3);}
+  if(turrets)for(const t of turrets){const x=pad+t.x*scale,y=pad+t.y*scale;const col=t.type==='heal'?'#16c98a':(t.type==='laser'?'#ff2b2b':(t.type==='rapid'?'#3aa0ff':'#ffd000'));mmFill(m,col);m.fillRect(x-1.5,y-1.5,3,3);}
   for(const e of enemies){if(e.dive&&e.under)continue;const x=pad+e.x*scale,y=pad+e.y*scale;let col='#ff2b2b';if(e.type==='boss')col=e.col||'#ff7b00';else if(e.type==='miniboss')col='#ff5500';else if(e.type==='sniper')col='#5a8cff';else if(e.type==='mole')col='#9b6b3a';else if(e.type==='summoner')col='#b06bff';else if(e.type==='fast')col='#ffd000';else if(e.type==='tank')col='#44aa66';else if(e.type==='healer')col='#00ff88';else if(e.type==='teleporter')col='#cc44ff';else if(e.type==='laser')col='#ff0066';else if(e.type==='splitter')col='#44cccc';else if(e.type==='warden')col='#5a8cff';
     if(e.elite)col='#ffd000';
-    m.fillStyle=col;m.fillRect(x-1,y-1,e.type==='boss'||e.type==='miniboss'?4:2,e.type==='boss'||e.type==='miniboss'?4:2);}
-  if(player){const x=pad+player.x*scale,y=pad+player.y*scale;const wc=player.weapon==='gun'?'#1fb6c9':(player.weapon==='rocket'?'#ff7b00':(player.weapon==='rail'?'#8dfcff':'#16c98a'));m.fillStyle=wc;m.fillRect(x-2,y-2,4,4);m.strokeStyle=wc;m.lineWidth=2;m.beginPath();m.moveTo(x,y);m.lineTo(x+Math.cos(player.angle)*8*scale*12,y+Math.sin(player.angle)*8*scale*12);m.stroke();}
-  m.strokeStyle='rgba(31,182,201,.7)';m.strokeRect(pad,pad,iw,ih);}
+    mmFill(m,col);m.fillRect(x-1,y-1,e.type==='boss'||e.type==='miniboss'?4:2,e.type==='boss'||e.type==='miniboss'?4:2);}
+  if(player){const x=pad+player.x*scale,y=pad+player.y*scale;const wc=player.weapon==='gun'?'#1fb6c9':(player.weapon==='rocket'?'#ff7b00':(player.weapon==='rail'?'#8dfcff':'#16c98a'));mmFill(m,wc);m.fillRect(x-2,y-2,4,4);mmStroke(m,wc);mmWidth(m,2);m.beginPath();m.moveTo(x,y);m.lineTo(x+Math.cos(player.angle)*8*scale*12,y+Math.sin(player.angle)*8*scale*12);m.stroke();}
+  mmStroke(m,'rgba(31,182,201,.7)');m.strokeRect(pad,pad,iw,ih);}
 
 function mouseWorldX(){return (mouse.x-VW/2)/zoom+cam.x;}
 function mouseWorldY(){return (mouse.y-VH/2)/zoom+cam.y;}

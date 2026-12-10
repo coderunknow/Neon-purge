@@ -13,9 +13,215 @@
 - Three static guards in `test/neon-purge.js`: no object literal in `src/` shadows a key (AST check); `en` and `vi` tables cover identical key sets; every literal `L()`/`TT()` key resolves in its own table. Each guard was mutation-tested: it fails on the buggy source.
 - Lint now checks only the living docs and `[Unreleased]` for test counts (released CHANGELOG sections are historical).
 
+### Fixed (PR #9 review follow-ups)
+Six findings from the CodeRabbit review of this PR. Five were real; each is fixed and
+each fix has a check that was mutation-tested (the check goes red when the fix is
+removed). One was already fixed on this branch before the review landed.
+
+- **The canvas `state` budget was never enforced** (`scripts/canvas-ops.js`).
+  `flatten()` stored the numeric save/restore count under `combat.state`, then overwrote
+  that same key with the game-state *string* `"playing"`; the gate skipped every `.state`
+  key because the value was not a number, so the documented 1.5× state budget was dead.
+  The phase string moved to `combat.gameState` (still printed, as proof that the combat
+  pass measured a real fight) and the count is enforced again. Proved with an injected
+  regression: 20 extra `save()/restore()` pairs per combat frame now report
+  `FAIL combat.state = 71.522 exceeds 47.28 (baseline 31.522, 1.5x headroom)`; without the
+  patch the same code passed the gate. Both baseline records (`canvas-baseline.json`,
+  `canvas-43246bf.json`) were re-recorded from `43246bf` so the gate compares numbers with
+  numbers instead of silently skipping the bucket.
+- **A missing `--seed` silently meant seed 1** (`scripts/bench.js`,
+  `scripts/lib/measure.js`, `scripts/lib/harness.js`). `args.seed` defaults to `NaN`,
+  `NaN` passed the harness's `typeof === 'number'` test, and the PRNG stub's
+  `(NaN >>> 0) || 1` installed seed 1 — so every unseeded run was fully deterministic while
+  its report recorded `seed: null`, which misidentifies the measured workload. Non-finite
+  seeds now mean "do not seed" at all three layers. Consequence for the archive:
+  `benchmarks/ab-43246bf-unseeded.json` was recorded under the old behaviour and must be
+  read as a seeded run (noted in `BENCHMARK.md`).
+- **The minimap could keep the previous arena baked** (`src/06-economy-shop-pools.js`,
+  `src/08-view-input.js`). The bake key was `size|pad|scale|runId|walls.length`, but
+  `restoreRunSnapshot()` regenerates the arena through `newGame()` and only *then* writes
+  the saved `runId` back (`src/14-hud-loop-lifecycle.js:795-799`) — and the wall count comes
+  out of a fixed generator — so Continue in the same page could hit an identical key and
+  paint the old level's walls under a new arena. `buildWalls()` now bumps an
+  `arenaVersion` that is part of the key.
+- **A mid-frame zoom reset left the shared transform cache stale**
+  (`src/08-view-input.js`, `src/12-boss-death.js`). Enemy culling refreshes that cache
+  inside `update()`, so anything changing the camera afterwards in the same frame — `die()`
+  ending a boss cutscene and resetting `zoom 1.5 → 1`, or `newGame()` — was drawn and culled
+  with the previous frame's coefficients until the next frame. Both writers now re-mark the
+  cache dirty; `__npViewCacheInfo()` exposes the flag and the cached bounds so this is
+  testable rather than assumed.
+- **The cached menu background survived a DPR change** (`src/01-viewport-layout.js`,
+  `src/15-menu-meta-patches.js`). `resize()` assigns `bgcv.width = VW * DPR`, and assigning
+  a canvas size clears its bitmap; the `mobileLowPerf` toggle changes DPR while `VW`/`VH`
+  stay identical, so the size-only repaint condition kept blitting a transparent background.
+  A DPR change now invalidates the sky cache from `resize()` (the single writer), and the
+  render path also compares the *effective* `DPR` — not `window.devicePixelRatio`, which
+  does not move when the toggle clamps it — as defence in depth.
+- **Pooled bullets carrying a stale previous position into the trail check**
+  (`test/neon-purge.js`, check 68b) was already fixed on this branch before the review
+  landed: the history is a plain `Map` pruned against the live bullet list every frame, so an
+  entry cannot outlive the bullet it was recorded for. The bot had diffed `047ef04`.
+
+Also in this pass: `scripts/canvas-ops.js` records the measured run's **pool allocation
+counters** (`allocations` in each record — fresh vs reused objects per pool), which is the
+evidence the pooling claim rests on, and its per-canvas table columns no longer run
+together (`padStart` was one character narrower than the widest bucket name).
+
+### Tests
+- Five checks (71–75) pinning the review findings above: an absent/NaN/null seed leaves the
+  platform PRNG alone while a real seed stays deterministic; every canvas-op bucket survives
+  flattening as a number (no key collisions) so the gate can enforce it; a snapshot restore
+  that keeps the `runId` but rebuilds the arena invalidates the minimap bake; a DPR change at
+  identical CSS size invalidates the menu background cache; a mid-frame `die()` zoom reset
+  invalidates the shared transform cache. The suite is now 93 checks, and each of the five
+  was confirmed to fail when its own fix is removed.
+
 ### Benchmarks
 - `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports **median** for every metric and **best-of-run** (minimum) for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn are median-only. Results JSON records the source commit, config, environment and target SHA-256.
 - `benchmarks/baseline.json` is now a frozen record with provenance (commit `e3d238a`, index.html SHA-256, config). The previous file had no commit or config and could not be traced to any code.
+
+### Performance (canvas draw calls, measured with `npm run test:canvas`)
+Six render hot-path changes, each verified against the frozen `43246bf` bundle by
+exact draw-call counters (combat -31.1 %, menu -33.4 % per frame; see
+`BENCHMARK.md`). None of them changes what is painted — the tests below assert the
+outputs stay equal.
+- **Border-wall gradients are cached** (`src/13-render.js`). Every framed wall
+  rebuilt a `createLinearGradient` + three colour stops on every frame it was on
+  screen: 4.006 gradient constructions per combat frame. The cache key is the
+  screen edge plus the wall length quantised to half-pixels, and the gradient is
+  painted in a translated space, so one `CanvasGradient` serves every frame at any
+  position. Measured 4.006 → 0.006 constructions/frame (-99.9 %); the probe is
+  `__npWallGradCacheSize()` and the cache is bounded (`WALL_GRAD_LIMIT = 24`) so a
+  long run cannot grow it without limit.
+- **The low-health vignette gradient is cached** (`src/13-render.js`): the stop
+  alphas are quantised to 1/64, so the full-viewport radial gradient is rebuilt
+  only when the pulse actually changes step, not every frame. Probe
+  `__npLowHpGradInfo()`.
+- **Weather particles are batched by bucket** (`src/02-math-grid-effects.js`):
+  rain/snow/embers accumulate into one path per colour-and-alpha bucket instead of
+  setting style + drawing per drop (~238 ops/frame under rain).
+- **The minimap bakes its static layer** (`src/08-view-input.js`): walls, grid and
+  boundary are painted into an offscreen canvas once per level and blitted, with
+  moving entities drawn on top. Invalidation key is `size|pad|scale|runId|walls`;
+  probe `__npMinimapBakeInfo()`.
+- **`isOnScreen` delegates to `vis`** (`src/11-collision-update.js`): the function
+  recomputed the same six-division culling test inline; it is now a call to the
+  cached-transform version, which is arithmetically identical (test 67 compares
+  both formulas over real movement frames and requires ≥500 probes).
+- **Trail points are pooled** (`src/06-economy-shop-pools.js`): bullet trail
+  records are recycled through a free list instead of allocating a new object every
+  few frames; the pool is observable via `__npTrailPoolSize()` and end-of-run
+  release returns records to it.
+- **Menu starfield is bucketed by colour/alpha** (`src/15-menu-meta-patches.js`):
+  160 stars used to cost one `fillStyle` + one `globalAlpha` + one `fillRect` each.
+  They now accumulate into 30 pre-allocated buckets and fill as one path per
+  non-empty bucket: menu `style` -80.8 %, menu `draw` -61.3 %. The cost, stated
+  with the win: menu `path` ops rise (each star is one `rect()` call) — see
+  `BENCHMARK.md` for the trade and why it is the cheaper class.
+- **Hoisted invariants in `render()`** (`src/13-render.js`): pickup colour/icon
+  literals and the decor palette became module constants, and the loop-invariant
+  `hw/hh/right/bottom` in `drawGrid` are computed once. Also fixes a latent
+  wrong fallback: a rare material's icon fell back to a common-material colour.
+
+### Fixed (pool integrity, this pass)
+- **A released object could enter a pool twice.** `freeBullet()` / `freeParticle()`
+  pushed unconditionally, so a double release left the SAME object in the pool twice,
+  and the next two `getBullet()` calls handed one bullet object to two live projectiles
+  (shared position, damage, pierce count and trail array). Pool members now carry a
+  `__pooled` marker; a repeated release is a no-op. `freeBullet(undefined)` — reachable
+  from the malformed-bullet branch in the bullet loop, whose own guard is `if(!b||…)` —
+  no longer throws inside the release.
+- **`freeOrb()` was the only unbounded pool in the game** (uncapped push on every orb
+  pickup). Capped at 512, same marker.
+- **Whole-list drops leaked pooled objects.** `startUFOEvacuation()` and the Adventure
+  checkpoint restore discarded their bullet lists without releasing them, so those
+  bullets and their trail records went to the GC instead of back to the pools. Measured
+  on an identical seeded workload (160 frames of fire, evacuation, 200 more frames,
+  100 live bullets in both arms): fresh bullet allocations after the evacuation
+  **71 → 32 (−55 %)**, pool reuse rate **29.0 % → 68.0 %**. Steady-state allocation
+  counts BEFORE the evacuation were identical (68/139/269 fresh for
+  bullets/particles/trails) — in ordinary play this changes nothing, which is stated so
+  the number above is not read as a general win. `startRun()` deliberately empties the
+  pools, so it was left alone; the restore path keeps particles alive, so only bullets
+  are released there.
+- New dev-only counters: `__npPoolSizes()`, `__npPoolAliasing()`,
+  `__npPoolLiveOverlap()`, `__npPoolStats()`. The aliasing/overlap probes are the
+  invariant that makes these bugs visible: no object may appear twice in a pool, and no
+  object may be both live and pooled.
+
+### Fixed (measurement reporting)
+- **`scripts/bench.js` labelled negative metrics with the wrong sign.** `pct()` divided
+  by the baseline, so heap growth `-2.95 MB → -3.91 MB` (less net allocation = better)
+  printed as **"+32.7 % (worse)"**. It divides by `|baseline|` now and takes the verdict
+  from the absolute delta, printing the delta for rows that can be negative. Every
+  published table was re-checked; the earlier A/B records are unaffected in their raw
+  numbers, only in the label the tool attached to them.
+- A/B records now store **per-repetition values** (`perRun`), so a paired sign test can
+  be run from the JSON long after the fact instead of trusting a median of medians.
+- Canvas-op records store the **object-allocation counters** of the measured pass
+  (`allocations`), captured with the probe enabled before the first frame — the first
+  version read them only at the end and reported zeros.
+
+### Fixed (pool integrity)
+- **A double release could poison the object pools.** `freeBullet()` and
+  `freeParticle()` pushed unconditionally, so releasing the same object twice left it
+  in the pool twice — and the next two `getBullet()` calls handed ONE bullet object to
+  two live projectiles, which then shared position, damage, pierce count and trail
+  array. Each bullet carries a `__pooled` marker now; a repeated release is a no-op.
+  `freeBullet(undefined)` (reachable from the malformed-bullet branch, whose own guard
+  is `if(!b||…)`) no longer throws inside the release.
+- **Whole-list resets dropped pooled objects on the floor.** `startUFOEvacuation()`
+  (`bullets.length=0`) and the checkpoint restore (`bullets=[]`) discarded every live
+  bullet without releasing it, so neither the bullets nor their trail records came
+  back to the pools mid-run — the pools were refilled by allocation, which is what
+  pooling exists to avoid. Both sites now go through `releaseBullets()` /
+  `releaseParticles()`. `startRun()` deliberately empties the pools
+  (`bulletPool.length=0;…`), so it was left alone.
+
+### Costs
+- The shipped single file grows **635,304 → 655,678 bytes** raw and
+  **181,947 → 189,629 gzipped** (+3.2 % / +4.2 %) for the caches, buckets and probes
+  above. **No boot improvement is claimed**: the 15-rep paired run puts it at
+  +2.5 % on arm medians and −3.4 ms on the paired median with a CI of
+  [−10.9, +30.9] ms, i.e. unresolvable on this machine — which is the expected reading
+  for a file 3.2 % larger whose work happens after boot.
+
+### Benchmarks / analysis tooling
+- `scripts/ab-stats.js` (`npm run bench:stats`) turns an A/B record into a **paired**
+  analysis: median paired difference, deterministic bootstrap 95 % CI, and an exact
+  two-sided sign test. The published tables in `BENCHMARK.md` are its output, which is why
+  the earlier unpaired arm-median deltas (−6.9 % / −12.6 % combat) were withdrawn: 15
+  interleaved pairs support the menu claim (p = 0.001) but not the combat magnitude.
+- `benchmarks/ab-43246bf-final.json` and `benchmarks/ab-0ad2406-pool.json` replace the
+  5-rep records (both now carry per-rep values); the gate file
+  `benchmarks/canvas-baseline.json` is re-recorded from `43246bf` with the seed stated in
+  its config block.
+
+### Tests
+- Seven new regression checks (66–70): draw-call budgets for weather/minimap/menu,
+  minimap bake invalidation, `isOnScreen`↔`vis` formula parity, bullet trail-point
+  pooling, low-health vignette gradient caching. All five **fail on the pre-change
+  bundle** (`node test/neon-purge.js /tmp/base43.html` → 81/86 with exactly these
+  five red), so none of them were written to fit the new code.
+- `npm run test:canvas` is now a gate (`node scripts/canvas-ops.js`), wired into
+  `npm run ci` and `.github/workflows/ci.yml`, comparing against
+  `benchmarks/canvas-baseline.json` recorded from `43246bf` with per-bucket slack.
+
+### Benchmarks
+- `scripts/bench.js --seed N` pins the PRNG for both arms, so the two sides of an
+  A/B share one spawn stream (census verified identical: 4 enemies / 1 bullet /
+  36 walls in both arms). Recorded in the result JSON's `config`.
+- `scripts/canvas-ops.js --commit <sha> --seed N --update` records the exact commit
+  a draw-call baseline came from; the gate refuses to attribute HEAD's numbers to
+  another tree.
+- GitHub Pages: with Pages disabled by owner decision, `pages.yml` used to fail its
+  preflight on every green `main` — a permanently red check is one nobody reads. It
+  is now a two-job workflow: `gate` validates CI and asks the API whether Pages is
+  enabled, `deploy` runs only when it is, and the disabled case reports a skipped
+  notice with a step summary. A non-404 API failure still fails the run.
+  `scripts/lint.js` pins that shape (a re-introduced `::error` for the disabled
+  case now fails lint).
 
 ### Performance
 - World→screen projection (`w2sx`/`w2sy`) and the on-screen test (`vis`) no longer
@@ -76,10 +282,22 @@
 - New: starting a fresh run drops a pending boss-resume request, and the boss
   warning countdown is tracked so leaving the run cancels it. Both are
   sensitivity-checked (removing either fix fails the matching test).
+- New (test 69): a bullet released twice must enter the pool once, and the
+  whole-list reset must return bullets and trail records to the pools. It **fails on
+  the immediately-preceding bundle** (`87/88`), proving the guard is what makes it
+  pass, and it asserts `poolAliasing()` is 0 for all three pools.
+- Check 68b (trail history) had to forget previous bullet positions when a bullet
+  dies: with objects genuinely recycled inside one run, a stale entry from a dead
+  bullet's earlier life produced 5 false trail mismatches. Harness artifact, documented
+  at the assertion — the same object really was reused, which is what pooling is for.
+- Check 69 was mutation-tested: against a build that has the probes but NOT the
+  `__pooled` guard it fails with "three releases of one bullet must add exactly one pool
+  entry, got 3", while all 86 other checks pass on that build.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 81 unit checks total (77 before the i18n and key-resolution guards).
+- 93 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
+  the pool integrity suite, 93 with the five review follow-ups listed above.
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

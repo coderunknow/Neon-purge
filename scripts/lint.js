@@ -205,9 +205,21 @@ function checkWorkflowYamlAndDeployGate() {
   if (!/ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha/.test(pages)) {
     problems.push('pages.yml does not check out workflow_run.head_sha (could deploy an unvalidated commit)');
   }
-  // The deploy must fail early and clearly when Pages is not enabled, instead
-  // of surfacing as an opaque deploy-pages 404.
+  // The deploy must ask the API whether Pages is enabled, instead of surfacing
+  // an opaque deploy-pages 404.
   if (!/repos\/\$\{\{ github\.repository \}\}\/pages/.test(pages)) problems.push('pages.yml has no Pages-enabled preflight');
+  // Owner decision: Pages is off while Vercel serves production. A workflow that
+  // is permanently red is one nobody reads, so "Pages disabled" must SKIP the
+  // deploy job (a notice) rather than fail the run — and it must stay that way.
+  if (/::error title=GitHub Pages is not enabled/.test(pages)) {
+    problems.push('pages.yml fails the run when Pages is disabled; it must skip the deploy job instead');
+  }
+  if (!/needs\.gate\.outputs\.pages\s*==\s*'true'/.test(pages)) {
+    problems.push('pages.yml deploy job is not gated on the Pages-enabled check (it cannot be skipped when Pages is off)');
+  }
+  if (!/enabled=false/.test(pages)) {
+    problems.push('pages.yml does not record the disabled case as a skip');
+  }
   // The local gate list must include lint (it was missing on the manual path).
   if (!/npm run lint/.test(pages)) problems.push('pages.yml does not run npm run lint before deploying');
   // A manual dispatch must be restricted to main. docs/PAGES_RECOVERY.md says no

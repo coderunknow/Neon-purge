@@ -56,7 +56,54 @@ could not be verified is listed under **Blockers** instead of being claimed.
 - `scripts/bench-gate.js`: `--update` records commit and config.
 - `scripts/bench-boot.js`: interleaved in-process boot micro-benchmark (new).
 - `benchmarks/baseline.json`: re-frozen with provenance. Records: `benchmarks/ab-e3d238a-vs-candidate.json` (final A/B), `benchmarks/aa-control-e3d238a.json` (A/A noise floor), `benchmarks/boot-ab-inprocess.json`.
-- Docs: README, ROADMAP, CONTRIBUTING, docs/TESTING.md (81 checks), CHANGELOG `[Unreleased]`, BENCHMARK.md, this file. `AUDIT_PLAN.md` (scratch) removed.
+- Docs: README, ROADMAP, CONTRIBUTING, docs/TESTING.md (88 checks), CHANGELOG `[Unreleased]`, BENCHMARK.md, this file. `AUDIT_PLAN.md` (scratch) removed.
+
+## 3b. Second pass — render hot path (this turn)
+
+Six draw-call changes (documented in `CHANGELOG.md`), measured against the frozen
+`43246bf9…` bundle: combat 1186.79 → 817.41 ops/frame (-31.1 %), menu 505.77 →
+338.48 (-33.1 %), identical DOM churn (4.03/frame) and identical entity census
+under the pinned PRNG stream. Evidence and the adverse buckets are in
+`BENCHMARK.md`; the regression tests are 66–68c and they fail on `43246bf`.
+
+Things this pass proved wrong or unmeasurable, kept on record so they are not
+repeated:
+
+- `pretendToBeVisual: false` in the jsdom harness is a **dead end**: the bundle
+  never queues its first frame, and three rAF-driven suites die with "no rAF
+  callback queued" (measured, reverted).
+- The menu `path` bucket increase is **real, not a rounding artefact** — batched
+  `rect()` calls replace per-star `fillRect`. It is the cheaper class but this
+  proxy cannot price raster, so the claim is limited to op counts.
+- jsdom wall-clock deltas below ±12 % are noise on this box
+  (`benchmarks/aa-control-e3d238a.json`); boot +4.4 %/−2.6 % and combat p99
+  +4.8 % are inside it and are reported as inconclusive.
+- GitHub Pages being disabled made `pages.yml` red on every green `main`. Fixed by
+  turning "disabled" into a skipped deploy job; `scripts/lint.js` now fails if a
+  future edit turns that skip back into a failure.
+
+## 3c. Third pass — object pools, then a review of this PR (this turn)
+
+Two things happened here, and the second one changed how the first is evidenced.
+
+**Pool integrity.** `freeBullet`/`freeParticle`/`freeOrb` had no idempotence guard, so a
+double release enqueued the same object twice and two live entities then shared x/y/dmg/
+pierce/trail; `freeOrb` was the only unbounded pool; and two whole-list resets dropped
+bullets plus their trail records without returning them. Fixed with `__pooled` guards, an
+`ORB_POOL_LIMIT`, and `releaseBullets()`/`releaseParticles()` wired into both resets.
+Evidence is allocation counters and integrity checks (69), not wall clock: a clean seeded
+7-rep A/B (`benchmarks/ab-0ad2406-pool.json`) moved combat frame time by less than the
+±12 % A/A noise floor in either direction, so no timing claim is made.
+
+**Review follow-ups.** CodeRabbit's six findings on PR #9 — five real, one already fixed on
+the branch. Two were in the *measurement plumbing* rather than the game, which is the more
+dangerous class because nothing fails: `combat.state` was overwritten by a string so the
+state draw-call budget never ran, and a missing `--seed` installed seed 1 while reporting
+`seed: null`. The other three were shipped-code invalidation gaps: the minimap bake could
+survive an arena rebuild under a restored `runId`, a mid-frame zoom reset could leave the
+shared transform cache stale, and a DPR change cleared the cached menu background without
+invalidating it. Each has a check (71–75) and each check was seen to fail with its own fix
+removed. Details in `CHANGELOG.md`.
 
 ## 4. Blockers and open items
 

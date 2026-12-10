@@ -21,6 +21,13 @@ function tickMenuSky(dt){
     if(Math.random()<0.72) pickMenuSkyState(false);
   }
 }
+// Star buckets: 3 colours × 10 alpha levels, allocated once and reused every
+// frame. Each entry holds a flat [x,y,x,y,…] list of star positions.
+const MENU_STAR_COLORS=['#fff','#9ff4ff','#c8a6ff'];
+const MENU_STAR_LEVELS=10;
+const __npStarBuckets=new Array(3*MENU_STAR_LEVELS);
+for(let i=0;i<__npStarBuckets.length;i++)__npStarBuckets[i]=[];
+window.__npMenuStarBuckets=function(){const out=[];for(let i=0;i<__npStarBuckets.length;i++)out.push(__npStarBuckets[i].length/2);return out;};
 function drawMenuSky(){
   if(!bgx)return;
   const s1=__npSkyStates[__npSky.state]||__npSkyStates.day;
@@ -77,13 +84,35 @@ function drawMenuSky(){
   bgx.save();
   bgx.globalCompositeOperation='lighter';
   const starCount=Math.floor(90+stars*130);
+  // Stars twinkle by changing their alpha every frame, which used to mean one
+  // globalAlpha write + one fillStyle write + one fillRect per star (~360 canvas
+  // operations per frame at the main menu). All stars share one size in a frame,
+  // so they are bucketed by colour and quantised alpha and each bucket is filled
+  // as ONE path. Alpha is quantised relative to the frame's own maximum, so the
+  // worst-case deviation is starsMax/(2*10) ≈ 0.02 — far below what a 2 px dot
+  // can show. Positions, sizes, colours and the twinkle phase are untouched.
+  const szStar=1.2+stars*1.8;
+  const alphaMax=Math.max(0.001,(0.08+stars*0.55));
+  const buckets=__npStarBuckets;
+  for(let i=0;i<buckets.length;i++)buckets[i].length=0;
   for(let i=0;i<starCount;i++){
     const sx=((i*97+__npSky.seed*31)%997)/997*VW;
     const sy=((i*193+__npSky.seed*53)%733)/733*VH*0.55;
     const tw=0.45+0.55*((Math.sin((__npSky.elapsed*0.0015)+i*1.7)+1)*0.5);
-    bgx.globalAlpha=clamp01((0.08+stars*0.55)*tw);
-    bgx.fillStyle=i%3===0?'#fff':i%3===1?'#9ff4ff':'#c8a6ff';
-    bgx.fillRect(sx,sy,1.2+stars*1.8,1.2+stars*1.8);
+    let lv=(clamp01((0.08+stars*0.55)*tw)/alphaMax*MENU_STAR_LEVELS)|0;
+    if(lv>=MENU_STAR_LEVELS)lv=MENU_STAR_LEVELS-1;else if(lv<0)lv=0;
+    buckets[(i%3)*MENU_STAR_LEVELS+lv].push(sx,sy);
+  }
+  for(let c=0;c<3;c++){
+    bgx.fillStyle=MENU_STAR_COLORS[c];
+    for(let l=0;l<MENU_STAR_LEVELS;l++){
+      const list=buckets[c*MENU_STAR_LEVELS+l];
+      const n=list.length;if(!n)continue;
+      bgx.globalAlpha=alphaMax*(l+0.5)/MENU_STAR_LEVELS;
+      bgx.beginPath();
+      for(let k=0;k<n;k+=2)bgx.rect(list[k],list[k+1],szStar,szStar);
+      bgx.fill();
+    }
   }
   bgx.globalAlpha=1;
   bgx.restore();
@@ -125,6 +154,19 @@ function drawMenuSky(){
   bgx.restore();
 }
 const __npOriginalRenderBG=renderBG;
+// Menu repaint throttle state. The sky's animations are slow (sun bob ≈ 130 s,
+// grid scroll ≈ 2.7 px/s, star twinkle ≈ 4 s), so repainting at 1/3 rate is
+// visually identical while giving the main thread 2 frames in 3 back.
+let __npMenuSkyFrame=0,__npMenuSkyDraws=0,__npMenuSkyW=0,__npMenuSkyH=0,__npMenuSkyState='',__npMenuSkyDpr=0;
+const __npMenuSkyEvery=3,__npMenuSkyEverySlow=5;
+// cacheW/cacheH/cacheDpr are the invalidation key the repaint test compares against the
+// live viewport, so a test can tell "no repaint needed" from "repaint condition missed".
+// Explicit invalidation entry point for resize(): assigning canvas width/height clears
+// the bitmap, so a DPR change must throw away the cached menu background even when VW/VH
+// are identical (the mobileLowPerf toggle does exactly that). Zeroing the size markers is
+// how the render path learns the cache is empty.
+window.__npInvalidateMenuSky=function(){__npMenuSkyW=0;__npMenuSkyH=0;__npMenuSkyDpr=0;};
+window.__npMenuSkyInfo=function(){return {frame:__npMenuSkyFrame,draws:__npMenuSkyDraws,every:__npMenuSkyEvery,slow:__npMenuSkyEverySlow,VW:VW,VH:VH,state:state,dpr:devicePixelRatio||1,cacheW:__npMenuSkyW,cacheH:__npMenuSkyH,cacheDpr:__npMenuSkyDpr,activeEvery:(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery};};
 renderBG=function(){
   if(!bgx)return;
   if(state==='menu' || state==='dead'){
@@ -135,6 +177,7 @@ renderBG=function(){
     // plus a 28px shadowBlur + 3 gradients per call, so this was pure waste on
     // the death screen — measured at 5% of total CPU in a 1500-frame profile.
     if(state==='dead'){
+      __npMenuSkyState=state;
       bgx.fillStyle='#02010a';
       bgx.fillRect(0,0,VW,VH);
       return;
@@ -144,7 +187,21 @@ renderBG=function(){
       pickMenuSkyState(true);
     }
     {const __now=performance.now();const __dtMenu=Math.min((__now-(__npMenuBgLastTs||__now))/16.67,3);__npMenuBgLastTs=__now;tickMenuSky(__dtMenu);}
-    drawMenuSky();
+    __npMenuSkyFrame++;
+    const __busy=__npSky.transition<1||!!formWipe;
+    const __every=(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery;
+    // DPR is part of the invalidation key: resize() assigns bgcv.width = VW*DPR, and
+    // ASSIGNING a canvas width/height clears its bitmap even when VW/VH are unchanged —
+    // exactly what the mobileLowPerf toggle does (nextDPR drops 2 -> 1 with the same CSS
+    // size, src/01-viewport-layout.js:164-167). The cleared background then draws as
+    // nothing on every frame. The effective DPR must be read, not window.devicePixelRatio:
+    // the raw value does not change when mobileLowPerf clamps it.
+    const __dpr=(typeof DPR==='number'&&DPR>0)?DPR:1;
+    const __repaint=__busy||VW!==__npMenuSkyW||VH!==__npMenuSkyH||__dpr!==__npMenuSkyDpr||state!==__npMenuSkyState||(__npMenuSkyFrame%__every===0);
+    if(__repaint){
+      __npMenuSkyW=VW;__npMenuSkyH=VH;__npMenuSkyDpr=__dpr;__npMenuSkyState=state;__npMenuSkyDraws++;
+      drawMenuSky();
+    }
     return;
   }
   return __npOriginalRenderBG();

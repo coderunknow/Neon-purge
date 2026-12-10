@@ -141,25 +141,95 @@ function renderShop(){
 
 /* ===== OBJECT POOLS ===== */
 const bulletPool=[],particlePool=[],orbPool=[];
-function getBullet(){const b=bulletPool.pop()||{};if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else b.trail.length=0;b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
-function freeBullet(b){if(b.hit){if(b.hit.clear)b.hit.clear();else b.hit.length=0;}if(b.trail)b.trail.length=0;else b.trail=[];b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;bulletPool.push(b);}
-function getParticle(){const p=particlePool.pop()||{};p.vx=0;p.vy=0;p.life=0;p.maxLife=1;p.r=1;p.spark=false;p.trail=false;return p;}
-function freeParticle(p){if(particlePool.length<500)particlePool.push(p);}
+// Allocation accounting. The pooling claim is about objects that no longer have to be
+// allocated, and on this machine that is invisible in wall-clock time (±12 % noise
+// floor) — so it is counted instead. __npPoolProbe is false in normal play, where each
+// getter pays one boolean read; __npPoolStats() turns it on for a measurement pass.
+let __npPoolProbe=false;
+const __npPoolAlloc={bulletsFresh:0,bulletsReused:0,particlesFresh:0,particlesReused:0,orbsFresh:0,orbsReused:0,trailsFresh:0,trailsReused:0};
+function getBullet(){const p=bulletPool.pop();if(__npPoolProbe){if(p)__npPoolAlloc.bulletsReused++;else __npPoolAlloc.bulletsFresh++;}const b=p||{};b.__pooled=false;if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else clearBulletTrail(b);b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
+// __pooled is the double-release guard. freeBullet used to push unconditionally, so
+// any path that released the same bullet twice left ONE OBJECT in the pool twice —
+// and getBullet() then handed the same bullet to two live projectiles, which share
+// position, damage, pierce count and trail array. That is not hypothetical: bulk
+// clears (releaseBullets below) plus the per-collision release loop overlap exactly
+// once, and it took a test to prove the pool could be poisoned. Invariant: an object
+// sitting in a pool is always marked; handing it out clears the mark.
+function freeBullet(b){if(!b||b.__pooled)return;b.__pooled=true;if(b.hit){if(b.hit.clear)b.hit.clear();else b.hit.length=0;}if(b.trail)clearBulletTrail(b);else b.trail=[];b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;bulletPool.push(b);}
+function getParticle(){const q=particlePool.pop();if(__npPoolProbe){if(q)__npPoolAlloc.particlesReused++;else __npPoolAlloc.particlesFresh++;}const p=q||{};p.__pooled=false;p.vx=0;p.vy=0;p.life=0;p.maxLife=1;p.r=1;p.spark=false;p.trail=false;return p;}
+// The marker is only set when the object is ACTUALLY stored: the pool is capped, and
+// marking a dropped object as pooled would claim it is reusable while nothing holds it.
+function freeParticle(p){if(!p||p.__pooled)return;if(particlePool.length<500){p.__pooled=true;particlePool.push(p);}}
+// Bulk release for the reset paths. `bullets.length=0` and `bullets=[]` drop every
+// live bullet WITHOUT freeBullet(), so neither the bullet nor its trail records ever
+// returned to a pool: a boss-death clear threw away up to 260 bullets and ~3,900
+// trail points, and the next run allocated them again. The guard above makes this
+// safe to call even if some of those bullets were already released individually.
+function releaseBullets(list){if(!Array.isArray(list))return 0;for(let i=0;i<list.length;i++)freeBullet(list[i]);return list.length;}
+// (There is deliberately no releaseParticles(): every list drop that also contains
+// particles either keeps those particles alive — the checkpoint restore — or empties the
+// particle pool on the very next line — startRun() — so a bulk particle release has no
+// correct call site today.)
 const ORIGINAL_BULLET_TRAIL_CAP=15;
 function getProjectileTrailCap(b){
   const reach=player&&Number.isFinite(player.range)?player.range:1;
   const scaled=Math.round(ORIGINAL_BULLET_TRAIL_CAP*(0.25+Math.max(0,reach-1)*0.42));
   return clamp(scaled,3,Math.floor(ORIGINAL_BULLET_TRAIL_CAP*2/3));
 }
+// Trail points come from a pool. A live trail pushed a fresh {x,y} literal per
+// bullet per frame — 60 bullets at 60 fps is 3,600 short-lived objects a second,
+// all of them garbage-collected moments later — and the pool already exists for
+// the bullets themselves, so this closes the remaining hole in that path.
+const trailPointPool=[];
+const TRAIL_POOL_LIMIT=768;
+function getTrailPoint(x,y){const q=trailPointPool.pop();if(__npPoolProbe){if(q)__npPoolAlloc.trailsReused++;else __npPoolAlloc.trailsFresh++;}const p=q||{x:0,y:0};p.x=x;p.y=y;return p;}
+function recycleTrailPoint(p){if(p&&trailPointPool.length<TRAIL_POOL_LIMIT)trailPointPool.push(p);}
+function pushBulletTrail(b,x,y){b.trail.push(getTrailPoint(x,y));}
+function clearBulletTrail(b){const t=b.trail;if(!t)return;for(let i=0;i<t.length;i++)recycleTrailPoint(t[i]);t.length=0;}
 function trimBulletTrail(b){
   const cap=b.trailCap||getProjectileTrailCap(b);
-  while(b.trail&&b.trail.length>cap)b.trail.shift();
+  while(b.trail&&b.trail.length>cap)recycleTrailPoint(b.trail.shift());
 }
+window.__npTrailPoolSize=function(){return trailPointPool.length;};
+// Pool occupancy probe for the regression test. __npTrailPoolSize alone could not
+// see the bug: a bulk clear leaves the trail pool EMPTY, which looks identical to
+// "pooling never filled it".
+window.__npPoolSizes=function(){return {bullets:bulletPool.length,particles:particlePool.length,trails:trailPointPool.length};};
+// How many pool entries are duplicates of another entry, i.e. objects that could be
+// handed to two live entities at once. 0 is the only acceptable value, and it is the
+// observable consequence of the __pooled guard.
+window.__npPoolStats=function(){
+  __npPoolProbe=true;
+  return Object.assign({},__npPoolAlloc);
+};
+window.__npPoolStatsReset=function(){__npPoolProbe=true;for(const k in __npPoolAlloc)__npPoolAlloc[k]=0;};
+window.__npPoolAliasing=function(){
+  const dup=(a)=>{const seen=new Set(a);return a.length-seen.size;};
+  return {bullets:dup(bulletPool),particles:dup(particlePool),trails:dup(trailPointPool),orbs:dup(orbPool)};
+};
+// The invariant the guards exist to protect: an object that is still referenced by a
+// live list must never also sit in a pool. A bulk release that forgets to detach its
+// array breaks exactly this, and it is invisible until two entities share one object.
+window.__npPoolLiveOverlap=function(){
+  const count=function(pool,live){if(!Array.isArray(live))return 0;const inPool=new Set(pool);let n=0;for(let i=0;i<live.length;i++)if(inPool.has(live[i]))n++;return n;};
+  return {bullets:count(bulletPool,bullets),particles:count(particlePool,typeof particles!=='undefined'?particles:null),orbs:count(orbPool,typeof orbs!=='undefined'?orbs:null)};
+};
 
-function getOrb(){const o=orbPool.pop()||{};o.x=0;o.y=0;o.val=0;return o;}
-function freeOrb(o){orbPool.push(o);}
+function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orbsReused++;else __npPoolAlloc.orbsFresh++;}const o=g||{};o.__pooled=false;o.x=0;o.y=0;o.val=0;return o;}
+// Same double-release guard as the bullet pool, plus the cap the other two pools
+// already had: freeOrb was the only unbounded pool in the game (a drop burst of 40
+// orbs per kill, every kill, for the whole run).
+const ORB_POOL_LIMIT=512;
+function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o.__pooled=true;orbPool.push(o);}}
 
-function buildWalls(){walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
+// Bumped on every arena geometry rebuild. The minimap bakes its static layer under a
+// key of (size, pad, scale, runId, wall count) — and runId is RESTORED by
+// restoreRunSnapshot(), which regenerates the walls first: a Continue in the same page
+// can therefore produce a byte-identical key for a DIFFERENT arena, and the bake would
+// keep painting the previous level's walls. Count alone cannot see this (the layout is
+// random but the count is fixed), so the rebuild itself is versioned.
+let arenaVersion=0;
+function buildWalls(){arenaVersion++;walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
   for(let i=0;i<35;i++){const sz=randi(40,120),x=rand(160,WORLD-260),y=rand(160,WORLD-260);if(dist2(x,y,WORLD/2,WORLD/2)<300*300)continue;walls.push({x,y,w:sz,h:randi(40,120),crate:Math.random()<0.6});}}
 function circleVsWalls(x,y,r,pass){if(pass)return{x,y};for(const w of walls){const inside=x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h;if(inside){const ld=x-w.x,rd=w.x+w.w-x,td=y-w.y,bd=w.y+w.h-y;const m=Math.min(ld,rd,td,bd);if(m===ld)x=w.x-r-1;else if(m===rd)x=w.x+w.w+r+1;else if(m===td)y=w.y-r-1;else y=w.y+w.h+r+1;continue;}const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h);const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy;if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;x+=dx/d*push;y+=dy/d*push;}}return{x,y};}
 function ptInWall(x,y){for(const w of walls){if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return true;}return false;}

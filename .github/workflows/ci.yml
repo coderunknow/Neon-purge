@@ -42,6 +42,11 @@ jobs:
         run: npm test
       - name: DOM-churn budget
         run: npm run test:perf
+      - name: Canvas draw-call budget
+        # Exact per-frame canvas operation counts (scripts/canvas-ops.js). The
+        # only headless measure of renderer cost: jsdom does not paint, so the
+        # timing gate below cannot see path/stroke/gradient work at all.
+        run: npm run test:canvas
       - name: Behavioural benchmark + regression gate
         run: npm run bench:check
       - name: Production build + asset validation

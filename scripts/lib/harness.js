@@ -41,6 +41,14 @@ const STUBS = `(function installTestStubs(){
   // CanvasRenderingContext2D stub: logic tests do not need real painting.
   // Gradient-returning methods must return objects (buildVignette calls
   // addColorStop on the result); anything else is a harmless noop.
+  //
+  // CANVAS-OP PROBE (set window.__npProbeCanvas = true before the game boots):
+  // instead of one shared noop proxy, every getContext() call returns its own
+  // recorder and the ops are tallied per canvas into window.__npCanvasOps.
+  // Counting draw calls is the only way to measure the renderer's real cost
+  // headlessly: jsdom never paints, but path ops / gradients / shadowBlur /
+  // fillText are exactly what makes a frame expensive in a browser. The probe
+  // is opt-in because it adds per-call overhead to every other suite.
   if(typeof HTMLCanvasElement!=='undefined'){
     const gradientStub=new Proxy({},{
       get:(t,k)=>{if(k==='then')return undefined; return noop;}
@@ -52,15 +60,108 @@ const STUBS = `(function installTestStubs(){
         return noop;
       }
     });
+    const PATH_OPS={beginPath:1,closePath:1,moveTo:1,lineTo:1,arc:1,arcTo:1,ellipse:1,rect:1,
+      quadraticCurveTo:1,bezierCurveTo:1};
+    const DRAW_OPS={fill:1,stroke:1,fillRect:1,strokeRect:1,clearRect:1,drawImage:1,clip:1};
+    const TEXT_OPS={fillText:1,strokeText:1};
+    const STATE_OPS={save:1,restore:1};
+    const TRANSFORM_OPS={translate:1,rotate:1,scale:1,transform:1,setTransform:1,resetTransform:1};
+    const GRADIENT_OPS={createLinearGradient:1,createRadialGradient:1,createConicGradient:1,createPattern:1};
+    const DASH_OPS={setLineDash:1,getLineDash:1};
+    const IMAGE_DATA_OPS={getImageData:1,putImageData:1,createImageData:1};
+    // Style/attribute assignments are counted through the proxy's set trap.
+    const STYLE_PROPS={fillStyle:1,strokeStyle:1,lineWidth:1,globalAlpha:1,globalCompositeOperation:1,
+      shadowBlur:1,shadowColor:1,shadowOffsetX:1,shadowOffsetY:1,lineCap:1,lineJoin:1,font:1,filter:1,
+      textAlign:1,textBaseline:1,miterLimit:1,imageSmoothingEnabled:1,lineDashOffset:1};
+    const MISC_METHODS={isPointInPath:1,isPointInStroke:1,drawFocusIfNeeded:1,
+      getContextAttributes:1,getTransform:1};
+    function newCounts(){
+      return {path:0,draw:0,text:0,state:0,transform:0,gradient:0,dash:0,imageData:0,style:0,
+        shadowOn:0,blit:0,other:0,total:0};
+    }
+    // A browser hands back the SAME context object for repeated getContext()
+    // calls on one element, and game code may hang properties on it. Cache per
+    // element so the probe does not change that contract.
+    const ctxCache=new WeakMap();
+    function makeRecordingCtx(canvas){
+      const hit=ctxCache.get(canvas);
+      if(hit)return hit;
+      const label=(canvas&&canvas.id)||'offscreen';
+      const ops=window.__npCanvasOps;
+      let counts=ops[label];
+      if(!counts){counts=newCounts();ops[label]=counts;ops.__all.push(label);}
+      const record=(c)=>{c.total++;};
+      const target={__npProbeLabel:label};
+      const gradFactory=function(){counts.gradient++;counts.total++;return gradientStub;};
+      const gradFns={createLinearGradient:gradFactory,createRadialGradient:gradFactory,
+        createConicGradient:gradFactory,createPattern:gradFactory};
+      const proxy=new Proxy(target,{
+        get:function(t,k){
+          if(k==='then')return undefined;
+          if(k==='canvas')return canvas;
+          if(typeof k!=='string')return t[k];
+          if(PATH_OPS[k])return function(){counts.path++;record(counts);};
+          if(TEXT_OPS[k])return function(){counts.text++;counts.draw++;record(counts);};
+          if(DRAW_OPS[k])return function(){counts.draw++;if(k==='drawImage')counts.blit++;record(counts);};
+          if(STATE_OPS[k])return function(){counts.state++;record(counts);};
+          if(TRANSFORM_OPS[k])return function(){counts.transform++;record(counts);};
+          if(gradFns[k])return gradFns[k];
+          if(DASH_OPS[k])return function(){counts.dash++;record(counts);return k==='getLineDash'?[]:undefined;};
+          if(IMAGE_DATA_OPS[k])return function(){counts.imageData++;record(counts);return undefined;};
+          if(MISC_METHODS[k])return function(){counts.other++;record(counts);return undefined;};
+          if(STYLE_PROPS[k])return t[k];
+          return noop;
+        },
+        set:function(t,k,v){
+          if(typeof k==='string'&&STYLE_PROPS[k]){
+            counts.style++;record(counts);
+            if(k==='shadowBlur'&&Number(v)>0)counts.shadowOn++;
+          }
+          t[k]=v;return true;
+        }
+      });
+      ctxCache.set(canvas,proxy);
+      return proxy;
+    }
     // jsdom's prototype getter is non-writable; use defineProperty to force the stub.
     Object.defineProperty(HTMLCanvasElement.prototype,'getContext',{
       value:function(type){
-        if(type==='2d'||type==='webgl'||type==='webgl2') return ctxProxy;
-        return null;
+        if(type==='webgl'||type==='webgl2') return ctxProxy;
+        if(type!=='2d') return null;
+        if(window.__npProbeCanvas) return makeRecordingCtx(this);
+        return ctxProxy;
       },
       configurable:true,writable:true
     });
   }
+  // Deterministic PRNG for reproducible measurement (opt-in): set
+  // window.__npSeedRandom to a number before the game boots. The game's spawn
+  // timers, elite rolls and particle offsets all read Math.random, so without
+  // this two runs of the SAME file differ in entity counts - which is why the
+  // old headless benchmarks could only report a ±12 % noise floor. Seeding
+  // makes spawn schedules identical across arms, so both the exact canvas-op
+  // counters and the timings become comparable rep for rep.
+  if(typeof window.__npSeedRandom==='number'){
+    let s=(window.__npSeedRandom>>>0)||1;
+    window.Math.random=function(){
+      s^=s<<13; s>>>=0; s^=s>>>17; s^=s<<5; s>>>=0;
+      return s/4294967296;
+    };
+  }
+  // Canvas-op tally (only filled when window.__npProbeCanvas is set). Kept on the
+  // window so the Node side can read it back after a measurement pass.
+  window.__npCanvasOps={__all:[]};
+  // Zero every tally in place. The recorder closures hold a reference to the
+  // counter object, so the keys must survive — only the numbers are reset.
+  window.__npCanvasOpsReset=function(){
+    const o=window.__npCanvasOps;
+    for(const k of o.__all){
+      const c=o[k];
+      if(!c)continue;
+      for(const f of Object.keys(c))c[f]=0;
+    }
+    if(o.__allocsCounter)o.__allocsCounter.v=0;
+  };
   // AudioContext stub.
   function FakeGain(){this.gain={value:1};this.connect=noop;this.disconnect=noop;}
   function FakeAC(){
@@ -177,9 +278,21 @@ function createWindow(bundle, opts) {
   const dom = new JSDOM(buildTestHTML(bundle, opts), {
     url: opts.url || 'http://localhost/',
     runScripts: 'dangerously',
+    // pretendToBeVisual DOES look removable — it doubles JSDOM construction cost
+    // (22 ms vs 11 ms for a body this size) and the harness replaces
+    // requestAnimationFrame with its own stub anyway. It is NOT removable: the
+    // bundle only queues its first frame callback once jsdom's visual mode has
+    // settled, and with this flag off every tickGame() throws "no rAF callback
+    // queued". Measured and reverted; the boot cost stays.
     pretendToBeVisual: true,
   });
   if (opts.desktop) dom.window.__npForceDesktop = true;
+  // Must be on the window BEFORE the stub script runs: the stub installs the
+  // deterministic PRNG at that point, and the game's own random consumers
+  // (spawn rolls, particle jitter) are seeded from then on.
+  // Number.isFinite, not just !== undefined: a NaN reaching here would install
+  // (NaN >>> 0) || 1 === 1 inside the stub, i.e. a hidden fixed stream.
+  if (Number.isFinite(opts.seed)) dom.window.__npSeedRandom = opts.seed;
   const win = dom.window;
   // Install the body markup (bundle stripped) so DOM queries resolve before eval.
   win.document.body.innerHTML = bundle.bodyMarkup;
@@ -204,7 +317,19 @@ function bootGame(win, bundle, opts) {
     win.eval(bundle.platformScript);
     win.eval(CG_ADS);
     if (typeof opts.beforeGameEval === 'function') opts.beforeGameEval(win);
-    win.eval(bundle.gameScript);
+    // opts.gameScript lets a measurement inject a test-only epilogue INSIDE the
+    // bundle's IIFE (e.g. the weather pin used to compare against a commit that
+    // predates the __npQA.setWeather hook). Never used by the shipped game.
+    // The marker is only ever prepended once, so a caller may mutate the window
+    // between two boots of the same bundle (test/neon-purge.js pins a probe
+    // window this way) without stacking copies of the shim.
+    let script = opts.gameScript || bundle.gameScript;
+    const SHIM = 'window.__npPinWeather=';
+    const close = script.lastIndexOf('})();');
+    if (script.indexOf(SHIM) === -1 && close >= 0) {
+      script = script.slice(0, close) + SHIM + 'function(w){weather=w;_prevWeather=w;weatherTimer=Infinity;};' + script.slice(close);
+    }
+    win.eval(script);
   } catch (e) {
     thrown = e;
   }

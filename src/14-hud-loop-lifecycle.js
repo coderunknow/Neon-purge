@@ -842,6 +842,10 @@ function restoreRunSnapshot(snap){
   if(Array.isArray(sp.skills)){for(let i=0;i<Math.min(player.skills.length,sp.skills.length);i++){player.skills[i].t=Math.max(0,__npToFinite(sp.skills[i].t,0));player.skills[i].active=Math.max(0,__npToFinite(sp.skills[i].active,0));}}
   normalizePlayerAfterLoad();
   // Resume từ checkpoint sạch: giữ turret đã craft, bỏ projectile/enemy transient để tránh crash/freeze từ save runtime cũ.
+  // Only the lists that are actually discarded here may be released. Particles
+  // survive a checkpoint resume, so releasing them would park live objects in the
+  // pool (the overlap probe in __npPoolLiveOverlap exists to catch exactly that).
+  releaseBullets(bullets);
   enemies=[];bullets=[];ebullets=[];hazards=[];pickups=[];orbs=[];bossLasers=[];
   turrets=reviveRunCollection(snap.turrets||[]);
   reviveAdvFlags(snap.adv);

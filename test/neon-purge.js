@@ -2271,6 +2271,563 @@ test('the session-summary labels that were shadowed are translated to Vietnamese
 });
 
 // ---------------------------------------------------------------------------
+// 66. Draw-call budgets. jsdom cannot paint, so these assert the exact OPERATION
+//     COUNT (scripts/canvas-ops.js, benchmarks/canvas-baseline.json) instead of a
+//     frame time: weather drops are bucketed into a few batched strokes, the
+//     minimap's static walls are baked into one blit, and the menu sky repaints
+//     at a third of the frame rate. Un-batching any of them fails this test even
+//     though every other test would still pass.
+// ---------------------------------------------------------------------------
+test('weather, minimap and menu stay inside their batched draw-call budgets', () => {
+  const { measureCanvasOps } = require('../scripts/lib/measure');
+  const menuFrames = 60, combatFrames = 90;
+  const r = measureCanvasOps(BUNDLE, {
+    menuFrames, combatFrames, rampFrames: 420, stepMs: 1000 / 60, weather: 'rain',
+  });
+  assert(r.combat.byCanvas.__state === 'playing', 'measured window must be live combat, got ' + r.combat.byCanvas.__state);
+  const rain = r.combat.byCanvas.rainCanvas || {};
+  const mm = r.combat.byCanvas.minimap || {};
+  const bg = r.menu.byCanvas.bg || {};
+  // 105 visible rain drops used to mean ~105 stroke() calls and ~105 alpha writes
+  // per frame. Batched by opacity bucket, the same frame issues a handful.
+  assert(rain.draw / combatFrames <= 12, `rain strokes/frame must be batched, got ${(rain.draw / combatFrames).toFixed(2)}`);
+  assert(rain.style / combatFrames <= 20, `rain style writes/frame, got ${(rain.style / combatFrames).toFixed(2)}`);
+  assert(rain.path / combatFrames >= 40, `rain geometry must still be drawn, got ${(rain.path / combatFrames).toFixed(2)} path ops`);
+  // The minimap drew 39 wall rects + its frame every frame; now it blits a bake
+  // and paints only the live dots.
+  assert(mm.draw / combatFrames <= 18, `minimap draws/frame must use the baked layer, got ${(mm.draw / combatFrames).toFixed(2)}`);
+  assert(mm.blit / combatFrames >= 0.5, 'minimap must blit its baked static layer');
+  // The four arena borders used to rebuild a linear gradient (plus three colour
+  // stops) on every frame; they are cached per edge + rounded screen length.
+  const gm = r.combat.byCanvas.game || {};
+  assert(gm.gradient / combatFrames <= 0.5, `border-wall gradients must be cached, got ${(gm.gradient / combatFrames).toFixed(2)}/frame`);
+  assert(gm.draw / combatFrames > 0, 'the game canvas must still be painted');
+  // Menu: ~120 stars + sky lines, batched and repainted every third frame.
+  assert(bg.draw / menuFrames <= 90, `menu bg draws/frame, got ${(bg.draw / menuFrames).toFixed(2)}`);
+  assert(bg.style / menuFrames <= 120, `menu bg style writes/frame, got ${(bg.style / menuFrames).toFixed(2)}`);
+});
+
+test('the minimap bake is invalidated when the arena is rebuilt', () => {
+  const info = win.__npMinimapBakeInfo;
+  assert(typeof info === 'function', '__npMinimapBakeInfo hook exists');
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  advanceMono(60 * 16, 16);
+  const first = win.__npMinimapBakeInfo();
+  assert(first.baked, 'a bake exists after combat frames');
+  assert(first.size === 156 || first.size === 60, 'bake size is the live minimap size, got ' + first.size);
+  assert(String(first.key).split('|')[3] === String(first.runId), 'bake key must carry the run id: ' + first.key);
+  // Field order is size|pad|scale|runId|arenaVersion|walls. arenaVersion sits between the
+  // runId and the wall count because a restored run reuses its runId while
+  // buildWalls() makes a NEW arena — and the wall count is fixed by the generator, so
+  // neither of those two fields can distinguish the two arenas (check 73).
+  assert(String(first.key).split('|')[4] === String(first.arenaVersion), 'bake key must carry the arena version: ' + first.key);
+  assert(String(first.key).split('|')[5] === String(first.walls), 'bake key must carry the wall count: ' + first.key);
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  advanceMono(60 * 16, 16);
+  const second = win.__npMinimapBakeInfo();
+  assert(second.runId !== first.runId, 'the second run has a new runId');
+  // Stale keys are how a baked layer turns into a bug: the new arena has
+  // different walls, so the paint must have been regenerated.
+  assert(second.key !== first.key, `minimap bake key must change per run (${first.key} -> ${second.key})`);
+});
+
+// ---------------------------------------------------------------------------
+// 67. isOnScreen() is the entity-shaped wrapper around the cached viewport
+//     bounds. It used to re-derive cam/zoom/VW/VH per call, ~40 calls/frame.
+// ---------------------------------------------------------------------------
+test('isOnScreen matches the reference viewport formula on a moving camera', () => {
+  // A DESKTOP window: gameplay keys are ignored in mobile mode (the joystick
+  // takes over), and jsdom reports a coarse pointer unless the harness deletes
+  // window.ontouchstart.
+  const { win: w } = bootDesktop();
+  const fc = desktopStartRun(w, w.document);
+  const qa = w.__npQA;
+  assert(qa.getState() === 'playing', 'playing');
+  for (let i = 0; i < 400 && !qa.isInputReady(); i++) fc.next(w, 16);
+  assert(qa.isInputReady(), 'input must be ready before the camera is driven');
+  w.document.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'd', code: 'KeyD', bubbles: true, cancelable: true }));
+  let checked = 0, moved = 0, lastCam = null;
+  const margins = [0, 80, 240, 320, 800];
+  for (let f = 0; f < 30; f++) {
+    fc.next(w, 16);
+    const c = qa.w2sCoeffs();
+    if (lastCam && (c.camX !== lastCam.camX || c.camY !== lastCam.camY || c.zoom !== lastCam.zoom)) moved++;
+    lastCam = c;
+    // Reference formula, verbatim from the pre-cached implementation.
+    const ref = (x, y, m) => x > c.camX - c.VW / 2 / c.zoom - m && x < c.camX + c.VW / 2 / c.zoom + m &&
+      y > c.camY - c.VH / 2 / c.zoom - m && y < c.camY + c.VH / 2 / c.zoom + m;
+    const px = c.camX, py = c.camY, half = c.VW / 2 / c.zoom, halfV = c.VH / 2 / c.zoom;
+    const probes = [[px, py], [px - half, py], [px + half, py], [px, py - halfV], [px, py + halfV],
+      [px - half - 1, py], [px + half + 1, py], [px - half + 1, py - halfV + 1], [0, 0], [3200, 3200]];
+    for (const [x, y] of probes) {
+      for (const m of margins) {
+        checked++;
+        assert(qa.onScreen(x, y, m) === ref(x, y, m), `isOnScreen(${x.toFixed(0)},${y.toFixed(0)},${m}) must match the formula`);
+      }
+    }
+  }
+  w.document.body.dispatchEvent(new w.KeyboardEvent('keyup', { key: 'd', code: 'KeyD', bubbles: true, cancelable: true }));
+  assert(checked >= 500, 'the check must not be vacuous, got ' + checked + ' probes');
+  assert(moved >= 10, 'the camera must actually move for this to mean anything, moved ' + moved + ' times');
+});
+
+// ---------------------------------------------------------------------------
+// 68c. The low-health vignette is a full-viewport radial gradient. Rebuilding it
+//      every frame is one of the most expensive things a canvas can do, and its
+//      geometry never changes while HP is low.
+// ---------------------------------------------------------------------------
+test('the low-health vignette reuses its cached gradient', () => {
+  const { win: w } = HARNESS.createWindow(BUNDLE);
+  w.__npProbeCanvas = true;
+  const res = HARNESS.bootGame(w, BUNDLE, { desktop: true });
+  if (res.thrown) throw res.thrown;
+  const d = w.document;
+  const fc = HARNESS.frameClock(16);
+  fc.run(w, 4);
+  d.getElementById('startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.getElementById('diffOkBtn').click();
+  for (let i = 0; i < 90; i++) fc.next(w);
+  const qa = w.__npQA;
+  assert(qa.getState() === 'playing', 'playing, got ' + qa.getState());
+  const p = qa.getPlayer();
+  p.hp = 1;                        // below the 35 % warning threshold
+  p.maxHp = Math.max(p.maxHp || 1, 1);
+  assert(p.hp < p.maxHp * 0.35, 'the player must be in the low-health band');
+  w.__npCanvasOpsReset();
+  const frames = 40;
+  for (let i = 0; i < frames; i++) { fc.next(w); if (qa.getState() === 'levelup') { const c = d.querySelector('#cards .card'); if (c) c.click(); } }
+  p.hp = 1;
+  const ops = w.__npCanvasOps.game || {};
+  assert(ops.total > 0, 'the probe measured the game canvas');
+  const perFrame = (ops.gradient || 0) / frames;
+  assert(perFrame <= 0.5, `low-health vignette must be cached, got ${perFrame.toFixed(2)} gradients/frame`);
+  // And the fill itself still happens every frame (a cache that skipped painting
+  // would be worse than no cache at all).
+  assert((ops.draw || 0) / frames > 0, 'the vignette still paints');
+  assert(w.__npLowHpGradInfo().has, 'the cached gradient is reachable');
+});
+
+// ---------------------------------------------------------------------------
+// 68b. Bullet trail points come from a pool. The renderer walks b.trail, so a
+//      pooled record handed to two live bullets would weave one bullet's
+//      history into another's.
+// ---------------------------------------------------------------------------
+test('bullet trail points are pooled, unique and still hold last frame history', () => {
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  const qa = win.__npQA;
+  assert(typeof qa.trailPoints === 'function' && typeof win.__npTrailPoolSize === 'function', 'trail hooks exist');
+  // Fire a spread of projectiles so several trails are live at once.
+  for (let i = 0; i < 6; i++) { qa.fireGun(); advanceMono(40, 16); }
+  const points = qa.trailPoints();
+  assert(points.length > 0, 'trail points exist while shooting, got ' + points.length);
+  assert(new Set(points).size === points.length, `no two trail slots may share one pooled record (${new Set(points).size} unique of ${points.length})`);
+
+  // The trail's newest point must be the bullet's position at the END of the
+  // previous frame — that is what the renderer's continuous trail depends on.
+  // prevPos is keyed by the bullet OBJECT, and the pool hands the same object back to a
+  // later bullet, so an entry must never outlive the bullet it was recorded for:
+  // every frame, forget anything no longer in the live list. `reused` counts bullets
+  // that appear with an object seen earlier in this loop — proof the pool is actually
+  // recycling within a single run (before the bulk-release fix it did not, and the
+  // stale-entry problem below did not exist).
+  const prevPos = new Map();
+  const everSeen = new Set();
+  let prevLive = new Set();
+  let compared = 0, mismatch = 0, sharedWhileLive = 0, reused = 0;
+  for (let f = 0; f < 40; f++) {
+    if (f % 6 === 0) qa.fireGun();
+    advanceMono(16, 16);
+    const liveB = qa.liveBullets();
+    const liveNow = new Set(liveB);
+    for (const key of prevPos.keys()) if (!liveNow.has(key)) prevPos.delete(key);
+    const shared = new Set();
+    for (const b of liveB) {
+      // Reappeared after being absent for at least one frame == the pool handed back
+      // an object that was already used earlier in this run.
+      if (everSeen.has(b) && !prevLive.has(b)) reused++;
+      everSeen.add(b);
+      const prev = prevPos.get(b);
+      if (prev && b.trail && b.trail.length) {
+        compared++;
+        // A bounce pushes an extra point mid-frame, so the frame-start position
+        // must be PRESENT in the trail rather than necessarily the newest one.
+        const found = b.trail.some((q) => Math.abs(q.x - prev.x) <= 1e-9 && Math.abs(q.y - prev.y) <= 1e-9);
+        if (!found) mismatch++;
+      }
+      prevPos.set(b, { x: b.x, y: b.y });
+      for (const p of (b.trail || [])) { if (shared.has(p)) sharedWhileLive++; shared.add(p); }
+    }
+    prevLive = liveNow;
+  }
+  assert(compared > 20, 'trail history must be compared often enough to mean anything, got ' + compared);
+  // (`reused` is counted but not asserted here: with ~7 bullets alive for a 40-frame
+  // window nothing has to die and come back. Test 69 owns the reuse proof, over 150
+  // frames of sustained fire, and asserts the stale-entry cleanup this loop needs.)
+  assert(mismatch === 0, 'newest trail point must equal last frame position, mismatches=' + mismatch);
+  assert(sharedWhileLive === 0, 'a pooled point may not be referenced twice by live bullets, got ' + sharedWhileLive);
+
+  // Ending the run returns records to the pool instead of dropping them on the
+  // floor — that is the whole point of pooling.
+  const before = win.__npTrailPoolSize();
+  win.backToMenu(); advanceMono(200, 50);
+  assert(win.__npTrailPoolSize() >= before, 'freed trail points are recycled into the pool');
+  assert(win.__npTrailPoolSize() > 0, 'the trail pool holds recycled records after a run');
+});
+
+// ---------------------------------------------------------------------------
+// 69. Object pools must not be poisable by a double release. freeBullet() used to
+//     push unconditionally, so releasing the same bullet twice left ONE OBJECT in
+//     the pool twice, and getBullet() then handed the same bullet to two live
+//     projectiles (shared x/y/dmg/pierce/trail). The whole-list releases added with
+//     the trail pool make that overlap reachable, so the guard is tested directly:
+//     release an object twice and assert the pool grew by exactly one entry and
+//     contains no duplicates. Fails on the pre-guard bundle (delta 2, aliasing 1).
+// ---------------------------------------------------------------------------
+test('a double release cannot put the same object in a pool twice', () => {
+  const { win: w, doc } = bootDesktop();
+  const fc = desktopStartRun(w, doc);
+  const qa = w.__npQA;
+  assert(typeof qa.releaseBullet === 'function', 'releaseBullet hook exists');
+  assert(typeof qa.poolAliasing === 'function', 'poolAliasing hook exists');
+
+  for (let i = 0; i < 12; i++) { qa.fireGun(); fc.next(w, 16); }
+  const live = qa.liveBullets();
+  assert(live.length > 0, 'the run must have live bullets to release, got ' + live.length);
+
+  // Invariant 1, during ordinary play: pools and live lists are disjoint, and no
+  // object is listed twice inside a pool.
+  let alias = qa.poolAliasing();
+  assert(alias.bullets === 0 && alias.particles === 0 && alias.trails === 0 && alias.orbs === 0,
+    'no pool may hold a duplicate object during play, got ' + JSON.stringify(alias));
+  let overlap = qa.poolOverlap();
+  assert(overlap.bullets === 0 && overlap.particles === 0 && overlap.orbs === 0,
+    'no live object may also be pooled during play, got ' + JSON.stringify(overlap));
+
+  // Soak: sustained fire for 150 frames, re-checking every invariant. Pool reuse is
+  // what makes a single recycled object visible twice, so this has to run long enough
+  // for bullets to die and be re-acquired.
+  // Every frame: no two live bullets may be the same object, no pool may hold a
+  // duplicate entry, and no live object may also sit in a pool. `reusedObjects` counts
+  // an object that was seen before, absent for at least one frame, and is live again —
+  // proof the pool is actually recycling within the run.
+  let reusedObjects = 0, aliasedFrames = 0, overlapFrames = 0, aliasedMsg = '', overlapMsg = '';
+  const seen = new Set();
+  let prevLive = new Set();
+  for (let f = 0; f < 150; f++) {
+    if (f % 4 === 0) qa.fireGun();
+    fc.next(w, 16);
+    const lb = qa.liveBullets();
+    const now = new Set(lb);
+    if (now.size !== lb.length) { reusedObjects = -1; break; }
+    for (const b of now) { if (seen.has(b) && !prevLive.has(b)) reusedObjects++; seen.add(b); }
+    const a = qa.poolAliasing();
+    if (a.bullets || a.particles || a.trails || a.orbs) { aliasedFrames++; aliasedMsg = aliasedMsg || 'frame ' + f + ' ' + JSON.stringify(a); }
+    const o = qa.poolOverlap();
+    if (o.bullets || o.particles || o.orbs) { overlapFrames++; overlapMsg = overlapMsg || 'frame ' + f + ' ' + JSON.stringify(o); }
+    prevLive = now;
+  }
+  assert(aliasedFrames === 0, 'a pool held a duplicate object: ' + aliasedMsg);
+  assert(overlapFrames === 0, 'a live object was also pooled: ' + overlapMsg);
+  assert(reusedObjects !== -1, 'two live bullets must never be the same object');
+  assert(reusedObjects > 0, 'the bullet pool must actually be reused inside one run, got ' + reusedObjects);
+
+  // The whole-list release path (boss evacuation): the bullets must come BACK to the
+  // pool instead of being dropped, and the list they were in is discarded with them.
+  const before = qa.poolSizes();
+  qa.startUFOEvacuation();
+  const after = qa.poolSizes();
+  assert(after.bullets > before.bullets,
+    `evacuation must return bullets to the pool, was ${before.bullets} now ${after.bullets}`);
+  assert(after.trails >= before.trails, 'evacuation must return trail records to the pool');
+  alias = qa.poolAliasing();
+  assert(alias.bullets === 0 && alias.trails === 0, 'evacuation must not duplicate pool entries, got ' + JSON.stringify(alias));
+  overlap = qa.poolOverlap();
+  assert(overlap.bullets === 0 && overlap.particles === 0,
+    'evacuation must not leave a released bullet referenced, got ' + JSON.stringify(overlap));
+
+  // The direct case: releasing one object three times must enqueue it exactly once.
+  qa.fireGun(); fc.next(w, 16);
+  const b = qa.liveBullets()[0];
+  assert(!!b, 'need a bullet object to double-release');
+  const sizeBefore = qa.poolSizes().bullets;
+  qa.releaseBullet(b);
+  qa.releaseBullet(b);
+  qa.releaseBullet(b);
+  const grew = qa.poolSizes().bullets - sizeBefore;
+  assert(grew === 1, 'three releases of one bullet must add exactly one pool entry, got ' + grew);
+  alias = qa.poolAliasing();
+  assert(alias.bullets === 0, 'bullet pool holds no duplicates after repeated releases, got ' + alias.bullets);
+
+  // A hole in the list must not throw: the malformed-bullet branch in the update loop
+  // calls freeBullet(b) with b === undefined (its own guard is `if(!b||…`), which used
+  // to raise a TypeError inside the release.
+  const noThrow = qa.releaseBullet(undefined);
+  assert(noThrow === true, 'releasing undefined is tolerated (returns the hook ran)');
+  assert(qa.poolSizes().bullets === sizeBefore + 1, 'releasing a missing bullet changes nothing');
+});
+
+// ---------------------------------------------------------------------------
+// 70. The paired A/B analysis (scripts/ab-stats.js) must be correct, because the
+//     performance claims in BENCHMARK.md are computed by it and nothing else checks
+//     them. Two bugs were found here while writing it: a two-sided sign test built
+//     from the WRONG tail (it returned p = 1.0 for a 14/15 result that is p ≈ 0.001),
+//     and pct() in bench.js dividing by a signed baseline, which inverted the
+//     better/worse label for heap growth. Both are asserted numerically below.
+// ---------------------------------------------------------------------------
+test('the paired A/B statistics are exact, and the published record is consistent', () => {
+  const stats = require('../scripts/ab-stats');
+  const { signTest, median, bootstrapMedianCI, analyse } = stats;
+  assert(median([3, 1, 2]) === 2, 'odd median');
+  assert(median([4, 1, 3, 2]) === 2.5, 'even median averages the middle pair');
+  // Exact binomial tails: 14 of 15 agreeing pairs is p = 2*(15+1)/2^15, and a coin-flip
+  // split must never look significant.
+  const strong = signTest(14, 15);
+  assert(Math.abs(strong.p - 2 * 16 / 32768) < 1e-12, 'two-sided p for 14/15 = ' + strong.p);
+  assert(strong.p < 0.01, 'a 14/15 sweep is significant, got p=' + strong.p);
+  assert(signTest(8, 15).p === 1, 'a 8/15 split must not be significant, got p=' + signTest(8, 15).p);
+  assert(signTest(15, 15).p < 0.001, 'a clean sweep is highly significant');
+  assert(signTest(0, 0).p === 1, 'no pairs, no evidence');
+
+  const shift = [-2, -1, -3, -1.5, -2.5, -0.5, -4, -2.2];
+  const ci = bootstrapMedianCI(shift, 2000, 20261210);
+  assert(ci[1] < 0, 'a constant improvement must have its whole CI below zero, got ' + ci.join(','));
+  const ci2 = bootstrapMedianCI(shift, 2000, 20261210);
+  assert(ci[0] === ci2[0] && ci[1] === ci2[1], 'the bootstrap interval is deterministic (fixed seed)');
+
+  // bench.js pct(): a negative baseline must not flip the verdict. Heap growth going
+  // from -2.95 MB to -3.91 MB is LESS net allocation, i.e. better.
+  const { pct } = require('../scripts/bench');
+  assert(/better\)$/.test(pct(-2.95, -3.91, true)), 'negative-baseline improvement labelled better: ' + pct(-2.95, -3.91, true));
+  assert(/worse\)$/.test(pct(-2.95, -1.0, true)), 'negative-baseline regression labelled worse: ' + pct(-2.95, -1.0, true));
+  assert(/better\)$/.test(pct(1186.8, 817.4, true)), 'positive case still works');
+  assert(pct(0, 1, true).indexOf('n/a') === 0, 'zero baseline is reported as n/a, not infinity');
+
+  // The committed record: structure, provenance and internal consistency. Specific
+  // verdicts are NOT asserted (a re-run on different hardware may legitimately change
+  // them), but a significant flag must always agree with its own confidence interval.
+  const fs = require('fs');
+  const file = '../benchmarks/ab-43246bf-final.json';
+  if (!fs.existsSync(require('path').join(__dirname, file))) return; // record not shipped in this checkout
+  const out = analyse(JSON.parse(fs.readFileSync(require('path').join(__dirname, file), 'utf8')));
+  assert(out.pairs >= 5, 'the published record must hold repetitions to pair, got ' + out.pairs);
+  assert(out.seed === 20261210, 'the record must state the PRNG stream it was measured on, got ' + out.seed);
+  for (const name of Object.keys(out.metrics)) {
+    const m = out.metrics[name];
+    assert(isFinite(m.medianPairedDiff) && isFinite(m.ci95[0]) && isFinite(m.ci95[1]), name + ': finite statistics');
+    assert(m.pValue >= 0 && m.pValue <= 1, name + ': p in [0,1]');
+    // significance is defined by the p-value, and the CI is an independent statement:
+    // they must be reported separately rather than collapsed (the first version of this
+    // check demanded they agree, which is simply false for a tight-CI / 11-of-15 case).
+    assert(m.significant === (m.pValue < 0.05), name + ': significance must equal p < 0.05');
+    const excludesZero = m.ci95[1] < 0 || m.ci95[0] > 0;
+    if (m.significant || excludesZero) {
+      assert(/better|worse/.test(m.verdict), name + ': a non-noise result must name its direction: ' + m.verdict);
+      assert((m.medianPairedDiff < 0) === m.verdict.startsWith('better'), name + ': verdict direction must match the median diff');
+    } else {
+      assert(m.verdict === 'within noise', name + ': a CI straddling zero with an even split must read as noise, got ' + m.verdict);
+    }
+    assert((m.medianPairedDiff < 0) === (m.candidateBetterIn > m.nNonTied - m.candidateBetterIn) || m.candidateBetterIn * 2 === m.nNonTied,
+      name + ': the median direction must agree with the pair count');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 71. The measurement plumbing must not invent a seed (checks below). --seed is optional, and an
+//     absent seed reached the harness as NaN (typeof 'number'), where the stub's
+//     (NaN >>> 0) || 1 installed seed 1: every unseeded run was secretly
+//     deterministic while its report recorded seed: null. Found in review.
+// 72. The canvas-op metric names must not collide (check below), and three shipped-code
+//     invalidation gaps the same review found: arena -> minimap bake, DPR -> menu sky
+//     cache, zoom reset -> shared transform cache. 'combat.state' held the
+//     save/restore op COUNT and was overwritten with the game-state STRING, which
+//     made the gate skip the state budget it documents. Found in review.
+// ---------------------------------------------------------------------------
+test('an absent seed leaves the platform PRNG alone', () => {
+  const H = require('../scripts/lib/harness');
+  const bundle = H.loadBundle(HTML_PATH);
+  const bootWith = (seedOpt) => {
+    const { win } = H.createWindow(bundle, seedOpt === 'absent' ? {} : { seed: seedOpt });
+    const res = H.bootGame(win, bundle, {});
+    if (res.thrown) throw res.thrown;
+    return win;
+  };
+  const asIs = bootWith('absent');
+  assert(asIs.__npSeedRandom === undefined, 'createWindow without a seed must not set __npSeedRandom');
+  const asNaN = bootWith(NaN);
+  assert(asNaN.__npSeedRandom === undefined, 'NaN must not be treated as a seed (it installed seed 1)');
+  const asNull = bootWith(null);
+  assert(asNull.__npSeedRandom === undefined, 'null must not be treated as a seed either');
+  // Position-aligned stream comparison: every window runs the SAME boot code, so it
+  // consumes the same number of random draws before the probe. Comparing the observed
+  // value across windows is therefore valid, while comparing it against a hand-computed
+  // first output of the generator is not (the boot path consumes draws first — that
+  // mistake is why this assertion was rewritten).
+  asIs.eval('window.__npR0 = Math.random();');
+  asNaN.eval('window.__npR0 = Math.random();');
+  const a = bootWith(20261210), b = bootWith(20261210), c = bootWith(1);
+  a.eval('window.__npR0 = Math.random();');
+  b.eval('window.__npR0 = Math.random();');
+  c.eval('window.__npR0 = Math.random();');
+  assert(a.__npR0 === b.__npR0, 'the same seed must produce the same stream, got ' + a.__npR0 + ' vs ' + b.__npR0);
+  assert(a.__npR0 !== c.__npR0, 'different seeds must produce different streams');
+  assert(asNaN.__npR0 !== c.__npR0, 'NaN must not install the seed-1 stream (the old behaviour)');
+  assert(asIs.__npR0 !== a.__npR0, 'an unseeded window must not look like the seeded one');
+});
+
+test('canvas-op metric names are collision-free and the state budget is live', () => {
+  const co = require('../scripts/canvas-ops');
+  const totals = { path: 1, draw: 2, text: 0, state: 8, transform: 3, gradient: 0, dash: 0, imageData: 0, style: 4, shadowOn: 1, blit: 0, other: 0, total: 15 };
+  const fake = {
+    menu: { total: totals, byCanvas: {} },
+    combat: { total: totals, byCanvas: { __state: 'playing' }, counts: { enemies: 4, bullets: 1 } },
+  };
+  const m = co.flatten(fake);
+  assert(typeof m['combat.state'] === 'number', 'combat.state must stay the numeric save/restore count, got ' + JSON.stringify(m['combat.state']));
+  assert(m['combat.state'] === 8, 'the bucket value passes through untouched, got ' + m['combat.state']);
+  assert(m['combat.gameState'] === 'playing', 'the game state lives under its own key');
+  // Every declared bucket must survive flattening: a name that collides with an
+  // informational key disappears from the gate (that is how the state budget died).
+  let missing = 0, nonNumeric = [];
+  for (const phase of ['menu', 'combat']) {
+    for (const k of co.KEYS) {
+      const v = m[phase + '.' + k];
+      if (v === undefined) { missing++; continue; }
+      if (typeof v !== 'number') nonNumeric.push(phase + '.' + k + '=' + JSON.stringify(v));
+    }
+  }
+  assert(missing === 0, 'all ' + co.KEYS.length + ' buckets must be present, ' + missing + ' missing');
+  assert(nonNumeric.length === 0, 'every bucket must be numeric for the gate to enforce it: ' + nonNumeric.join(', '));
+});
+
+test('a rebuilt arena invalidates the minimap bake even under the same runId', () => {
+  // Reviewer-reported: return to menu, press Continue in the same page.
+  // restoreRunSnapshot() calls newGame() (which runs buildWalls()) and only THEN puts
+  // the saved runId back, and the wall count is fixed by the generator — so the old bake
+  // key (size|pad|scale|runId|walls) matched a completely different arena and the minimap
+  // kept painting the previous level's walls.
+  const q = win.__npQA;
+  q.setWeather('clear');
+  startRun();
+  advanceMono(60 * 16, 16);
+  const before = win.__npMinimapBakeInfo();
+  assert(before.baked, 'a bake exists after combat frames');
+  // Reproduce the real Continue path with the shipped snapshot API: restoreRunSnapshot()
+  // calls window.newGame() (which runs buildWalls()) and only afterwards writes the saved
+  // runId back. src/14-hud-loop-lifecycle.js:795-799.
+  const snap = q.snapshot();
+  assert(snap && snap.runId === before.runId, 'the snapshot carries the live runId');
+  assert(q.restore(snap), 'the snapshot was accepted for restore');
+  const after = win.__npMinimapBakeInfo();
+  assert(after.runId === before.runId, 'the restored run keeps the saved runId, which is what hid the bug');
+  assert(after.arenaVersion === before.arenaVersion + 1, 'buildWalls() must bump the arena version, got ' + before.arenaVersion + ' -> ' + after.arenaVersion);
+  assert(after.key !== before.key, 'a different arena must never reuse the previous bake: ' + before.key);
+
+  // The wall COUNT is not fixed by the generator (38 vs 37 here), so one restore is not
+  // automatically the case that used to collide. Keep restoring until an arena with the
+  // SAME count but DIFFERENT geometry shows up — that is exactly the combination the old
+  // key could not distinguish — and require that it happened, so this test cannot pass by
+  // luck of a count change.
+  let sameCountRebuilds = 0;
+  for (let attempt = 0; attempt < 24 && sameCountRebuilds < 3; attempt++) {
+    const base = win.__npMinimapBakeInfo();
+    q.restore(q.snapshot());
+    const next = win.__npMinimapBakeInfo();
+    if (next.walls !== base.walls || next.geo === base.geo) continue; // not the collision shape
+    sameCountRebuilds++;
+    assert(next.runId === base.runId, 'same runId across the rebuild');
+    assert(next.key !== base.key, 'same runId + same wall count + different arena reused the old bake: ' + base.key);
+    assert(next.arenaVersion === base.arenaVersion + 1, 'the version advances on every rebuild');
+  }
+  assert(sameCountRebuilds >= 3, 'exercised the same-count rebuild case at least 3 times, got ' + sameCountRebuilds);
+});
+
+test('a DPR change repaints the cached menu background even at the same CSS size', () => {
+  // Reviewer-reported: resize() assigns bgcv.width = VW*DPR, and that assignment CLEARS
+  // the bitmap. mobileLowPerf can change DPR while VW/VH stay identical, so the size-only
+  // repaint condition left the menu drawing a transparent background.
+  const info0 = win.__npMenuSkyInfo();
+  assert(typeof info0.cacheDpr === 'number', 'the sky cache must record the DPR it was drawn for');
+  win.backToMenu();
+  advanceMono(400, 50); // let the menu transition finish so __busy does not force redraws
+  // Align to a frame that is NOT one of the periodic redraws, so any redraw we see can
+  // only come from an invalidation condition.
+  const align = () => {
+    for (let guard = 0; guard < 8; guard++) {
+      const i = win.__npMenuSkyInfo();
+      // activeEvery, not every: the cadence drops to `slow` while mobileLowPerf or
+      // adaptive low quality is on, and aligning against the wrong one makes the control
+      // frame a periodic redraw (which is exactly how this test first failed).
+      if ((i.frame + 1) % i.activeEvery !== 0) return i;
+      advanceMono(16, 16);
+    }
+    return win.__npMenuSkyInfo();
+  };
+  // Evidence has to be the invalidation marker, not a redraw count: the menu sky keeps
+  // transitioning under the fake clock (its progress runs on wall-clock time), so __busy
+  // forces a repaint on most frames and any "did it redraw here?" assertion would pass with
+  // or without the fix.
+  const dpr0 = win.__npMenuSkyInfo().dpr;
+  align();
+  const before = win.__npMenuSkyInfo();
+  assert(before.cacheW === before.VW && before.cacheH === before.VH, 'an idle menu frame caches the sky for the current size, cache=' + before.cacheW + 'x' + before.cacheH + ' vs ' + before.VW + 'x' + before.VH);
+  assert(before.cacheDpr === before.dpr, 'and for the current DPR, cache ' + before.cacheDpr + ' vs live ' + before.dpr);
+  // Same DPR + same size: resize() must NOT throw the cache away (that would undo the saving).
+  win.resize(true);
+  const noop = win.__npMenuSkyInfo();
+  assert(noop.cacheW === before.cacheW && noop.cacheDpr === before.cacheDpr, 'a no-op resize must leave the cache alone');
+  // Now the reported case: DPR changes while the CSS size stays identical.
+  Object.defineProperty(win, 'devicePixelRatio', { value: 2, configurable: true });
+  win.resize(true);
+  const resized = win.__npMenuSkyInfo();
+  assert(resized.VW === before.VW && resized.VH === before.VH, 'the CSS viewport must stay identical, got ' + before.VW + 'x' + before.VH + ' -> ' + resized.VW + 'x' + resized.VH);
+  assert(resized.dpr !== dpr0, 'the effective DPR really changed, ' + dpr0 + ' -> ' + resized.dpr);
+  // resize() cleared bgcv, so the cache must no longer claim it describes the viewport.
+  assert(resized.cacheW === 0 && resized.cacheH === 0 && resized.cacheDpr === 0,
+    'a DPR change must invalidate the cached background bitmap, cache still says ' + resized.cacheW + 'x' + resized.cacheH + '@' + resized.cacheDpr);
+  advanceMono(16, 16);
+  const after = win.__npMenuSkyInfo();
+  assert(after.cacheDpr === after.dpr, 'the next menu frame redraws for the new DPR, got ' + after.cacheDpr + ' vs ' + after.dpr);
+  // NOTE on coverage: renderBG also compares the DPR itself. That second guard is defence
+  // in depth for any future writer that changes DPR without calling resize(); it cannot be
+  // isolated in this harness because resize() is the only DPR writer, and the menu sky is
+  // mid-transition under the fake clock (so "did it redraw?" is not a usable signal).
+  Object.defineProperty(win, 'devicePixelRatio', { value: 1, configurable: true });
+  win.resize(true);
+});
+
+test('a mid-frame zoom reset invalidates the shared transform cache', () => {
+  // Reviewer-reported: culling now refreshes the cache inside update(), so a writer that
+  // runs LATER in the same frame used to leave it stale. die() ends a boss cutscene and
+  // resets zoom 1.5 -> 1; the death frame must not be drawn (and culled) with the
+  // cutscene coefficients.
+  const q = win.__npQA;
+  q.setWeather('clear');
+  startRun();
+  advanceMono(60 * 16, 16);
+  assert(q.startCutscene(), 'started a boss-death cutscene');
+  advanceMono(60 * 16, 16); // zoom lerps toward 1.5
+  q.w2s(0, 0);              // force the refresh culling would have done
+  const cut = win.__npViewCacheInfo();
+  const vw = q.w2sCoeffs().VW;
+  const cutWidth = cut.r - cut.l;
+  assert(cut.zoom > 1.05, 'the cutscene really zoomed in, got ' + cut.zoom);
+  assert(Math.abs(cutWidth - vw / cut.zoom) < 1e-6, 'cached bounds follow the cutscene zoom');
+  win.eval('die()');
+  const dead = win.__npViewCacheInfo();
+  assert(dead.zoom === 1, 'die() resets the live zoom, got ' + dead.zoom);
+  assert(dead.dirty === true, 'die() must re-mark the shared transform cache dirty (it changed zoom mid-frame)');
+  q.w2s(0, 0);
+  const refreshed = win.__npViewCacheInfo();
+  assert(refreshed.dirty === false, 'the next transform call refreshes and clears the flag');
+  assert(Math.abs((refreshed.r - refreshed.l) - vw) < 1e-6,
+    'bounds must be the true zoom-1 viewport after die(), got ' + (refreshed.r - refreshed.l).toFixed(2) + ' vs ' + vw);
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

@@ -68,7 +68,7 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 - `npm run smoke` — dependency-free structural checks (9) (script compilation,
   asset references, DOM id wiring, inline handlers, banned leftovers). CI runs
   this on every push/PR (`.github/workflows/ci.yml`)
-- `npm test` — jsdom + Node suite (81 checks) running the real `index.html`:
+- `npm test` — jsdom + Node suite (93 checks) running the real `index.html`:
   boot, classic/adventure runs, pause/resume, run save + continue, corrupt and
   quota-failing storage, HUD panel deduplication, keyboard + mobile joystick,
   honest FPS measurement
@@ -84,9 +84,9 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 
 ## CI/CD & Deployment
 
-- **Production** is served by **Vercel** (project `neon-purge`, production branch `main`). GitHub Pages is **disabled** by owner decision; the `pages.yml` deploy job fails its preflight until it is disabled or Pages is enabled. See `docs/PAGES_RECOVERY.md`.
+- **Production** is served by **Vercel** (project `neon-purge`, production branch `main`). GitHub Pages is **disabled** by owner decision; `pages.yml` runs a preflight and **skips** the deploy job instead of failing the run, so a disabled Pages never leaves a red workflow behind. See `docs/PAGES_RECOVERY.md`.
 - **Vercel** also builds PR preview deployments.
-- CI runs on every push/PR: lint → smoke checks (9) → jsdom unit tests (81) → DOM-churn budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects).
+- CI runs on every push/PR: lint → smoke checks (9) → jsdom unit tests (93) → DOM-churn budget → canvas draw-call budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects).
 - The `pages.yml` deploy is gated on CI `workflow_run` success, so an unverified build is never deployed to Pages.
 - Post-deployment smoke test validates HTTP 200 + asset loading on the live Pages URL.
 - See `docs/PAGES_RECOVERY.md` for deployment recovery and rollback procedure.
