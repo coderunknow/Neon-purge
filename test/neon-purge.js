@@ -2112,6 +2112,29 @@ test('restoring hostile quest data uses canonical content and safe DOM text', ()
   }
 });
 
+test('quest reward labels refresh when the selected language changes', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const snap = qa.buildRunSnapshot();
+    snap.questSystem.side[0] = { id: 'skill_use', total: 3, progress: 0, completed: false, main: false, reward: { xp: 0, mats: { bolt: 1 } } };
+    assert(qa.restore(snap) === true, 'the controlled material-reward quest restores');
+    const widget = d.getElementById('questWidget');
+    assert(widget.textContent.includes('Bolt +1'), 'the quest reward starts in English');
+    const englishCard = widget.querySelector('.questCard');
+
+    d.getElementById('langToggle').click();
+    assert(widget.textContent.includes('Linh kiện B +1'), 'switching to Vietnamese translates the material reward immediately');
+    assert(widget.querySelector('.questCard') !== englishCard, 'a language change rebuilds the localized quest card');
+
+    d.getElementById('langToggle').click();
+    assert(widget.textContent.includes('Bolt +1'), 'switching back to English restores the English material reward');
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('active combo frames do not rebuild unchanged quest cards', () => {
   const { dom, win: w, doc: d } = bootDesktop();
   try {
@@ -2834,7 +2857,7 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
 test('browser benchmark pairing tolerates representation noise without overflowing sign tests', () => {
   const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
   const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
-  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
   assert(TIE_TOLERANCE === 1e-9, 'paired comparisons use the documented 1e-9 ms tolerance');
   assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
   assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
@@ -2888,8 +2911,10 @@ test('browser benchmark pairing tolerates representation noise without overflowi
   assert(comboProbe.comboQuestProbe === true, 'the browser harness exposes the opt-in active-combo quest workload');
   const legacyTarget = 'window.__npQA={\n      getPlayer(){return player;},\n    };';
   const instrumentedTarget = installComboQuestProbeHooks(legacyTarget);
-  assert(['tickCombo(dt){', 'setComboState(count,timer){', 'setComboQuestProbe(total){'].every((marker) => instrumentedTarget.includes(marker)), 'the probe installs only the required QA controls into a legacy target');
+  assert(['tickCombo(dt){', 'getComboState(){', 'setComboState(count,timer){', 'setComboQuestProbe(total){'].every((marker) => instrumentedTarget.includes(marker)), 'the probe installs only the required QA controls into a legacy target');
   assert(installComboQuestProbeHooks(instrumentedTarget) === instrumentedTarget, 'instrumentation is idempotent for a target that already exposes the controls');
+  assert(comboProbeTimerMs(300) >= LIVE_CAPTURE_TIMEOUT_MS + 60000, 'the probe timer outlasts the live capture timeout plus slack');
+  assert(comboProbeTimerMs(12000) >= 12000 * STEP_MS + 60000, 'fixed-mode probe timer covers the requested virtual capture duration');
   for (const flag of ['--menu-frames', '--combat-frames']) {
     let rejected = false;
     try { parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'live', flag, '1']); } catch (_) { rejected = true; }

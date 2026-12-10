@@ -34,7 +34,17 @@ const DEFAULTS = {
 // A sub-nanosecond cushion keeps synthetic intervals above the game's exact
 // 60 Hz render gate despite double-precision subtraction over benchmark runs.
 const STEP_MS = 1000 / 60 + 1e-7;
+const LIVE_CAPTURE_TIMEOUT_MS = 120_000;
+const COMBO_PROBE_TIMER_SLACK_MS = 60_000;
 const OVER_33_3_THRESHOLD_MS = 1000 / 30;
+
+function comboProbeTimerMs(combatFrames) {
+  if (!Number.isSafeInteger(combatFrames) || combatFrames < 1) throw new Error('combo probe requires a positive safe-integer frame count');
+  return Math.max(
+    LIVE_CAPTURE_TIMEOUT_MS + COMBO_PROBE_TIMER_SLACK_MS,
+    combatFrames * STEP_MS + COMBO_PROBE_TIMER_SLACK_MS,
+  );
+}
 
 function positiveInt(value, flag) {
   const n = Number(value);
@@ -197,7 +207,7 @@ function initScript(seed, gfx, mode) {
         });
       };
       window.__npBrowserPerf = {
-        measure(frames, timeoutMs = 120000) {
+        measure(frames, timeoutMs = ${LIVE_CAPTURE_TIMEOUT_MS}) {
           if (!Number.isSafeInteger(frames) || frames < 1) return Promise.reject(new Error('invalid live frame count'));
           if (resolveMeasure) return Promise.reject(new Error('a live frame measurement is already active'));
           loopCpuMs = []; rAFIntervalMs = []; previousTs = null; targetFrames = frames;
@@ -302,6 +312,7 @@ function installComboQuestProbeHooks(html) {
   if (playerAt < 0) throw new Error('combo-quest probe requires the __npQA getPlayer hook');
   const hooks = [
     ['tickCombo(dt){', "      tickCombo(dt){if(typeof tickCombo==='function')tickCombo(dt);},"],
+    ['getComboState(){', '      getComboState(){return {count:comboState.count,timer:comboState.timer};},'],
     ['setComboState(count,timer){', '      setComboState(count,timer){if(!Number.isFinite(count)||!Number.isFinite(timer))return false;comboState.count=Math.max(0,Math.floor(count));comboState.timer=Math.max(0,timer);return true;},'],
     ['setComboQuestProbe(total){', "      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);updateQuestUI();return true;},"],
   ];
@@ -466,13 +477,10 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       player.maxHp = Math.max(player.maxHp, 100000000);
       let comboQuestProbe = null;
       if (comboQuestProbeEnabled) {
-        if (typeof qa.setComboQuestProbe !== 'function' || typeof qa.setComboState !== 'function') {
+        if (typeof qa.setComboQuestProbe !== 'function' || typeof qa.setComboState !== 'function' || typeof qa.getComboState !== 'function') {
           throw new Error('the target does not expose combo-quest probe controls');
         }
-        if (!qa.setComboQuestProbe(3) || !qa.setComboState(1, 60000)) throw new Error('could not install the active combo quest probe');
-        const questText = (document.getElementById('questWidget') || {}).textContent || '';
-        if (!questText.includes('COMBO CHAIN') || !questText.includes('SIDE · 0/3')) throw new Error('combo quest probe did not render at zero progress');
-        comboQuestProbe = { active: true, comboCount: 1, comboTimerMs: 60000, questTotal: 3, questProgress: 0, widgetVerified: true };
+        comboQuestProbe = { prepared: true, armedAt: 'measurement boundary', questTotal: 3, expectedQuestProgress: 0 };
       }
       return {
         state: qa.getState(),
@@ -499,7 +507,32 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       await page.waitForTimeout(args.sceneWarmupMs);
     }
     else await page.evaluate((frames) => window.__npBrowserPerf.advance(frames), Math.ceil(args.sceneWarmupMs / STEP_MS));
-    const sceneBefore = await page.evaluate(() => ({ state: window.__npQA.getState(), counts: window.__npQA.getCounts(), quality: window.__npQA.getQuality() }));
+    // Arm only after warmup; the timer covers the live timeout or requested fixed-step duration.
+    const probeTimerMs = comboProbeTimerMs(args.combatFrames);
+    const sceneBefore = await page.evaluate(({ comboQuestProbeEnabled, timerMs }) => {
+      const qa = window.__npQA;
+      let comboQuestProbe = null;
+      if (comboQuestProbeEnabled) {
+        if (!qa.setComboQuestProbe(3) || !qa.setComboState(1, timerMs)) throw new Error('could not arm the combo-quest probe at the measurement boundary');
+        const combo = qa.getComboState();
+        const widget = document.getElementById('questWidget');
+        const probeCard = widget && Array.from(widget.querySelectorAll('.questCard')).find((card) => {
+          const title = card.querySelector('.qTitle');
+          return title && title.textContent === 'COMBO CHAIN' && card.textContent.includes('SIDE · 0/3');
+        });
+        comboQuestProbe = {
+          active: combo.count === 1 && combo.timer > 0,
+          comboCount: combo.count,
+          comboTimerMs: combo.timer,
+          titlePresent: !!probeCard,
+          zeroProgress: !!probeCard,
+        };
+        if (!comboQuestProbe.active || !comboQuestProbe.titlePresent || !comboQuestProbe.zeroProgress) {
+          throw new Error(`combo-quest probe did not arm cleanly: ${JSON.stringify(comboQuestProbe)}`);
+        }
+      }
+      return { state: qa.getState(), counts: qa.getCounts(), quality: qa.getQuality(), comboQuestProbe };
+    }, { comboQuestProbeEnabled: args.comboQuestProbe, timerMs: probeTimerMs });
     const combat = args.mode === 'live'
       ? await page.evaluate((frames) => window.__npBrowserPerf.measure(frames), args.combatFrames)
       : await page.evaluate((frames) => {
@@ -510,12 +543,24 @@ async function measureOne(bundleIndex, label, args, baseURL) {
         return probe.snapshot();
       }, args.combatFrames);
     const sceneAfter = await page.evaluate((comboQuestProbeEnabled) => {
-      const questText = (document.getElementById('questWidget') || {}).textContent || '';
+      const qa = window.__npQA;
+      const widget = document.getElementById('questWidget');
+      const combo = comboQuestProbeEnabled ? qa.getComboState() : null;
+      const probeCard = comboQuestProbeEnabled && widget && Array.from(widget.querySelectorAll('.questCard')).find((card) => {
+        const title = card.querySelector('.qTitle');
+        return title && title.textContent === 'COMBO CHAIN' && card.textContent.includes('SIDE · 0/3');
+      });
       return {
-        state: window.__npQA.getState(),
-        counts: window.__npQA.getCounts(),
-        quality: window.__npQA.getQuality(),
-        comboQuestProbe: comboQuestProbeEnabled ? { titlePresent: questText.includes('COMBO CHAIN'), zeroProgress: questText.includes('SIDE · 0/3') } : null,
+        state: qa.getState(),
+        counts: qa.getCounts(),
+        quality: qa.getQuality(),
+        comboQuestProbe: comboQuestProbeEnabled ? {
+          active: combo.count === 1 && combo.timer > 0,
+          comboCount: combo.count,
+          comboTimerMs: combo.timer,
+          titlePresent: !!probeCard,
+          zeroProgress: !!probeCard,
+        } : null,
       };
     }, args.comboQuestProbe);
     const displayState = await page.evaluate(() => {
@@ -553,8 +598,12 @@ async function measureOne(bundleIndex, label, args, baseURL) {
     if (sceneAfter.state !== 'playing' || sceneAfter.quality.mobileLowPerf || (args.mode === 'fixed' && sceneAfter.quality.lowQuality)) throw new Error(`combat workload became invalid: ${JSON.stringify(sceneAfter)}`);
     if (args.mode === 'live' && combat.lowQualityActivatedDuringCapture) throw new Error('adaptive low-quality mode activated during the timed combat window');
     if (args.mode === 'live' && (sceneBefore.quality.lowQuality || sceneAfter.quality.lowQuality)) throw new Error('adaptive low-quality mode was active at a timed combat endpoint');
-    if (args.comboQuestProbe && (!sceneAfter.comboQuestProbe?.titlePresent || !sceneAfter.comboQuestProbe?.zeroProgress)) {
-      throw new Error(`active combo-quest probe advanced or disappeared during the timed window: ${JSON.stringify(sceneAfter.comboQuestProbe)}`);
+    if (args.comboQuestProbe && (
+      !sceneBefore.comboQuestProbe?.active || sceneBefore.comboQuestProbe.comboCount !== 1 || sceneBefore.comboQuestProbe.comboTimerMs <= 0 ||
+      !sceneAfter.comboQuestProbe?.active || sceneAfter.comboQuestProbe.comboCount !== 1 || sceneAfter.comboQuestProbe.comboTimerMs <= 0 ||
+      !sceneAfter.comboQuestProbe.titlePresent || !sceneAfter.comboQuestProbe.zeroProgress
+    )) {
+      throw new Error(`active combo-quest probe changed or expired during the timed window: ${JSON.stringify({ before: sceneBefore.comboQuestProbe, after: sceneAfter.comboQuestProbe })}`);
     }
     if (!args.headless && args.mode === 'live' && (displayState.visibility !== 'visible' || !displayState.hasFocus)) {
       throw new Error(`headed live benchmark lost foreground visibility during sampling: ${JSON.stringify(displayState)}`);
@@ -782,8 +831,8 @@ async function main() {
       intervalThresholds: args.mode === 'live' ? { over17Ms: 17, over33_3Ms: OVER_33_3_THRESHOLD_MS } : null,
       pairedSignTieToleranceMs: TIE_TOLERANCE,
       methodology: args.mode === 'live'
-        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' injects benchmark-only controls into __npQA and forces combo count 1 against a side quest target of 3 (0/3 progress) before combat warmup and measurement;' : ''} interleaved A/B arm order; deterministic Math.random seed.`
-        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' injects benchmark-only controls into __npQA and forces combo count 1 against a side quest target of 3 (0/3 progress) before combat warmup and measurement;' : ''} interleaved A/B arm order; deterministic Math.random seed.`,
+        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' prepares a side quest target of 3, then arms combo count 1 with a sample-sized timer at the measurement boundary and validates actual combo state and 0/3 UI before and after capture;' : ''} interleaved A/B arm order; deterministic Math.random seed.`
+        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' prepares a side quest target of 3, then arms combo count 1 with a sample-sized timer at the measurement boundary and validates actual combo state and 0/3 UI before and after capture;' : ''} interleaved A/B arm order; deterministic Math.random seed.`,
       limitations: args.mode === 'live'
         ? args.headless
           ? 'Native rAF callback intervals include headless-browser scheduling and software-renderer effects; they are not presented-frame/FPS telemetry and do not represent a physical display. Callback CPU includes JavaScript and canvas command submission; deferred paint, compositor/GPU execution after callback return, input latency, and battery use are not measured. This report is headless sandbox data, not a typical desktop baseline.'
@@ -839,4 +888,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, STEP_MS, OVER_33_3_THRESHOLD_MS };
+module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS };
