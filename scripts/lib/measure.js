@@ -261,6 +261,103 @@ function measureDomChurn(bundle, userOpts) {
   return { perFrame, frames, counts: (win.__npQA && win.__npQA.getCounts) ? win.__npQA.getCounts() : null };
 }
 
+/**
+ * Count CANVAS draw operations per frame, per canvas element.
+ *
+ * WHY THIS EXISTS. jsdom never paints, so every canvas call in the game is a
+ * noop and frame-time benchmarks are blind to the renderer. But a browser is
+ * not: path ops, gradients, shadowBlur and text draws are exactly what makes a
+ * frame slow there. This probe (see harness STUBS) tallies those calls, which
+ * turns "the background issues 3 gradients + 39 strokes with a 10px shadow
+ * blur every single frame" into a number that is deterministic and comparable
+ * across commits — no timing noise at all.
+ *
+ * @param {object} bundle result of harness.loadBundle()
+ * @param {object} [userOpts] {menuFrames, combatFrames, stepMs, warmupFrames}
+ * @returns {{menu:object, combat:object, frames:object, canvasAllocations:object}}
+ */
+function measureCanvasOps(bundle, userOpts) {
+  const opts = Object.assign({}, DEFAULTS, { menuFrames: 200, combatFrames: 200 }, userOpts || {});
+  const { createWindow, bootGame } = require('./harness');
+  // Auto-fire + a ramp-up phase: the measured window must contain bullets,
+  // trails, particles, glow blits and a real enemy census, otherwise the
+  // counters describe an idle arena instead of a combat frame. (opts.settings
+  // lets a caller override; pass {} for the game's own defaults.)
+  const bootOpts = { settings: Object.assign({ autoFire: true, musicWanted: false }, opts.settings || {}) };
+  const { win } = createWindow(bundle, bootOpts);
+  win.__npProbeCanvas = true;
+  // Fixed PRNG seed: the entity census (and therefore the op counts) must be
+  // identical between runs, or the gate measures spawn luck instead of code.
+  if (opts.seed !== false) win.__npSeedRandom = opts.seed === undefined ? 20261210 : opts.seed;
+
+  const KEYS = ['path', 'draw', 'text', 'state', 'transform', 'gradient', 'dash', 'imageData',
+    'style', 'shadowOn', 'blit', 'other', 'total'];
+
+  const res = bootGame(win, bundle);
+  if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
+  if (res.errs.length) throw new Error('BOOT ERRORS: ' + JSON.stringify(res.errs));
+
+  // Count offscreen canvas allocations: the glow cache creating one per frame
+  // is the classic way a "cached" sprite sheet quietly stops being cached.
+  let allocs = 0;
+  const doc = win.document;
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = function (tag) { if (String(tag).toLowerCase() === 'canvas') allocs++; return origCreate.apply(null, arguments); };
+
+  const snapshot = () => {
+    const out = {};
+    const ops = win.__npCanvasOps;
+    for (const label of ops.__all) out[label] = Object.assign({}, ops[label]);
+    out.__allocs = allocs;
+    return out;
+  };
+  const totalOf = (d) => {
+    const t = {};
+    for (const k of KEYS) t[k] = 0;
+    for (const label of Object.keys(d)) {
+      if (label === '__allocs') { t.__allocs = d[label]; continue; }
+      for (const k of KEYS) t[k] += d[label][k] || 0;
+    }
+    return t;
+  };
+  const perFrame = (totals, frames) => {
+    const out = {};
+    for (const k of KEYS) out[k] = (totals[k] || 0) / frames;
+    out.__allocs = (totals.__allocs || 0) / frames;
+    return out;
+  };
+  // Reset every tally, run `frames` frames, read the tallies back. The probe
+  // zeroes counters in place, so what comes out IS the work of those frames.
+  const window_ = (frames, drive) => {
+    win.__npCanvasOpsReset();
+    allocs = 0;
+    drive(frames);
+    const d = snapshot();
+    return { byCanvas: d, total: perFrame(totalOf(d), frames) };
+  };
+
+  const state = { t: 0 };
+  for (let i = 0; i < opts.warmupFrames; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+
+  const menu = window_(opts.menuFrames, (n) => {
+    for (let i = 0; i < n; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+  });
+
+  startClassicRun(win, opts, state);
+  for (let i = 0; i < (opts.rampFrames || 0); i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+
+  const combat = window_(opts.combatFrames, (n) => {
+    for (let i = 0; i < n; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+  });
+  combat.byCanvas.__state = win.__npQA ? win.__npQA.getState() : doc.body.dataset.state;
+  combat.counts = win.__npQA && win.__npQA.getCounts ? win.__npQA.getCounts() : null;
+
+  // The window is intentionally NOT closed: a pending music promise can resolve
+  // after teardown and touch document.* (see measureDomChurn). The process
+  // exits right after the measurement anyway.
+  return { menu, combat, frames: { menu: opts.menuFrames, combat: opts.combatFrames } };
+}
+
 function qa(win) { return win.__npQA; }
 
-module.exports = { DEFAULTS, stats, measure, measureDomChurn, startClassicRun };
+module.exports = { DEFAULTS, stats, measure, measureDomChurn, measureCanvasOps, startClassicRun };
