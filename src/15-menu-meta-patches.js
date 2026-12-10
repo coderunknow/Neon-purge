@@ -157,9 +157,16 @@ const __npOriginalRenderBG=renderBG;
 // Menu repaint throttle state. The sky's animations are slow (sun bob ≈ 130 s,
 // grid scroll ≈ 2.7 px/s, star twinkle ≈ 4 s), so repainting at 1/3 rate is
 // visually identical while giving the main thread 2 frames in 3 back.
-let __npMenuSkyFrame=0,__npMenuSkyDraws=0,__npMenuSkyW=0,__npMenuSkyH=0,__npMenuSkyState='';
+let __npMenuSkyFrame=0,__npMenuSkyDraws=0,__npMenuSkyW=0,__npMenuSkyH=0,__npMenuSkyState='',__npMenuSkyDpr=0;
 const __npMenuSkyEvery=3,__npMenuSkyEverySlow=5;
-window.__npMenuSkyInfo=function(){return {frame:__npMenuSkyFrame,draws:__npMenuSkyDraws,every:__npMenuSkyEvery,slow:__npMenuSkyEverySlow,VW:VW,VH:VH,state:state};};
+// cacheW/cacheH/cacheDpr are the invalidation key the repaint test compares against the
+// live viewport, so a test can tell "no repaint needed" from "repaint condition missed".
+// Explicit invalidation entry point for resize(): assigning canvas width/height clears
+// the bitmap, so a DPR change must throw away the cached menu background even when VW/VH
+// are identical (the mobileLowPerf toggle does exactly that). Zeroing the size markers is
+// how the render path learns the cache is empty.
+window.__npInvalidateMenuSky=function(){__npMenuSkyW=0;__npMenuSkyH=0;__npMenuSkyDpr=0;};
+window.__npMenuSkyInfo=function(){return {frame:__npMenuSkyFrame,draws:__npMenuSkyDraws,every:__npMenuSkyEvery,slow:__npMenuSkyEverySlow,VW:VW,VH:VH,state:state,dpr:devicePixelRatio||1,cacheW:__npMenuSkyW,cacheH:__npMenuSkyH,cacheDpr:__npMenuSkyDpr,activeEvery:(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery};};
 renderBG=function(){
   if(!bgx)return;
   if(state==='menu' || state==='dead'){
@@ -183,9 +190,16 @@ renderBG=function(){
     __npMenuSkyFrame++;
     const __busy=__npSky.transition<1||!!formWipe;
     const __every=(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery;
-    const __repaint=__busy||VW!==__npMenuSkyW||VH!==__npMenuSkyH||state!==__npMenuSkyState||(__npMenuSkyFrame%__every===0);
+    // DPR is part of the invalidation key: resize() assigns bgcv.width = VW*DPR, and
+    // ASSIGNING a canvas width/height clears its bitmap even when VW/VH are unchanged —
+    // exactly what the mobileLowPerf toggle does (nextDPR drops 2 -> 1 with the same CSS
+    // size, src/01-viewport-layout.js:164-167). The cleared background then draws as
+    // nothing on every frame. The effective DPR must be read, not window.devicePixelRatio:
+    // the raw value does not change when mobileLowPerf clamps it.
+    const __dpr=(typeof DPR==='number'&&DPR>0)?DPR:1;
+    const __repaint=__busy||VW!==__npMenuSkyW||VH!==__npMenuSkyH||__dpr!==__npMenuSkyDpr||state!==__npMenuSkyState||(__npMenuSkyFrame%__every===0);
     if(__repaint){
-      __npMenuSkyW=VW;__npMenuSkyH=VH;__npMenuSkyState=state;__npMenuSkyDraws++;
+      __npMenuSkyW=VW;__npMenuSkyH=VH;__npMenuSkyDpr=__dpr;__npMenuSkyState=state;__npMenuSkyDraws++;
       drawMenuSky();
     }
     return;

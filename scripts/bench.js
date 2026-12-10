@@ -184,12 +184,16 @@ if (IS_CHILD) {
   const target = argv[idx + 1];
   const args = parseArgs(argv);
   const bundle = loadBundle(target);
-  const result = measure(bundle, {
+  // Only a FINITE seed is forwarded. args.seed defaults to NaN, and NaN is typeof
+  // 'number', so passing it through overrode DEFAULTS.seed and reached the harness as
+  // window.__npSeedRandom = NaN — where (NaN >>> 0) || 1 silently installed seed 1.
+  // Every run without --seed was therefore deterministically seeded while its report
+  // recorded seed: null. Found in review; check 71 pins it.
+  const result = measure(bundle, Object.assign({
     menuFrames: args.menuFrames,
     combatFrames: args.combatFrames,
     cycles: args.cycles,
-    seed: args.seed,
-  });
+  }, Number.isFinite(args.seed) ? { seed: args.seed } : null));
   process.stdout.write(JSON.stringify(result) + '\n');
   process.exit(0);
 }

@@ -222,7 +222,14 @@ function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orb
 const ORB_POOL_LIMIT=512;
 function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o.__pooled=true;orbPool.push(o);}}
 
-function buildWalls(){walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
+// Bumped on every arena geometry rebuild. The minimap bakes its static layer under a
+// key of (size, pad, scale, runId, wall count) — and runId is RESTORED by
+// restoreRunSnapshot(), which regenerates the walls first: a Continue in the same page
+// can therefore produce a byte-identical key for a DIFFERENT arena, and the bake would
+// keep painting the previous level's walls. Count alone cannot see this (the layout is
+// random but the count is fixed), so the rebuild itself is versioned.
+let arenaVersion=0;
+function buildWalls(){arenaVersion++;walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
   for(let i=0;i<35;i++){const sz=randi(40,120),x=rand(160,WORLD-260),y=rand(160,WORLD-260);if(dist2(x,y,WORLD/2,WORLD/2)<300*300)continue;walls.push({x,y,w:sz,h:randi(40,120),crate:Math.random()<0.6});}}
 function circleVsWalls(x,y,r,pass){if(pass)return{x,y};for(const w of walls){const inside=x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h;if(inside){const ld=x-w.x,rd=w.x+w.w-x,td=y-w.y,bd=w.y+w.h-y;const m=Math.min(ld,rd,td,bd);if(m===ld)x=w.x-r-1;else if(m===rd)x=w.x+w.w+r+1;else if(m===td)y=w.y-r-1;else y=w.y+w.h+r+1;continue;}const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h);const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy;if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;x+=dx/d*push;y+=dy/d*push;}}return{x,y};}
 function ptInWall(x,y){for(const w of walls){if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return true;}return false;}

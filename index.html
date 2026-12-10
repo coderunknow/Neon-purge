@@ -3285,7 +3285,13 @@ function resize(force,opts){
     window.updateMobileLayoutVars(VW,VH);
     return;
   }
+  const __dprChanged=(typeof DPR==='number'&&DPR!==nextDPR);
   VW=vp.w;VH=vp.h;DPR=nextDPR;
+  if(__dprChanged&&typeof window.__npInvalidateMenuSky==='function'){
+    // The canvas resizes below clear bgcv unconditionally; the menu background cache must
+    // not survive that, or the menu draws an empty bitmap until the periodic redraw lands.
+    window.__npInvalidateMenuSky();
+  }
   
   // Body/html are sized via CSS (100dvw/100dvh) — no JS injection needed.
   // Only ensure overflow is hidden.
@@ -4643,7 +4649,14 @@ function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orb
 const ORB_POOL_LIMIT=512;
 function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o.__pooled=true;orbPool.push(o);}}
 
-function buildWalls(){walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
+// Bumped on every arena geometry rebuild. The minimap bakes its static layer under a
+// key of (size, pad, scale, runId, wall count) — and runId is RESTORED by
+// restoreRunSnapshot(), which regenerates the walls first: a Continue in the same page
+// can therefore produce a byte-identical key for a DIFFERENT arena, and the bake would
+// keep painting the previous level's walls. Count alone cannot see this (the layout is
+// random but the count is fixed), so the rebuild itself is versioned.
+let arenaVersion=0;
+function buildWalls(){arenaVersion++;walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
   for(let i=0;i<35;i++){const sz=randi(40,120),x=rand(160,WORLD-260),y=rand(160,WORLD-260);if(dist2(x,y,WORLD/2,WORLD/2)<300*300)continue;walls.push({x,y,w:sz,h:randi(40,120),crate:Math.random()<0.6});}}
 function circleVsWalls(x,y,r,pass){if(pass)return{x,y};for(const w of walls){const inside=x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h;if(inside){const ld=x-w.x,rd=w.x+w.w-x,td=y-w.y,bd=w.y+w.h-y;const m=Math.min(ld,rd,td,bd);if(m===ld)x=w.x-r-1;else if(m===rd)x=w.x+w.w+r+1;else if(m===td)y=w.y-r-1;else y=w.y+w.h+r+1;continue;}const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h);const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy;if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;x+=dx/d*push;y+=dy/d*push;}}return{x,y};}
 function ptInWall(x,y){for(const w of walls){if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return true;}return false;}
@@ -4897,6 +4910,10 @@ function newGame(){
     skills:[{name:'TIME FRACTURE',cd:24000,t:0,active:0,cost:MANA_COST.sk0},{name:'NOVA BURST',cd:30000,t:0,cost:MANA_COST.sk1},{name:'PHANTOM RUSH',cd:20000,t:0,active:0,cost:MANA_COST.sk2},{name:'ORBITAL SHIELD',cd:28000,t:0,active:0,cost:MANA_COST.sk3},{name:'PLASMA STORM',cd:35000,t:0,active:0,cost:MANA_COST.sk4}],ultimates:{},ult:null};
   cam={x:WORLD/2,y:WORLD/2};camShake=0;hitStop=0;bgPulse=0;spawnTimer=0;gameTime=0;waveTime=0;score=0;waveNum=1;
   bossActive=false;bossRef=null;upgradeChoices=[];bossReward=false;cutscene=null;slowmo=1;zoom=1;
+  // zoom and the camera were just reset; if this newGame() ran in the middle of a frame
+  // (a player death inside update()), the shared w2s/vis cache still holds the boss
+  // cutscene's zoom=1.5. Re-mark it so the next transform call refreshes it.
+  __npW2SDirty=true;
   _phantomWasActive=false;
   streakCount=0;streakTimer=0;firstStrike=false;aceWindow=0;aceKills=0;
   stats={dmgDealt:0,dmgTaken:0,kills:0,bossKills:0,upgrades:{},goldEarned:0,maxCombo:0};
@@ -4956,6 +4973,10 @@ function __npViewRefresh(){
   __npW2SDirty=false;
 }
 __npViewRefresh();
+// QA view of the shared transform cache: `dirty` is the invalidation flag, bounds are the
+// cached viewport. Used to prove that mid-frame camera/zoom writers (die(), newGame())
+// actually invalidate it instead of leaving one frame drawn with stale coefficients.
+window.__npViewCacheInfo=function(){return {dirty:__npW2SDirty,zoom:zoom,camX:cam&&cam.x,camY:cam&&cam.y,l:__npViewL,r:__npViewR,t:__npViewT,b:__npViewB};};
 function w2sx(x){
   if(__npW2SDirty)__npViewRefresh();
   const v=Number.isFinite(x)?x:0;
@@ -5351,7 +5372,10 @@ function mmFill(m,col){if(__npMmFill!==col){m.fillStyle=col;__npMmFill=col;}}
 function mmStroke(m,col){if(__npMmStroke!==col){m.strokeStyle=col;__npMmStroke=col;}}
 function mmWidth(m,v){if(__npMmWidth!==v){m.lineWidth=v;__npMmWidth=v;}}
 function getMinimapBake(size,pad,scale){
-  const key=size+'|'+pad+'|'+scale+'|'+runId+'|'+(walls?walls.length:-1);
+  // arenaVersion, not just walls.length: a restored run regenerates the arena under the
+  // SAME runId, and the wall count is constant, so the old key could not tell two
+  // different arenas apart and the minimap kept the previous level baked.
+  const key=size+'|'+pad+'|'+scale+'|'+runId+'|'+arenaVersion+'|'+(walls?walls.length:-1);
   if(__npMinimapBake&&__npMinimapBakeKey===key)return __npMinimapBake;
   let cv=__npMinimapBake?__npMinimapBake.cv:null;
   if(!cv){cv=document.createElement('canvas');}
@@ -5377,7 +5401,12 @@ function getMinimapBake(size,pad,scale){
 window.__npMinimapBakeInfo=function(){
   const size=mobileMode&&VW<860?60:156,pad=6,iw=size-pad*2,ih=size-pad*2,scale=Math.min(iw/WORLD,ih/WORLD);
   const b=getMinimapBake(size,pad,scale);
-  return {key:__npMinimapBakeKey,size:size,baked:!!b,walls:walls?walls.length:0,runId:runId};
+  // geo is a cheap geometry signature. Test 73 needs it to prove the interesting case:
+  // two arenas with the SAME wall count but different rectangles, which the old key could
+  // not tell apart.
+  let geo=0;
+  for(let i=0;i<(walls?walls.length:0);i++){const w=walls[i];geo=(geo*31+((w.x|0)^((w.y|0)*7)^((w.w|0)*13)^((w.h|0)*3)))>>>0;}
+  return {key:__npMinimapBakeKey,size:size,baked:!!b,walls:walls?walls.length:0,runId:runId,arenaVersion:typeof arenaVersion==='number'?arenaVersion:-1,geo:geo};
 };
 function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
   if(state!=='playing'){
@@ -7633,6 +7662,10 @@ function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,le
 // so without this the red damage vignette stayed on screen for the whole death
 // screen and the cached class state went stale. Clear both here.
 __npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a',50,10,80);shake(20);cutscene=null;slowmo=1;zoom=1;
+  // the cutscene drove zoom to 1.5; culling may already have refreshed the shared
+  // transform cache this frame, so mark it dirty or the death frame draws the arena
+  // with the cutscene's coefficients while the game is logically back at zoom 1
+  __npW2SDirty=true;
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
   clearRunSave();
@@ -9598,9 +9631,16 @@ const __npOriginalRenderBG=renderBG;
 // Menu repaint throttle state. The sky's animations are slow (sun bob ≈ 130 s,
 // grid scroll ≈ 2.7 px/s, star twinkle ≈ 4 s), so repainting at 1/3 rate is
 // visually identical while giving the main thread 2 frames in 3 back.
-let __npMenuSkyFrame=0,__npMenuSkyDraws=0,__npMenuSkyW=0,__npMenuSkyH=0,__npMenuSkyState='';
+let __npMenuSkyFrame=0,__npMenuSkyDraws=0,__npMenuSkyW=0,__npMenuSkyH=0,__npMenuSkyState='',__npMenuSkyDpr=0;
 const __npMenuSkyEvery=3,__npMenuSkyEverySlow=5;
-window.__npMenuSkyInfo=function(){return {frame:__npMenuSkyFrame,draws:__npMenuSkyDraws,every:__npMenuSkyEvery,slow:__npMenuSkyEverySlow,VW:VW,VH:VH,state:state};};
+// cacheW/cacheH/cacheDpr are the invalidation key the repaint test compares against the
+// live viewport, so a test can tell "no repaint needed" from "repaint condition missed".
+// Explicit invalidation entry point for resize(): assigning canvas width/height clears
+// the bitmap, so a DPR change must throw away the cached menu background even when VW/VH
+// are identical (the mobileLowPerf toggle does exactly that). Zeroing the size markers is
+// how the render path learns the cache is empty.
+window.__npInvalidateMenuSky=function(){__npMenuSkyW=0;__npMenuSkyH=0;__npMenuSkyDpr=0;};
+window.__npMenuSkyInfo=function(){return {frame:__npMenuSkyFrame,draws:__npMenuSkyDraws,every:__npMenuSkyEvery,slow:__npMenuSkyEverySlow,VW:VW,VH:VH,state:state,dpr:devicePixelRatio||1,cacheW:__npMenuSkyW,cacheH:__npMenuSkyH,cacheDpr:__npMenuSkyDpr,activeEvery:(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery};};
 renderBG=function(){
   if(!bgx)return;
   if(state==='menu' || state==='dead'){
@@ -9624,9 +9664,16 @@ renderBG=function(){
     __npMenuSkyFrame++;
     const __busy=__npSky.transition<1||!!formWipe;
     const __every=(mobileLowPerf||lowQuality)?__npMenuSkyEverySlow:__npMenuSkyEvery;
-    const __repaint=__busy||VW!==__npMenuSkyW||VH!==__npMenuSkyH||state!==__npMenuSkyState||(__npMenuSkyFrame%__every===0);
+    // DPR is part of the invalidation key: resize() assigns bgcv.width = VW*DPR, and
+    // ASSIGNING a canvas width/height clears its bitmap even when VW/VH are unchanged —
+    // exactly what the mobileLowPerf toggle does (nextDPR drops 2 -> 1 with the same CSS
+    // size, src/01-viewport-layout.js:164-167). The cleared background then draws as
+    // nothing on every frame. The effective DPR must be read, not window.devicePixelRatio:
+    // the raw value does not change when mobileLowPerf clamps it.
+    const __dpr=(typeof DPR==='number'&&DPR>0)?DPR:1;
+    const __repaint=__busy||VW!==__npMenuSkyW||VH!==__npMenuSkyH||__dpr!==__npMenuSkyDpr||state!==__npMenuSkyState||(__npMenuSkyFrame%__every===0);
     if(__repaint){
-      __npMenuSkyW=VW;__npMenuSkyH=VH;__npMenuSkyState=state;__npMenuSkyDraws++;
+      __npMenuSkyW=VW;__npMenuSkyH=VH;__npMenuSkyDpr=__dpr;__npMenuSkyState=state;__npMenuSkyDraws++;
       drawMenuSky();
     }
     return;

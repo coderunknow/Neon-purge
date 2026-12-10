@@ -290,7 +290,9 @@ function createWindow(bundle, opts) {
   // Must be on the window BEFORE the stub script runs: the stub installs the
   // deterministic PRNG at that point, and the game's own random consumers
   // (spawn rolls, particle jitter) are seeded from then on.
-  if (opts.seed !== undefined && opts.seed !== null) dom.window.__npSeedRandom = opts.seed;
+  // Number.isFinite, not just !== undefined: a NaN reaching here would install
+  // (NaN >>> 0) || 1 === 1 inside the stub, i.e. a hidden fixed stream.
+  if (Number.isFinite(opts.seed)) dom.window.__npSeedRandom = opts.seed;
   const win = dom.window;
   // Install the body markup (bundle stripped) so DOM queries resolve before eval.
   win.document.body.innerHTML = bundle.bodyMarkup;

@@ -452,6 +452,10 @@ function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,le
 // so without this the red damage vignette stayed on screen for the whole death
 // screen and the cached class state went stale. Clear both here.
 __npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a',50,10,80);shake(20);cutscene=null;slowmo=1;zoom=1;
+  // the cutscene drove zoom to 1.5; culling may already have refreshed the shared
+  // transform cache this frame, so mark it dirty or the death frame draws the arena
+  // with the cutscene's coefficients while the game is logically back at zoom 1
+  __npW2SDirty=true;
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
   clearRunSave();

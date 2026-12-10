@@ -82,6 +82,29 @@ repeated:
   turning "disabled" into a skipped deploy job; `scripts/lint.js` now fails if a
   future edit turns that skip back into a failure.
 
+## 3c. Third pass — object pools, then a review of this PR (this turn)
+
+Two things happened here, and the second one changed how the first is evidenced.
+
+**Pool integrity.** `freeBullet`/`freeParticle`/`freeOrb` had no idempotence guard, so a
+double release enqueued the same object twice and two live entities then shared x/y/dmg/
+pierce/trail; `freeOrb` was the only unbounded pool; and two whole-list resets dropped
+bullets plus their trail records without returning them. Fixed with `__pooled` guards, an
+`ORB_POOL_LIMIT`, and `releaseBullets()`/`releaseParticles()` wired into both resets.
+Evidence is allocation counters and integrity checks (69), not wall clock: a clean seeded
+7-rep A/B (`benchmarks/ab-0ad2406-pool.json`) moved combat frame time by less than the
+±12 % A/A noise floor in either direction, so no timing claim is made.
+
+**Review follow-ups.** CodeRabbit's six findings on PR #9 — five real, one already fixed on
+the branch. Two were in the *measurement plumbing* rather than the game, which is the more
+dangerous class because nothing fails: `combat.state` was overwritten by a string so the
+state draw-call budget never ran, and a missing `--seed` installed seed 1 while reporting
+`seed: null`. The other three were shipped-code invalidation gaps: the minimap bake could
+survive an arena rebuild under a restored `runId`, a mid-frame zoom reset could leave the
+shared transform cache stale, and a DPR change cleared the cached menu background without
+invalidating it. Each has a check (71–75) and each check was seen to fail with its own fix
+removed. Details in `CHANGELOG.md`.
+
 ## 4. Blockers and open items
 
 1. **GitHub Pages is off by owner decision.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` therefore fails its preflight on each green `main` CI run. Owner options: disable `pages.yml`, or enable Pages (Settings → Pages → Source: *GitHub Actions*). Not changed without instruction. See docs/PAGES_RECOVERY.md.

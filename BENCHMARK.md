@@ -69,6 +69,8 @@ before any render change was made (`npm run ci` green on it). Candidate measured
 | `benchmarks/canvas-43246bf.json` | draw calls, baseline | `--commit 43246bf9…` |
 | `benchmarks/canvas-candidate.json` | draw calls, candidate | same config, same seed |
 | `benchmarks/canvas-baseline.json` | the CI gate file | recorded from `43246bf` (not from any intermediate tree) |
+| `benchmarks/canvas-43246bf.json` + `canvas-baseline.json` | draw calls, re-recorded | after the `combat.state` key collision was fixed (see below), both baseline records were re-recorded so the gate compares numbers with numbers |
+| `benchmarks/canvas-candidate.json` | draw calls, candidate | carries `allocations`: fresh vs reused objects per pool for the measured run |
 | `benchmarks/ab-43246bf-final.json` | 15 interleaved timing reps | `seed 20261210`, per-rep values stored |
 | `benchmarks/ab-0ad2406-pool.json` | 15 reps vs the *immediately preceding* verified commit | isolates the pool work |
 | `benchmarks/ab-43246bf-seeded.json` | earlier 5-rep run | superseded by `ab-43246bf-final.json` |
@@ -85,7 +87,7 @@ stepMs 1000/60 · weather pinned to rain`). Census verified identical in both ar
 
 | Bucket | Baseline combat | Candidate combat | Δ | Baseline menu | Candidate menu | Δ |
 |---|---:|---:|---:|---:|---:|---:|
-| TOTAL | 1186.79 | 817.41 | **−31.1 %** | 509.73 | 336.76 | **−33.9 %** |
+| TOTAL | 1186.79 | 817.41 | **−31.1 %** | 507.88 | 336.76 | **−33.7 %** |
 | draw | 256.88 | 121.88 | **−52.6 %** | 157.08 | 60.25 | **−61.6 %** |
 | style | 356.87 | 219.49 | **−38.5 %** | 257.65 | 49.00 | **−81.0 %** |
 | gradient | 4.006 | 0.006 | **−99.9 %** | 2.00 | 2.00 | 0 % |
@@ -93,6 +95,7 @@ stepMs 1000/60 · weather pinned to rain`). Census verified identical in both ar
 | transform | 19.21 | 23.21 | **+20.8 %** | 0.00 | 0.00 | n/a |
 | blit | 24.13 | 25.13 | **+4.1 %** | 0.00 | 0.00 | n/a |
 | canvasAllocs | 0.006 | 0.006 | 0 % | 0.00 | 0.00 | n/a |
+| state (save/restore) | 31.522 | 31.522 | 0 % | 8.00 | 8.00 | 0 % |
 
 Reproducibility of these counters, measured rather than assumed: two independent runs
 of the same bundle agreed to **0.000 on every combat bucket** and to **0.1–1.1 % on the
@@ -105,9 +108,44 @@ Adverse buckets, explained rather than omitted:
 - **menu `path` +155.9 %** — batching the starfield turns one `fillStyle` +
   one `globalAlpha` + one `fillRect` per star into one `rect()` per star plus one
   `fill()` per non-empty bucket. Path accumulation is the cheapest class in the bucket
-  set and the menu total still falls 33.9 %.
+  set and the menu total still falls 33.7 %.
 - **combat `transform` +20.8 %, `blit` +4.1 %** — 4 and 1 extra ops/frame from the
   minimap bake's `save/restore` and its single blit, traded against 135 fewer draws.
+
+### What the draw-call records do and do not enforce
+
+The gate holds a per-bucket budget against `canvas-baseline.json`. One of those budgets
+was **decorative**: `flatten()` wrote the numeric `combat.state` save/restore count and
+then overwrote the same key with the phase string `"playing"`, and the gate skipped every
+non-numeric key. A regression of 20 extra state operations per menu frame passed. Fixed by
+moving the string to `combat.gameState`; the state bucket is now live, and the records were
+re-recorded from the same `43246bf` bundle with the same seed, so the other buckets are
+unchanged (combat total still 1186.789).
+
+The records now also carry `allocations` — how many pool objects were freshly constructed
+versus recycled during the measured run:
+
+| Pool | Fresh | Reused | Reuse rate |
+|---|---:|---:|---:|
+| bullets | 4 | 65 | 94.2 % |
+| particles | 50 | 815 | 94.2 % |
+| orbs | 28 | 2 | 6.7 % |
+| trails | 13 | 3798 | 99.7 % |
+
+Orb reuse is low because the measured run collects orbs rather than spending them; the
+point of publishing the numbers is that they are *counters*, so a pooling regression shows
+up as a new allocation instead of as a timing delta that the noise floor swallows.
+
+### Seeding: what the reports mean
+
+`--seed N` installs a deterministic PRNG stream in the harness. Absent `--seed` used to be
+a trap: the argument defaulted to `NaN`, which reached the stub and became seed 1 through
+`(NaN >>> 0) || 1`, while the report recorded `seed: null`. Check 71 pins the corrected
+behaviour (non-finite ⇒ genuinely unseeded). Consequence for the archive:
+`benchmarks/ab-43246bf-unseeded.json` was produced before the fix, so it is in fact a
+**seeded** (seed 1) run and its run-to-run spread understates real unseeded variance.
+`ab-43246bf-seeded.json`, `ab-43246bf-final.json` and `ab-0ad2406-pool.json` all record
+`config.seed = 20261210` and are trustworthy as seeded.
 
 ### Frame time — 15 interleaved, seeded reps, paired analysis
 
@@ -227,7 +265,7 @@ invariants are the claim.
 
 ## Verdict (this branch — render hot path)
 
-- Claimed: **fewer canvas operations per frame** — combat −31.1 %, menu −33.9 %
+- Claimed: **fewer canvas operations per frame** — combat −31.1 %, menu −33.7 %
   (exact counters, seeded, at identical DOM churn 4.03 ops/frame and an identical
   entity census: 4 enemies / 1 bullet / 36 walls in both arms).
 - Claimed: **menu frame time −23.1 %**, because the paired analysis supports it

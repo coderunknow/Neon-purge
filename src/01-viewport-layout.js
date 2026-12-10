@@ -167,7 +167,13 @@ function resize(force,opts){
     window.updateMobileLayoutVars(VW,VH);
     return;
   }
+  const __dprChanged=(typeof DPR==='number'&&DPR!==nextDPR);
   VW=vp.w;VH=vp.h;DPR=nextDPR;
+  if(__dprChanged&&typeof window.__npInvalidateMenuSky==='function'){
+    // The canvas resizes below clear bgcv unconditionally; the menu background cache must
+    // not survive that, or the menu draws an empty bitmap until the periodic redraw lands.
+    window.__npInvalidateMenuSky();
+  }
   
   // Body/html are sized via CSS (100dvw/100dvh) — no JS injection needed.
   // Only ensure overflow is hidden.

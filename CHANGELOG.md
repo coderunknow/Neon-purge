@@ -13,13 +13,77 @@
 - Three static guards in `test/neon-purge.js`: no object literal in `src/` shadows a key (AST check); `en` and `vi` tables cover identical key sets; every literal `L()`/`TT()` key resolves in its own table. Each guard was mutation-tested: it fails on the buggy source.
 - Lint now checks only the living docs and `[Unreleased]` for test counts (released CHANGELOG sections are historical).
 
+### Fixed (PR #9 review follow-ups)
+Six findings from the CodeRabbit review of this PR. Five were real; each is fixed and
+each fix has a check that was mutation-tested (the check goes red when the fix is
+removed). One was already fixed on this branch before the review landed.
+
+- **The canvas `state` budget was never enforced** (`scripts/canvas-ops.js`).
+  `flatten()` stored the numeric save/restore count under `combat.state`, then overwrote
+  that same key with the game-state *string* `"playing"`; the gate skipped every `.state`
+  key because the value was not a number, so the documented 1.5× state budget was dead.
+  The phase string moved to `combat.gameState` (still printed, as proof that the combat
+  pass measured a real fight) and the count is enforced again. Proved with an injected
+  regression: 20 extra `save()/restore()` pairs per combat frame now report
+  `FAIL combat.state = 71.522 exceeds 47.28 (baseline 31.522, 1.5x headroom)`; without the
+  patch the same code passed the gate. Both baseline records (`canvas-baseline.json`,
+  `canvas-43246bf.json`) were re-recorded from `43246bf` so the gate compares numbers with
+  numbers instead of silently skipping the bucket.
+- **A missing `--seed` silently meant seed 1** (`scripts/bench.js`,
+  `scripts/lib/measure.js`, `scripts/lib/harness.js`). `args.seed` defaults to `NaN`,
+  `NaN` passed the harness's `typeof === 'number'` test, and the PRNG stub's
+  `(NaN >>> 0) || 1` installed seed 1 — so every unseeded run was fully deterministic while
+  its report recorded `seed: null`, which misidentifies the measured workload. Non-finite
+  seeds now mean "do not seed" at all three layers. Consequence for the archive:
+  `benchmarks/ab-43246bf-unseeded.json` was recorded under the old behaviour and must be
+  read as a seeded run (noted in `BENCHMARK.md`).
+- **The minimap could keep the previous arena baked** (`src/06-economy-shop-pools.js`,
+  `src/08-view-input.js`). The bake key was `size|pad|scale|runId|walls.length`, but
+  `restoreRunSnapshot()` regenerates the arena through `newGame()` and only *then* writes
+  the saved `runId` back (`src/14-hud-loop-lifecycle.js:795-799`) — and the wall count comes
+  out of a fixed generator — so Continue in the same page could hit an identical key and
+  paint the old level's walls under a new arena. `buildWalls()` now bumps an
+  `arenaVersion` that is part of the key.
+- **A mid-frame zoom reset left the shared transform cache stale**
+  (`src/08-view-input.js`, `src/12-boss-death.js`). Enemy culling refreshes that cache
+  inside `update()`, so anything changing the camera afterwards in the same frame — `die()`
+  ending a boss cutscene and resetting `zoom 1.5 → 1`, or `newGame()` — was drawn and culled
+  with the previous frame's coefficients until the next frame. Both writers now re-mark the
+  cache dirty; `__npViewCacheInfo()` exposes the flag and the cached bounds so this is
+  testable rather than assumed.
+- **The cached menu background survived a DPR change** (`src/01-viewport-layout.js`,
+  `src/15-menu-meta-patches.js`). `resize()` assigns `bgcv.width = VW * DPR`, and assigning
+  a canvas size clears its bitmap; the `mobileLowPerf` toggle changes DPR while `VW`/`VH`
+  stay identical, so the size-only repaint condition kept blitting a transparent background.
+  A DPR change now invalidates the sky cache from `resize()` (the single writer), and the
+  render path also compares the *effective* `DPR` — not `window.devicePixelRatio`, which
+  does not move when the toggle clamps it — as defence in depth.
+- **Pooled bullets carrying a stale previous position into the trail check**
+  (`test/neon-purge.js`, check 68b) was already fixed on this branch before the review
+  landed: the history is a plain `Map` pruned against the live bullet list every frame, so an
+  entry cannot outlive the bullet it was recorded for. The bot had diffed `047ef04`.
+
+Also in this pass: `scripts/canvas-ops.js` records the measured run's **pool allocation
+counters** (`allocations` in each record — fresh vs reused objects per pool), which is the
+evidence the pooling claim rests on, and its per-canvas table columns no longer run
+together (`padStart` was one character narrower than the widest bucket name).
+
+### Tests
+- Five checks (71–75) pinning the review findings above: an absent/NaN/null seed leaves the
+  platform PRNG alone while a real seed stays deterministic; every canvas-op bucket survives
+  flattening as a number (no key collisions) so the gate can enforce it; a snapshot restore
+  that keeps the `runId` but rebuilds the arena invalidates the minimap bake; a DPR change at
+  identical CSS size invalidates the menu background cache; a mid-frame `die()` zoom reset
+  invalidates the shared transform cache. The suite is now 93 checks, and each of the five
+  was confirmed to fail when its own fix is removed.
+
 ### Benchmarks
 - `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports **median** for every metric and **best-of-run** (minimum) for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn are median-only. Results JSON records the source commit, config, environment and target SHA-256.
 - `benchmarks/baseline.json` is now a frozen record with provenance (commit `e3d238a`, index.html SHA-256, config). The previous file had no commit or config and could not be traced to any code.
 
 ### Performance (canvas draw calls, measured with `npm run test:canvas`)
 Six render hot-path changes, each verified against the frozen `43246bf` bundle by
-exact draw-call counters (combat -31.1 %, menu -33.1 % per frame; see
+exact draw-call counters (combat -31.1 %, menu -33.7 % per frame; see
 `BENCHMARK.md`). None of them changes what is painted — the tests below assert the
 outputs stay equal.
 - **Border-wall gradients are cached** (`src/13-render.js`). Every framed wall
@@ -232,7 +296,8 @@ outputs stay equal.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 88 unit checks total (81 before the canvas draw-call budget and pool guards).
+- 93 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
+  the pool integrity suite, 93 with the five review follow-ups listed above.
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

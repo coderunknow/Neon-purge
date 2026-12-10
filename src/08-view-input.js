@@ -57,6 +57,10 @@ function newGame(){
     skills:[{name:'TIME FRACTURE',cd:24000,t:0,active:0,cost:MANA_COST.sk0},{name:'NOVA BURST',cd:30000,t:0,cost:MANA_COST.sk1},{name:'PHANTOM RUSH',cd:20000,t:0,active:0,cost:MANA_COST.sk2},{name:'ORBITAL SHIELD',cd:28000,t:0,active:0,cost:MANA_COST.sk3},{name:'PLASMA STORM',cd:35000,t:0,active:0,cost:MANA_COST.sk4}],ultimates:{},ult:null};
   cam={x:WORLD/2,y:WORLD/2};camShake=0;hitStop=0;bgPulse=0;spawnTimer=0;gameTime=0;waveTime=0;score=0;waveNum=1;
   bossActive=false;bossRef=null;upgradeChoices=[];bossReward=false;cutscene=null;slowmo=1;zoom=1;
+  // zoom and the camera were just reset; if this newGame() ran in the middle of a frame
+  // (a player death inside update()), the shared w2s/vis cache still holds the boss
+  // cutscene's zoom=1.5. Re-mark it so the next transform call refreshes it.
+  __npW2SDirty=true;
   _phantomWasActive=false;
   streakCount=0;streakTimer=0;firstStrike=false;aceWindow=0;aceKills=0;
   stats={dmgDealt:0,dmgTaken:0,kills:0,bossKills:0,upgrades:{},goldEarned:0,maxCombo:0};
@@ -116,6 +120,10 @@ function __npViewRefresh(){
   __npW2SDirty=false;
 }
 __npViewRefresh();
+// QA view of the shared transform cache: `dirty` is the invalidation flag, bounds are the
+// cached viewport. Used to prove that mid-frame camera/zoom writers (die(), newGame())
+// actually invalidate it instead of leaving one frame drawn with stale coefficients.
+window.__npViewCacheInfo=function(){return {dirty:__npW2SDirty,zoom:zoom,camX:cam&&cam.x,camY:cam&&cam.y,l:__npViewL,r:__npViewR,t:__npViewT,b:__npViewB};};
 function w2sx(x){
   if(__npW2SDirty)__npViewRefresh();
   const v=Number.isFinite(x)?x:0;
@@ -511,7 +519,10 @@ function mmFill(m,col){if(__npMmFill!==col){m.fillStyle=col;__npMmFill=col;}}
 function mmStroke(m,col){if(__npMmStroke!==col){m.strokeStyle=col;__npMmStroke=col;}}
 function mmWidth(m,v){if(__npMmWidth!==v){m.lineWidth=v;__npMmWidth=v;}}
 function getMinimapBake(size,pad,scale){
-  const key=size+'|'+pad+'|'+scale+'|'+runId+'|'+(walls?walls.length:-1);
+  // arenaVersion, not just walls.length: a restored run regenerates the arena under the
+  // SAME runId, and the wall count is constant, so the old key could not tell two
+  // different arenas apart and the minimap kept the previous level baked.
+  const key=size+'|'+pad+'|'+scale+'|'+runId+'|'+arenaVersion+'|'+(walls?walls.length:-1);
   if(__npMinimapBake&&__npMinimapBakeKey===key)return __npMinimapBake;
   let cv=__npMinimapBake?__npMinimapBake.cv:null;
   if(!cv){cv=document.createElement('canvas');}
@@ -537,7 +548,12 @@ function getMinimapBake(size,pad,scale){
 window.__npMinimapBakeInfo=function(){
   const size=mobileMode&&VW<860?60:156,pad=6,iw=size-pad*2,ih=size-pad*2,scale=Math.min(iw/WORLD,ih/WORLD);
   const b=getMinimapBake(size,pad,scale);
-  return {key:__npMinimapBakeKey,size:size,baked:!!b,walls:walls?walls.length:0,runId:runId};
+  // geo is a cheap geometry signature. Test 73 needs it to prove the interesting case:
+  // two arenas with the SAME wall count but different rectangles, which the old key could
+  // not tell apart.
+  let geo=0;
+  for(let i=0;i<(walls?walls.length:0);i++){const w=walls[i];geo=(geo*31+((w.x|0)^((w.y|0)*7)^((w.w|0)*13)^((w.h|0)*3)))>>>0;}
+  return {key:__npMinimapBakeKey,size:size,baked:!!b,walls:walls?walls.length:0,runId:runId,arenaVersion:typeof arenaVersion==='number'?arenaVersion:-1,geo:geo};
 };
 function drawMinimap(){const c=minimapCv;if(!c||!minimapCtx)return;
   if(state!=='playing'){

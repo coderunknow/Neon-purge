@@ -297,11 +297,16 @@ function measureCanvasOps(bundle, userOpts) {
   // refresh therefore lands at a different phase. The gate keeps per-bucket
   // slack for exactly that reason — it is not tolerance for sloppiness.
   //
-  // The seed is passed through createWindow (where harness.js documents it must
-  // be set before the stub script runs) instead of being assigned to the window
-  // afterwards. STUBS is evaluated by bootGame(), so both placements happen to
-  // work today; the explicit option keeps the two measurement paths identical.
-  const seed = opts.seed === undefined ? 20261210 : opts.seed;
+  // The seed has to be on the window before bootGame() evaluates the stub, because
+  // that is where the PRNG is installed; createWindow() is the step that can do it,
+  // so seeding travels as an option rather than as an assignment after the fact.
+  // opts.seed === false, or a non-finite value (NaN from a missing --seed), means
+  // "no seeding": the platform PRNG stays in place. It must NOT arrive as a number,
+  // because the stub's (NaN >>> 0) || 1 would quietly install seed 1 — which is what
+  // happened before check 71, while the report still claimed seed: null.
+  const seed = opts.seed === false || (opts.seed !== undefined && !Number.isFinite(opts.seed))
+    ? undefined
+    : (opts.seed === undefined ? 20261210 : opts.seed);
   const bootWindowOpts = {
     settings: Object.assign({ autoFire: true, musicWanted: false }, opts.settings || {}),
     seed: opts.seed === false ? undefined : seed,

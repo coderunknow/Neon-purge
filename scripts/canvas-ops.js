@@ -79,7 +79,11 @@ function flatten(result) {
   }
   out['combat.enemies'] = (result.combat.counts && result.combat.counts.enemies) || 0;
   out['combat.bullets'] = (result.combat.counts && result.combat.counts.bullets) || 0;
-  out['combat.state'] = result.combat.byCanvas.__state;
+  // Must NOT be `combat.state`: KEYS already stores the save/restore op COUNT under
+  // that name, and writing the game-state STRING over it silently disabled the state
+  // budget (the gate skipped every '.state' key because the value was not a number).
+  // CodeRabbit found this; check 71 pins it.
+  out['combat.gameState'] = result.combat.byCanvas.__state;
   return out;
 }
 
@@ -129,19 +133,21 @@ function main() {
 
   console.log('NEON PURGE canvas operations per frame (exact counters, no timing noise)');
   console.log(`  target: ${path.relative(ROOT, target)}  sha256 ${metrics ? sha256(target).slice(0, 12) : ''}…`);
-  console.log(`  combat census: ${metrics['combat.enemies']} enemies, ${metrics['combat.bullets']} bullets (state=${metrics['combat.state']})`);
+  console.log(`  combat census: ${metrics['combat.enemies']} enemies, ${metrics['combat.bullets']} bullets (game state=${metrics['combat.gameState']}, ${metrics['combat.state']} save/restore ops per frame)`);
   for (const phase of ['menu', 'combat']) {
     if (result.allocationsShown !== false && phase === 'combat') { /* printed below */ }
   console.log(`\n  ${phase}:`);
     const byCanvas = result[phase].byCanvas;
     const labels = Object.keys(byCanvas).filter((k) => !k.startsWith('__') && byCanvas[k].total > 0);
     labels.sort((a, b) => byCanvas[b].total - byCanvas[a].total);
-    const head = ['canvas', ...KEYS].map((c) => c.padStart(9)).join('');
+    // padStart must exceed the longest key ('transform' = 9 chars) or the columns run
+    // together, and the header needs the same 17-char label column the rows use.
+    const head = ' '.repeat(4 + 17) + [...KEYS].map((c) => c.padStart(10)).join('');
     console.log('    ' + head);
     const f = phase === 'menu' ? CONFIG.menuFrames : CONFIG.combatFrames;
     // byCanvas holds RAW counts for the window; result[phase].total is per-frame.
-    const rowRaw = (label, t) => console.log('    ' + String(label).padEnd(17) + KEYS.map((k) => ((t[k] || 0) / f).toFixed(2).padStart(9)).join(''));
-    const rowPer = (label, t) => console.log('    ' + String(label).padEnd(17) + KEYS.map((k) => (t[k] || 0).toFixed(2).padStart(9)).join(''));
+    const rowRaw = (label, t) => console.log('    ' + String(label).padEnd(17) + KEYS.map((k) => ((t[k] || 0) / f).toFixed(2).padStart(10)).join(''));
+    const rowPer = (label, t) => console.log('    ' + String(label).padEnd(17) + KEYS.map((k) => (t[k] || 0).toFixed(2).padStart(10)).join(''));
     for (const label of labels) rowRaw(label, byCanvas[label]);
     rowPer('TOTAL', result[phase].total);
   }
@@ -198,9 +204,18 @@ function main() {
     imageData: 1.5, canvasAllocs: 1.5,
   };
   let failures = 0;
+  // A combat pass that is not actually in combat measures an idle scene.
+  if (metrics['combat.gameState'] !== 'playing') {
+    console.log('    FAIL combat pass measured state "' + metrics['combat.gameState'] + '" — expected "playing"');
+    failures++;
+  }
   console.log('\n  budget vs ' + path.relative(ROOT, BASELINE_PATH) + ` (commit ${(baseline.commit || '').slice(0, 7)}):`);
   for (const [key, limit] of Object.entries(baseline.metrics || {})) {
-    if (key.endsWith('.state') || key.endsWith('.enemies') || key.endsWith('.bullets')) continue;
+    // Census counts are informational (they are asserted equal across arms elsewhere);
+    // '.state' is a real budget now that it holds a number again.
+    // Informational fields, not budgets: the entity census (asserted equal across arms
+    // by scripts/bench.js) and the phase string that says WHICH state was measured.
+    if (key.endsWith('.enemies') || key.endsWith('.bullets') || key.endsWith('.gameState')) continue;
     const value = metrics[key];
     if (typeof value !== 'number' || !Number.isFinite(value)) { console.log(`    FAIL ${key}: not measured`); failures++; continue; }
     if (typeof limit !== 'number' || !Number.isFinite(limit)) continue;
@@ -214,4 +229,8 @@ function main() {
   return failures ? 1 : 0;
 }
 
-process.exit(main());
+if (require.main === module) process.exit(main());
+
+// flatten/KEYS are exported so check 72 can assert the metric-name collision is gone.
+// (SLACK lives inside the gate function, so it is not exported.)
+module.exports = { flatten, KEYS };

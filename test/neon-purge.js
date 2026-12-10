@@ -2317,7 +2317,12 @@ test('the minimap bake is invalidated when the arena is rebuilt', () => {
   assert(first.baked, 'a bake exists after combat frames');
   assert(first.size === 156 || first.size === 60, 'bake size is the live minimap size, got ' + first.size);
   assert(String(first.key).split('|')[3] === String(first.runId), 'bake key must carry the run id: ' + first.key);
-  assert(String(first.key).split('|')[4] === String(first.walls), 'bake key must carry the wall count: ' + first.key);
+  // Field order is size|pad|scale|runId|arenaVersion|walls. arenaVersion sits between the
+  // runId and the wall count because a restored run reuses its runId while
+  // buildWalls() makes a NEW arena — and the wall count is fixed by the generator, so
+  // neither of those two fields can distinguish the two arenas (check 73).
+  assert(String(first.key).split('|')[4] === String(first.arenaVersion), 'bake key must carry the arena version: ' + first.key);
+  assert(String(first.key).split('|')[5] === String(first.walls), 'bake key must carry the wall count: ' + first.key);
   win.backToMenu(); advanceMono(200, 50);
   startRun();
   advanceMono(60 * 16, 16);
@@ -2628,6 +2633,198 @@ test('the paired A/B statistics are exact, and the published record is consisten
     assert((m.medianPairedDiff < 0) === (m.candidateBetterIn > m.nNonTied - m.candidateBetterIn) || m.candidateBetterIn * 2 === m.nNonTied,
       name + ': the median direction must agree with the pair count');
   }
+});
+
+// ---------------------------------------------------------------------------
+// 71. The measurement plumbing must not invent a seed (checks below). --seed is optional, and an
+//     absent seed reached the harness as NaN (typeof 'number'), where the stub's
+//     (NaN >>> 0) || 1 installed seed 1: every unseeded run was secretly
+//     deterministic while its report recorded seed: null. Found in review.
+// 72. The canvas-op metric names must not collide (check below), and three shipped-code
+//     invalidation gaps the same review found: arena -> minimap bake, DPR -> menu sky
+//     cache, zoom reset -> shared transform cache. 'combat.state' held the
+//     save/restore op COUNT and was overwritten with the game-state STRING, which
+//     made the gate skip the state budget it documents. Found in review.
+// ---------------------------------------------------------------------------
+test('an absent seed leaves the platform PRNG alone', () => {
+  const H = require('../scripts/lib/harness');
+  const bundle = H.loadBundle(HTML_PATH);
+  const bootWith = (seedOpt) => {
+    const { win } = H.createWindow(bundle, seedOpt === 'absent' ? {} : { seed: seedOpt });
+    const res = H.bootGame(win, bundle, {});
+    if (res.thrown) throw res.thrown;
+    return win;
+  };
+  const asIs = bootWith('absent');
+  assert(asIs.__npSeedRandom === undefined, 'createWindow without a seed must not set __npSeedRandom');
+  const asNaN = bootWith(NaN);
+  assert(asNaN.__npSeedRandom === undefined, 'NaN must not be treated as a seed (it installed seed 1)');
+  const asNull = bootWith(null);
+  assert(asNull.__npSeedRandom === undefined, 'null must not be treated as a seed either');
+  // Position-aligned stream comparison: every window runs the SAME boot code, so it
+  // consumes the same number of random draws before the probe. Comparing the observed
+  // value across windows is therefore valid, while comparing it against a hand-computed
+  // first output of the generator is not (the boot path consumes draws first — that
+  // mistake is why this assertion was rewritten).
+  asIs.eval('window.__npR0 = Math.random();');
+  asNaN.eval('window.__npR0 = Math.random();');
+  const a = bootWith(20261210), b = bootWith(20261210), c = bootWith(1);
+  a.eval('window.__npR0 = Math.random();');
+  b.eval('window.__npR0 = Math.random();');
+  c.eval('window.__npR0 = Math.random();');
+  assert(a.__npR0 === b.__npR0, 'the same seed must produce the same stream, got ' + a.__npR0 + ' vs ' + b.__npR0);
+  assert(a.__npR0 !== c.__npR0, 'different seeds must produce different streams');
+  assert(asNaN.__npR0 !== c.__npR0, 'NaN must not install the seed-1 stream (the old behaviour)');
+  assert(asIs.__npR0 !== a.__npR0, 'an unseeded window must not look like the seeded one');
+});
+
+test('canvas-op metric names are collision-free and the state budget is live', () => {
+  const co = require('../scripts/canvas-ops');
+  const totals = { path: 1, draw: 2, text: 0, state: 8, transform: 3, gradient: 0, dash: 0, imageData: 0, style: 4, shadowOn: 1, blit: 0, other: 0, total: 15 };
+  const fake = {
+    menu: { total: totals, byCanvas: {} },
+    combat: { total: totals, byCanvas: { __state: 'playing' }, counts: { enemies: 4, bullets: 1 } },
+  };
+  const m = co.flatten(fake);
+  assert(typeof m['combat.state'] === 'number', 'combat.state must stay the numeric save/restore count, got ' + JSON.stringify(m['combat.state']));
+  assert(m['combat.state'] === 8, 'the bucket value passes through untouched, got ' + m['combat.state']);
+  assert(m['combat.gameState'] === 'playing', 'the game state lives under its own key');
+  // Every declared bucket must survive flattening: a name that collides with an
+  // informational key disappears from the gate (that is how the state budget died).
+  let missing = 0, nonNumeric = [];
+  for (const phase of ['menu', 'combat']) {
+    for (const k of co.KEYS) {
+      const v = m[phase + '.' + k];
+      if (v === undefined) { missing++; continue; }
+      if (typeof v !== 'number') nonNumeric.push(phase + '.' + k + '=' + JSON.stringify(v));
+    }
+  }
+  assert(missing === 0, 'all ' + co.KEYS.length + ' buckets must be present, ' + missing + ' missing');
+  assert(nonNumeric.length === 0, 'every bucket must be numeric for the gate to enforce it: ' + nonNumeric.join(', '));
+});
+
+test('a rebuilt arena invalidates the minimap bake even under the same runId', () => {
+  // Reviewer-reported: return to menu, press Continue in the same page.
+  // restoreRunSnapshot() calls newGame() (which runs buildWalls()) and only THEN puts
+  // the saved runId back, and the wall count is fixed by the generator — so the old bake
+  // key (size|pad|scale|runId|walls) matched a completely different arena and the minimap
+  // kept painting the previous level's walls.
+  const q = win.__npQA;
+  q.setWeather('clear');
+  startRun();
+  advanceMono(60 * 16, 16);
+  const before = win.__npMinimapBakeInfo();
+  assert(before.baked, 'a bake exists after combat frames');
+  // Reproduce the real Continue path with the shipped snapshot API: restoreRunSnapshot()
+  // calls window.newGame() (which runs buildWalls()) and only afterwards writes the saved
+  // runId back. src/14-hud-loop-lifecycle.js:795-799.
+  const snap = q.snapshot();
+  assert(snap && snap.runId === before.runId, 'the snapshot carries the live runId');
+  assert(q.restore(snap), 'the snapshot was accepted for restore');
+  const after = win.__npMinimapBakeInfo();
+  assert(after.runId === before.runId, 'the restored run keeps the saved runId, which is what hid the bug');
+  assert(after.arenaVersion === before.arenaVersion + 1, 'buildWalls() must bump the arena version, got ' + before.arenaVersion + ' -> ' + after.arenaVersion);
+  assert(after.key !== before.key, 'a different arena must never reuse the previous bake: ' + before.key);
+
+  // The wall COUNT is not fixed by the generator (38 vs 37 here), so one restore is not
+  // automatically the case that used to collide. Keep restoring until an arena with the
+  // SAME count but DIFFERENT geometry shows up — that is exactly the combination the old
+  // key could not distinguish — and require that it happened, so this test cannot pass by
+  // luck of a count change.
+  let sameCountRebuilds = 0;
+  for (let attempt = 0; attempt < 24 && sameCountRebuilds < 3; attempt++) {
+    const base = win.__npMinimapBakeInfo();
+    q.restore(q.snapshot());
+    const next = win.__npMinimapBakeInfo();
+    if (next.walls !== base.walls || next.geo === base.geo) continue; // not the collision shape
+    sameCountRebuilds++;
+    assert(next.runId === base.runId, 'same runId across the rebuild');
+    assert(next.key !== base.key, 'same runId + same wall count + different arena reused the old bake: ' + base.key);
+    assert(next.arenaVersion === base.arenaVersion + 1, 'the version advances on every rebuild');
+  }
+  assert(sameCountRebuilds >= 3, 'exercised the same-count rebuild case at least 3 times, got ' + sameCountRebuilds);
+});
+
+test('a DPR change repaints the cached menu background even at the same CSS size', () => {
+  // Reviewer-reported: resize() assigns bgcv.width = VW*DPR, and that assignment CLEARS
+  // the bitmap. mobileLowPerf can change DPR while VW/VH stay identical, so the size-only
+  // repaint condition left the menu drawing a transparent background.
+  const info0 = win.__npMenuSkyInfo();
+  assert(typeof info0.cacheDpr === 'number', 'the sky cache must record the DPR it was drawn for');
+  win.backToMenu();
+  advanceMono(400, 50); // let the menu transition finish so __busy does not force redraws
+  // Align to a frame that is NOT one of the periodic redraws, so any redraw we see can
+  // only come from an invalidation condition.
+  const align = () => {
+    for (let guard = 0; guard < 8; guard++) {
+      const i = win.__npMenuSkyInfo();
+      // activeEvery, not every: the cadence drops to `slow` while mobileLowPerf or
+      // adaptive low quality is on, and aligning against the wrong one makes the control
+      // frame a periodic redraw (which is exactly how this test first failed).
+      if ((i.frame + 1) % i.activeEvery !== 0) return i;
+      advanceMono(16, 16);
+    }
+    return win.__npMenuSkyInfo();
+  };
+  // Evidence has to be the invalidation marker, not a redraw count: the menu sky keeps
+  // transitioning under the fake clock (its progress runs on wall-clock time), so __busy
+  // forces a repaint on most frames and any "did it redraw here?" assertion would pass with
+  // or without the fix.
+  const dpr0 = win.__npMenuSkyInfo().dpr;
+  align();
+  const before = win.__npMenuSkyInfo();
+  assert(before.cacheW === before.VW && before.cacheH === before.VH, 'an idle menu frame caches the sky for the current size, cache=' + before.cacheW + 'x' + before.cacheH + ' vs ' + before.VW + 'x' + before.VH);
+  assert(before.cacheDpr === before.dpr, 'and for the current DPR, cache ' + before.cacheDpr + ' vs live ' + before.dpr);
+  // Same DPR + same size: resize() must NOT throw the cache away (that would undo the saving).
+  win.resize(true);
+  const noop = win.__npMenuSkyInfo();
+  assert(noop.cacheW === before.cacheW && noop.cacheDpr === before.cacheDpr, 'a no-op resize must leave the cache alone');
+  // Now the reported case: DPR changes while the CSS size stays identical.
+  Object.defineProperty(win, 'devicePixelRatio', { value: 2, configurable: true });
+  win.resize(true);
+  const resized = win.__npMenuSkyInfo();
+  assert(resized.VW === before.VW && resized.VH === before.VH, 'the CSS viewport must stay identical, got ' + before.VW + 'x' + before.VH + ' -> ' + resized.VW + 'x' + resized.VH);
+  assert(resized.dpr !== dpr0, 'the effective DPR really changed, ' + dpr0 + ' -> ' + resized.dpr);
+  // resize() cleared bgcv, so the cache must no longer claim it describes the viewport.
+  assert(resized.cacheW === 0 && resized.cacheH === 0 && resized.cacheDpr === 0,
+    'a DPR change must invalidate the cached background bitmap, cache still says ' + resized.cacheW + 'x' + resized.cacheH + '@' + resized.cacheDpr);
+  advanceMono(16, 16);
+  const after = win.__npMenuSkyInfo();
+  assert(after.cacheDpr === after.dpr, 'the next menu frame redraws for the new DPR, got ' + after.cacheDpr + ' vs ' + after.dpr);
+  // NOTE on coverage: renderBG also compares the DPR itself. That second guard is defence
+  // in depth for any future writer that changes DPR without calling resize(); it cannot be
+  // isolated in this harness because resize() is the only DPR writer, and the menu sky is
+  // mid-transition under the fake clock (so "did it redraw?" is not a usable signal).
+  Object.defineProperty(win, 'devicePixelRatio', { value: 1, configurable: true });
+  win.resize(true);
+});
+
+test('a mid-frame zoom reset invalidates the shared transform cache', () => {
+  // Reviewer-reported: culling now refreshes the cache inside update(), so a writer that
+  // runs LATER in the same frame used to leave it stale. die() ends a boss cutscene and
+  // resets zoom 1.5 -> 1; the death frame must not be drawn (and culled) with the
+  // cutscene coefficients.
+  const q = win.__npQA;
+  q.setWeather('clear');
+  startRun();
+  advanceMono(60 * 16, 16);
+  assert(q.startCutscene(), 'started a boss-death cutscene');
+  advanceMono(60 * 16, 16); // zoom lerps toward 1.5
+  q.w2s(0, 0);              // force the refresh culling would have done
+  const cut = win.__npViewCacheInfo();
+  const vw = q.w2sCoeffs().VW;
+  const cutWidth = cut.r - cut.l;
+  assert(cut.zoom > 1.05, 'the cutscene really zoomed in, got ' + cut.zoom);
+  assert(Math.abs(cutWidth - vw / cut.zoom) < 1e-6, 'cached bounds follow the cutscene zoom');
+  win.eval('die()');
+  const dead = win.__npViewCacheInfo();
+  assert(dead.zoom === 1, 'die() resets the live zoom, got ' + dead.zoom);
+  assert(dead.dirty === true, 'die() must re-mark the shared transform cache dirty (it changed zoom mid-frame)');
+  q.w2s(0, 0);
+  const refreshed = win.__npViewCacheInfo();
+  assert(refreshed.dirty === false, 'the next transform call refreshes and clears the flag');
+  assert(Math.abs((refreshed.r - refreshed.l) - vw) < 1e-6,
+    'bounds must be the true zoom-1 viewport after die(), got ' + (refreshed.r - refreshed.l).toFixed(2) + ' vs ' + vw);
 });
 
 // ---------------------------------------------------------------------------
