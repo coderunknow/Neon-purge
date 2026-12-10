@@ -44,12 +44,20 @@ desktop FPS or frame-time target:
 | `benchmarks/chromium-fixed-ab-combo-quest-a397bba-working.json` | 15-pair fixed A/B: exact parent `a397bba` vs locale-refresh candidate | Combat callback-mean paired median +0.0073 ms (95% CI −0.0093…+0.0493, p=1); no detectable change in this follow-up. |
 | `benchmarks/chromium-live-aa-combo-quest-a397bba-working.json` | 15-pair live A/A at the final candidate bundle | Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms; callback tails showed no A/A signal. |
 | `benchmarks/chromium-live-ab-combo-quest-a397bba-working.json` | 15-pair live A/B: exact parent `a397bba` vs locale-refresh candidate | Combat rAF p95/p99 medians remained 33.3/33.4 ms. Callback p95 was −0.1 ms (95% CI −0.2…0.0, p=0.0923); p99 was inconclusive. No detectable cadence change. |
+| `benchmarks/chromium-fixed-aa-combo-quest-207ba36-working.json` | 15-pair fixed A/A using final candidate bundle | Combat callback-mean paired median +0.0103 ms (95% CI −0.0220…+0.0233, p=0.6072); no A/A signal. |
+| `benchmarks/chromium-fixed-ab-combo-quest-207ba36-working.json` | 15-pair fixed A/B: exact frozen parent `53eb6e1` vs candidate `207ba36` | Combat callback mean −0.0680 ms (95% CI −0.0923…+0.0007; 10/15 wins; p=0.3018) and p95 −0.1 ms (CI −0.1…+0.1; p=0.4240); no detectable fixed-mode change. |
+| `benchmarks/chromium-live-aa-combo-quest-207ba36-working.json` | 15-pair live A/A using final candidate bundle | Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms; callback-tail variation showed no A/A signal. |
+| `benchmarks/chromium-live-ab-combo-quest-207ba36-working.json` | 15-pair live A/B: exact frozen parent `53eb6e1` vs candidate `207ba36` | Combat callback p95 −0.2 ms (95% CI −0.3…−0.1; 11/15 wins, 2 ties; p=0.0225); p99 −0.2 ms (CI −0.5…−0.1; p=0.0574). Combat rAF p95/p99 medians stayed 33.3/33.4 ms; no cadence improvement. The callback p95 is a secondary, unadjusted metric. |
 
 The historical `53eb6e1-working` reports used a 1,000 ms scene warmup with a 60,000 ms
 probe timer, so the targeted combo remained active through their recorded capture window.
-The `a397bba-working` reports use the later boundary-arming/state-validation harness; all
+The `a397bba-working` reports use the later boundary-arming/state-validation harness; the
 four reports record 15 pairs per arm, zero uncaught page errors, and verified active
-count/timer plus the matching 0/3 quest card at both capture boundaries.
+count/timer plus the matching 0/3 quest card at both capture boundaries. The final
+`207ba36-working` reports use the same boundary guards and exact 15-pair configuration;
+all runs have zero uncaught page errors, fixed-mode render counts match the requested
+workload, and live captures reject any low-quality frame. Console errors are recorded
+separately from uncaught page errors.
 
 The opt-in `--combo-quest-probe` prepares a side quest requiring 3 and arms combo
 count 1 with a sample-sized timer immediately before the timed combat window, so every
@@ -58,33 +66,41 @@ actual count/timer and quest text at both capture boundaries; an expired or inac
 probe is rejected. Controls (including the combo-state reader) are injected only inside
 the `__npQA` test API when absent, and the JSON records both raw source HTML and served
 bundle SHA-256 values. This is an isolated synthetic workload, not an estimate of normal
-combo frequency. A/B deltas are candidate minus baseline; lower is better. In the original
-`53eb6e1`-to-optimized comparison, fixed callback CPU improved while live rAF tails did
-not; the later locale-refresh-only A/B showed no detectable change. Do not translate the
-original workload-specific callback result into an FPS or physical-desktop claim.
+combo frequency. A/B deltas are candidate minus baseline; lower is better. The earlier
+`53eb6e1-working` reports recorded callback-cost reductions using the prior harness, but
+the latest exact-source replay with the hardened harness is the primary comparison:
+fixed combat callback mean was −0.0680 ms (95% CI −0.0923…+0.0007; p=0.3018), so it is
+not a detectable fixed-mode change. In live mode the secondary callback p95 was −0.2 ms
+(95% CI −0.3…−0.1; p=0.0225, unadjusted across reported metrics), while callback p99
+was inconclusive and native rAF p95/p99 medians did not move. Treat this as a narrow,
+workload-specific callback-cost signal only, not an FPS or physical-desktop improvement.
 
-Recreate the original optimization comparison's exact source inputs (frozen parent
-`53eb6e1` vs the optimized bundle saved at `a397bba`) with the current hardened harness:
+Reproduce the latest exact-source comparison (frozen parent `53eb6e1` vs candidate
+`207ba36`) with the current hardened harness:
 
 ```bash
 git show 53eb6e1dd470969aedc6df41c37970421125a34d:index.html > /tmp/neon-purge-baseline-53eb6e1.html
-git show a397bbad04507f958289b299228ed7a7abcfbf11:index.html > /tmp/neon-purge-candidate-a397bba.html
+git show 207ba363b4734e01ed6f80c6b21be962d30b584d:index.html > /tmp/neon-purge-candidate-207ba36.html
 for mode in fixed live; do
   npm run bench:browser -- --mode "$mode" --combo-quest-probe \
-    --ab /tmp/neon-purge-baseline-53eb6e1.html /tmp/neon-purge-candidate-a397bba.html \
+    --ab /tmp/neon-purge-baseline-53eb6e1.html /tmp/neon-purge-candidate-207ba36.html \
     --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
     --scene-warmup-ms 1000 --seed 20261210 \
     --baseline-commit 53eb6e1dd470969aedc6df41c37970421125a34d \
-    --candidate-commit a397bbad04507f958289b299228ed7a7abcfbf11 \
-    --json "benchmarks/chromium-${mode}-ab-combo-quest-replay.json"
+    --candidate-commit 207ba363b4734e01ed6f80c6b21be962d30b584d \
+    --json "benchmarks/chromium-${mode}-ab-combo-quest-replay-207ba36.json"
 done
 ```
 
-The archived `53eb6e1-working` JSONs preserve the original raw measurements. The
-current harness now adds a capture-boundary reset/state reader, so a replay can have
-slightly different timing noise even with identical source bundles and configuration.
-Run the matching A/A first with `--ab index.html index.html`. Probe controls are injected
-only in memory, and reports record raw and served bundle hashes.
+The matching A/A reports (`chromium-*-aa-combo-quest-207ba36-working.json`) were run
+first with the same current bundle and config. The `53eb6e1-working` JSONs preserve the
+original raw measurements; changes to the probe timing/validation can alter measurement
+noise even with the same game bundle. Reports record both raw source and served bundle
+hashes, and inject probe controls only in memory. The latest replay's raw HTML hashes
+are `29ad694ba98b16f60470e1304cf3646c76ca0268a7ea49b917cf146e39fece67` (baseline) and
+`154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff` (candidate); served
+bundle hashes are `81c0ab491ae9217f2012fe9e8e2d7d2653ffe14534e515d13d264949a6389c83` and
+`2adfcdb43b433155c81edf8bf2d9f05410f24e49735713a7c6e09ab3fe0b9ff2`, respectively.
 
 The post-review locale-refresh follow-up used `a397bba` as the exact parent and the
 current `index.html` as the candidate. Its frozen input SHA-256 values are
@@ -92,8 +108,9 @@ current `index.html` as the candidate. Its frozen input SHA-256 values are
 `154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff` (candidate).
 The updated harness's served hashes are `b42a49a3ff9f94212ed8bc171ec650a3ddbc5c397e04ca25dd0578c963a123e7`
 and `2adfcdb43b433155c81edf8bf2d9f05410f24e49735713a7c6e09ab3fe0b9ff2`, respectively.
-The new A/B shows no detectable change from the locale refresh alone; the earlier
-53eb6e1 comparison remains the evidence for the quest hot-path optimization.
+This locale-refresh-only A/B showed no detectable change. For the combined final
+candidate versus the frozen pre-optimization source, use the latest hardened-harness
+replay above rather than selecting the earlier, more favorable callback estimates.
 
 The expired-timer edge case is covered by a fixed-mode smoke with
 `--scene-warmup-ms 61000 --combat-frames 3 --combo-quest-probe`; the harness arms the
