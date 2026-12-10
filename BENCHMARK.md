@@ -85,11 +85,11 @@ stepMs 1000/60 · weather pinned to rain`). Census verified identical in both ar
 
 | Bucket | Baseline combat | Candidate combat | Δ | Baseline menu | Candidate menu | Δ |
 |---|---:|---:|---:|---:|---:|---:|
-| TOTAL | 1186.79 | 817.41 | **−31.1 %** | 509.73 | 336.89 | **−33.9 %** |
+| TOTAL | 1186.79 | 817.41 | **−31.1 %** | 509.73 | 336.76 | **−33.9 %** |
 | draw | 256.88 | 121.88 | **−52.6 %** | 157.08 | 60.25 | **−61.6 %** |
 | style | 356.87 | 219.49 | **−38.5 %** | 257.65 | 49.00 | **−81.0 %** |
 | gradient | 4.006 | 0.006 | **−99.9 %** | 2.00 | 2.00 | 0 % |
-| path | 518.30 | 421.30 | −18.7 % | 85.00 | 217.64 | **+156.0 %** |
+| path | 518.30 | 421.30 | −18.7 % | 85.00 | 217.51 | **+155.9 %** |
 | transform | 19.21 | 23.21 | **+20.8 %** | 0.00 | 0.00 | n/a |
 | blit | 24.13 | 25.13 | **+4.1 %** | 0.00 | 0.00 | n/a |
 | canvasAllocs | 0.006 | 0.006 | 0 % | 0.00 | 0.00 | n/a |
@@ -102,7 +102,7 @@ slack exists for that residual; it is not tolerance for sloppiness.
 
 Adverse buckets, explained rather than omitted:
 
-- **menu `path` +156 %** — batching the starfield turns one `fillStyle` +
+- **menu `path` +155.9 %** — batching the starfield turns one `fillStyle` +
   one `globalAlpha` + one `fillRect` per star into one `rect()` per star plus one
   `fill()` per non-empty bucket. Path accumulation is the cheapest class in the bucket
   set and the menu total still falls 33.9 %.

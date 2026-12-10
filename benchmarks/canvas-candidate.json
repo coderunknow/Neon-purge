@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T07:23:13.331Z",
-  "commit": "173996b05fd853d885e176370b7231c6fc86d123",
+  "generatedAt": "2026-12-10T07:32:17.367Z",
+  "commit": "cbdb7a1db0e22a1caa71752226094e2d5d093466",
   "target": "index.html",
   "sha256": "11297761e6457259b952fc8d30eeadf9cb61ca20fe93efad1ce2bd1d00f03f13",
   "config": {
@@ -15,7 +15,7 @@
     "seed": 20261210
   },
   "metrics": {
-    "menu.path": 217.642,
+    "menu.path": 217.508,
     "menu.draw": 60.25,
     "menu.text": 0,
     "menu.state": 8,
@@ -24,7 +24,7 @@
     "menu.style": 49,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 336.892,
+    "menu.total": 336.758,
     "menu.canvasAllocs": 0,
     "combat.path": 421.3,
     "combat.draw": 121.883,
@@ -68,7 +68,7 @@
         "total": 90
       },
       "bg": {
-        "path": 26117,
+        "path": 26101,
         "draw": 6960,
         "text": 0,
         "state": 960,
@@ -80,7 +80,7 @@
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 40157
+        "total": 40141
       },
       "transitionCanvas": {
         "path": 0,
