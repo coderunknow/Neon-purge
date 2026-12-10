@@ -644,6 +644,11 @@ try {
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
       getMobile(){return mobileMode?mobileInput:null;},
       getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null,mainProgress:questSystem.main&&Number.isFinite(questSystem.main.progress)?questSystem.main.progress:0,mainTotal:questSystem.main&&Number.isFinite(questSystem.main.total)?questSystem.main.total:0}:null;},
+      // Drive the combo/quest hot path in regression tests without changing
+      // production controls or relying on a simulated enemy kill.
+      tickCombo(dt){if(typeof tickCombo==='function')tickCombo(dt);},
+      setComboState(count,timer){if(!Number.isFinite(count)||!Number.isFinite(timer))return false;comboState.count=Math.max(0,Math.floor(count));comboState.timer=Math.max(0,timer);return true;},
+      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);updateQuestUI();return true;},
       getPlayer(){return player;},
       // Entity census for benchmarks/tests. Read-only, no gameplay effect.
       getCounts(){return {enemies:enemies?enemies.length:0,bullets:bullets?bullets.length:0,particles:particles?particles.length:0,orbs:orbs?orbs.length:0,turrets:turrets?turrets.length:0,ebullets:ebullets?ebullets.length:0,walls:walls?walls.length:0};},

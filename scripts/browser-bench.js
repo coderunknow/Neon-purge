@@ -29,6 +29,7 @@ const DEFAULTS = {
   deviceScaleFactor: 1,
   mode: 'fixed',
   headless: true,
+  comboQuestProbe: false,
 };
 // A sub-nanosecond cushion keeps synthetic intervals above the game's exact
 // 60 Hz render gate despite double-precision subtraction over benchmark runs.
@@ -61,6 +62,7 @@ function parseArgs(argv) {
     else if (flag === '--mode') args.mode = next();
     else if (flag === '--headed') args.headless = false;
     else if (flag === '--headless') args.headless = true;
+    else if (flag === '--combo-quest-probe') args.comboQuestProbe = true;
     else if (flag === '--json') args.json = next();
     else if (flag === '--commit') args.commit = next();
     else if (flag === '--baseline-commit') args.baselineCommit = next();
@@ -288,8 +290,29 @@ function contentType(file) {
   })[ext] || 'application/octet-stream';
 }
 
-async function startServer(targets) {
-  const bundles = targets.map((target) => fs.readFileSync(target));
+function installComboQuestProbeHooks(html) {
+  const source = String(html);
+  const apiStart = source.indexOf('window.__npQA={');
+  if (apiStart < 0) throw new Error('combo-quest probe requires a window.__npQA test API');
+  const apiEnd = source.indexOf('\n    };', apiStart);
+  if (apiEnd < 0) throw new Error('could not locate the end of the window.__npQA test API');
+  const api = source.slice(apiStart, apiEnd);
+  const playerMarker = 'getPlayer(){return player;}';
+  const playerAt = api.indexOf(playerMarker);
+  if (playerAt < 0) throw new Error('combo-quest probe requires the __npQA getPlayer hook');
+  const hooks = [
+    ['tickCombo(dt){', "      tickCombo(dt){if(typeof tickCombo==='function')tickCombo(dt);},"],
+    ['setComboState(count,timer){', '      setComboState(count,timer){if(!Number.isFinite(count)||!Number.isFinite(timer))return false;comboState.count=Math.max(0,Math.floor(count));comboState.timer=Math.max(0,timer);return true;},'],
+    ['setComboQuestProbe(total){', "      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);updateQuestUI();return true;},"],
+  ];
+  const missing = hooks.filter(([marker]) => !api.includes(marker)).map(([, hook]) => hook);
+  if (!missing.length) return source;
+  const insertAt = apiStart + playerAt;
+  return source.slice(0, insertAt) + missing.join('\n') + '\n      ' + source.slice(insertAt);
+}
+
+async function startServer(targets, suppliedBundles = null) {
+  const bundles = suppliedBundles || targets.map((target) => fs.readFileSync(target));
   const assetsRoot = path.resolve(ROOT, 'Assets');
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -434,13 +457,23 @@ async function measureOne(bundleIndex, label, args, baseURL) {
     } else {
       enemyRampFrames = await page.evaluate((target) => window.__npBrowserPerf.advanceUntilEnemies(target, target * 240), args.enemyCount);
     }
-    const sceneSetup = await page.evaluate(({ enemyCount, seed, enemyRampFrames, enemyRampMs, enemySpawnMethod }) => {
+    const sceneSetup = await page.evaluate(({ enemyCount, seed, enemyRampFrames, enemyRampMs, enemySpawnMethod, comboQuestProbeEnabled }) => {
       const qa = window.__npQA;
       const normalEnemiesBeforeBoss = qa.getCounts().enemies;
       qa.spawnBossNow(0);
       const player = qa.getPlayer();
       player.hp = Math.max(player.hp, 100000000);
       player.maxHp = Math.max(player.maxHp, 100000000);
+      let comboQuestProbe = null;
+      if (comboQuestProbeEnabled) {
+        if (typeof qa.setComboQuestProbe !== 'function' || typeof qa.setComboState !== 'function') {
+          throw new Error('the target does not expose combo-quest probe controls');
+        }
+        if (!qa.setComboQuestProbe(3) || !qa.setComboState(1, 60000)) throw new Error('could not install the active combo quest probe');
+        const questText = (document.getElementById('questWidget') || {}).textContent || '';
+        if (!questText.includes('COMBO CHAIN') || !questText.includes('SIDE · 0/3')) throw new Error('combo quest probe did not render at zero progress');
+        comboQuestProbe = { active: true, comboCount: 1, comboTimerMs: 60000, questTotal: 3, questProgress: 0, widgetVerified: true };
+      }
       return {
         state: qa.getState(),
         counts: qa.getCounts(),
@@ -451,9 +484,10 @@ async function measureOne(bundleIndex, label, args, baseURL) {
         enemyRampFrames,
         enemyRampMs,
         enemySpawnMethod,
+        comboQuestProbe,
         seed,
       };
-    }, { enemyCount: args.enemyCount, seed: args.seed, enemyRampFrames, enemyRampMs, enemySpawnMethod });
+    }, { enemyCount: args.enemyCount, seed: args.seed, enemyRampFrames, enemyRampMs, enemySpawnMethod, comboQuestProbeEnabled: args.comboQuestProbe });
     if (sceneSetup.state !== 'playing' || !sceneSetup.bossActive) throw new Error(`combat scene did not remain playable with a boss: ${JSON.stringify(sceneSetup)}`);
     if (sceneSetup.normalEnemiesBeforeBoss < args.enemyCount) throw new Error('normal-enemy workload did not reach the requested count');
     if (sceneSetup.quality.GFX !== args.gfx || sceneSetup.quality.mobileLowPerf || (args.mode === 'fixed' && sceneSetup.quality.lowQuality)) throw new Error(`quality settings changed during workload: ${JSON.stringify(sceneSetup.quality)}`);
@@ -475,7 +509,15 @@ async function measureOne(bundleIndex, label, args, baseURL) {
         probe.stop();
         return probe.snapshot();
       }, args.combatFrames);
-    const sceneAfter = await page.evaluate(() => ({ state: window.__npQA.getState(), counts: window.__npQA.getCounts(), quality: window.__npQA.getQuality() }));
+    const sceneAfter = await page.evaluate((comboQuestProbeEnabled) => {
+      const questText = (document.getElementById('questWidget') || {}).textContent || '';
+      return {
+        state: window.__npQA.getState(),
+        counts: window.__npQA.getCounts(),
+        quality: window.__npQA.getQuality(),
+        comboQuestProbe: comboQuestProbeEnabled ? { titlePresent: questText.includes('COMBO CHAIN'), zeroProgress: questText.includes('SIDE · 0/3') } : null,
+      };
+    }, args.comboQuestProbe);
     const displayState = await page.evaluate(() => {
       let webgl = { supported: false };
       try {
@@ -511,6 +553,9 @@ async function measureOne(bundleIndex, label, args, baseURL) {
     if (sceneAfter.state !== 'playing' || sceneAfter.quality.mobileLowPerf || (args.mode === 'fixed' && sceneAfter.quality.lowQuality)) throw new Error(`combat workload became invalid: ${JSON.stringify(sceneAfter)}`);
     if (args.mode === 'live' && combat.lowQualityActivatedDuringCapture) throw new Error('adaptive low-quality mode activated during the timed combat window');
     if (args.mode === 'live' && (sceneBefore.quality.lowQuality || sceneAfter.quality.lowQuality)) throw new Error('adaptive low-quality mode was active at a timed combat endpoint');
+    if (args.comboQuestProbe && (!sceneAfter.comboQuestProbe?.titlePresent || !sceneAfter.comboQuestProbe?.zeroProgress)) {
+      throw new Error(`active combo-quest probe advanced or disappeared during the timed window: ${JSON.stringify(sceneAfter.comboQuestProbe)}`);
+    }
     if (!args.headless && args.mode === 'live' && (displayState.visibility !== 'visible' || !displayState.hasFocus)) {
       throw new Error(`headed live benchmark lost foreground visibility during sampling: ${JSON.stringify(displayState)}`);
     }
@@ -647,7 +692,8 @@ async function main() {
   if (args.help) {
     console.log('Usage: node scripts/browser-bench.js --target TARGET.html [options]');
     console.log('   or: node scripts/browser-bench.js --ab BASELINE.html CANDIDATE.html [options]');
-    console.log('Options: --mode fixed|live (default fixed) --headed (default headless) --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 --scene-warmup-ms 1000 --seed 20261210 --gfx 2 --json out.json --commit SHA');
+    console.log('Options: --mode fixed|live (default fixed) --headed (default headless) --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 --scene-warmup-ms 1000 --combo-quest-probe --seed 20261210 --gfx 2 --json out.json --commit SHA');
+    console.log('--combo-quest-probe forces a 1-count active combo against a 3-count side quest; this isolates non-progressing combo-frame quest UI work during the normal combat sample.');
     console.log('A/B commit metadata: --baseline-commit SHA --candidate-commit SHA. Environment: NP_CHROMIUM_EXECUTABLE=/path/to/chromium and NP_CHROMIUM_ARGS=["--no-sandbox"].');
     console.log('Each repetition uses a fresh Chromium process. fixed mode manually steps callbacks at virtual 60 Hz; live mode measures game-loop native-rAF callback intervals and callback CPU. rAF timestamps are not compositor-presented FPS telemetry; use --mode live --headed for a focused on-screen desktop timing run.');
     return;
@@ -655,8 +701,11 @@ async function main() {
 
   const targets = args.targets.map((value) => path.resolve(value));
   for (const target of targets) if (!fs.existsSync(target) || !fs.statSync(target).isFile()) throw new Error(`target file not found: ${target}`);
-  const hashes = targets.map((target) => crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex'));
-  const { server, baseURL } = await startServer(targets);
+  const sourceBundles = targets.map((target) => fs.readFileSync(target));
+  const sourceHashes = sourceBundles.map((bundle) => crypto.createHash('sha256').update(bundle).digest('hex'));
+  const bundles = args.comboQuestProbe ? sourceBundles.map((bundle) => Buffer.from(installComboQuestProbeHooks(bundle.toString('utf8')))) : sourceBundles;
+  const hashes = bundles.map((bundle) => crypto.createHash('sha256').update(bundle).digest('hex'));
+  const { server, baseURL } = await startServer(targets, bundles);
   const isPair = targets.length === 2;
   const labels = isPair ? ['baseline', 'candidate'] : ['target'];
   const perTarget = targets.map(() => []);
@@ -682,6 +731,7 @@ async function main() {
     const runs = perTarget[index];
     results[label] = {
       path: targets[index],
+      sourceSha256: sourceHashes[index],
       sha256: hashes[index],
       sourceCommit: assignedCommit(args, index, isPair),
       runs,
@@ -714,6 +764,8 @@ async function main() {
       boss: 'first catalogued variant',
       minimumNormalEnemiesBeforeBoss: args.enemyCount,
       enemySetup: args.mode === 'live' ? 'wait for natural in-game spawns' : 'natural spawns advanced by fixed 60 Hz steps',
+      comboQuestProbe: args.comboQuestProbe ? { active: true, comboCount: 1, sideQuestTotal: 3, sideQuestProgress: 0 } : null,
+      comboProbeInstrumentation: args.comboQuestProbe ? 'benchmark-only hooks in __npQA; raw sourceSha256 and served bundle sha256 are recorded separately' : null,
       menuWarmupFrames: 60,
       menuFrames: args.menuFrames,
       combatWarmupMs: args.sceneWarmupMs,
@@ -730,8 +782,8 @@ async function main() {
       intervalThresholds: args.mode === 'live' ? { over17Ms: 17, over33_3Ms: OVER_33_3_THRESHOLD_MS } : null,
       pairedSignTieToleranceMs: TIE_TOLERANCE,
       methodology: args.mode === 'live'
-        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; interleaved A/B arm order; deterministic Math.random seed.`
-        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; interleaved A/B arm order; deterministic Math.random seed.`,
+        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' injects benchmark-only controls into __npQA and forces combo count 1 against a side quest target of 3 (0/3 progress) before combat warmup and measurement;' : ''} interleaved A/B arm order; deterministic Math.random seed.`
+        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' injects benchmark-only controls into __npQA and forces combo count 1 against a side quest target of 3 (0/3 progress) before combat warmup and measurement;' : ''} interleaved A/B arm order; deterministic Math.random seed.`,
       limitations: args.mode === 'live'
         ? args.headless
           ? 'Native rAF callback intervals include headless-browser scheduling and software-renderer effects; they are not presented-frame/FPS telemetry and do not represent a physical display. Callback CPU includes JavaScript and canvas command submission; deferred paint, compositor/GPU execution after callback return, input latency, and battery use are not measured. This report is headless sandbox data, not a typical desktop baseline.'
@@ -759,7 +811,9 @@ async function main() {
   }
   for (const label of labels) {
     const result = results[label];
-    console.log(`\n${label}: ${result.sha256}${result.sourceCommit ? ` (${result.sourceCommit})` : ''}`);
+    console.log(`\n${label}: served bundle ${result.sha256}${result.sourceCommit ? ` (${result.sourceCommit})` : ''}`);
+    if (result.sha256 !== result.sourceSha256) console.log(`  raw input HTML SHA-256: ${result.sourceSha256}`);
+    if (args.comboQuestProbe) console.log('  active combo-quest probe: count 1 vs side target 3, zero progress expected throughout sample');
     console.log(`  menu callback mean / p95 / p99: ${result.menu.callbackCpu.medianRunMeanMs.toFixed(3)} / ${result.menu.callbackCpu.medianRunP95Ms.toFixed(3)} / ${result.menu.callbackCpu.medianRunP99Ms.toFixed(3)} ms (median of ${args.repeat} runs)`);
     console.log(`  combat callback mean / p95 / p99: ${result.combat.callbackCpu.medianRunMeanMs.toFixed(3)} / ${result.combat.callbackCpu.medianRunP95Ms.toFixed(3)} / ${result.combat.callbackCpu.medianRunP99Ms.toFixed(3)} ms (median of ${args.repeat} runs)`);
     if (result.combat.frameInterval) console.log(`  combat native rAF p95 / p99: ${result.combat.frameInterval.medianRunP95Ms.toFixed(3)} / ${result.combat.frameInterval.medianRunP99Ms.toFixed(3)} ms (median of ${args.repeat} runs)`);
@@ -785,4 +839,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, compareArms, summarize, STEP_MS, OVER_33_3_THRESHOLD_MS };
+module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, STEP_MS, OVER_33_3_THRESHOLD_MS };

@@ -133,7 +133,34 @@ function __npRestoreQuestSystem(raw){
   while(questSystem.side.length<2){const side=__npCleanRestoredQuest(generateSideQuest(),false);if(!side)break;questSystem.side.push(side);}
   return questSystem;
 }
-function trackQuestEvent(type,payload){if(!questSystem)return;const advance=(q)=>{if(!q||q.completed)return;if(q.type!==type)return;if(type==='kill'){if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;else if(q.target==='elite'&&payload.elite)q.progress++;else if(q.target==='miniboss'&&payload.miniboss)q.progress++;else if(q.target==='boss'&&payload.boss)q.progress++;else if(q.target==='skill'&&payload.skill)q.progress++;}else if(type==='dash'){if(q.target==='use'&&payload.use)q.progress++;if(q.target==='hit'&&payload.hit)q.progress++;}else if(type==='skill_use'&&q.target==='any'){q.progress+=payload.count||1;}else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;else if(type==='craft'&&q.target===payload.recipe)q.progress++;else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;checkQuestComplete(q);};if(questSystem.main)advance(questSystem.main);questSystem.side.forEach(advance);updateQuestUI();}
+function trackQuestEvent(type,payload){
+  if(!questSystem)return;
+  payload=payload||{};
+  let changed=false;
+  const advance=q=>{
+    if(!q||q.completed||q.type!==type)return;
+    const previousProgress=q.progress,previousCompleted=q.completed;
+    if(type==='kill'){
+      if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;
+      else if(q.target==='elite'&&payload.elite)q.progress++;
+      else if(q.target==='miniboss'&&payload.miniboss)q.progress++;
+      else if(q.target==='boss'&&payload.boss)q.progress++;
+      else if(q.target==='skill'&&payload.skill)q.progress++;
+    }else if(type==='dash'){
+      if(q.target==='use'&&payload.use)q.progress++;
+      if(q.target==='hit'&&payload.hit)q.progress++;
+    }else if(type==='skill_use'&&q.target==='any')q.progress+=payload.count||1;
+    else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;
+    else if(type==='craft'&&q.target===payload.recipe)q.progress++;
+    else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;
+    else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;
+    checkQuestComplete(q);
+    if(q.progress!==previousProgress||q.completed!==previousCompleted)changed=true;
+  };
+  if(questSystem.main)advance(questSystem.main);
+  if(Array.isArray(questSystem.side))questSystem.side.forEach(advance);
+  if(changed)updateQuestUI();
+}
 const __npQuestTimers=new Set();
 function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
 function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}

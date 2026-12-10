@@ -33,6 +33,41 @@ desktop FPS or frame-time target:
 | `benchmarks/chromium-live-aa-5fe4511-stable-4enemy.json` | 15-pair A/A, frozen parent against itself | Combat rAF p95/p99 medians were 16.8/33.4 ms in both arms. The archived 10,000-draw combat rAF-p95 bootstrap CI is `[0, 0]`, but exact resampling of the 15 paired differences gives `[0, +16.4] ms`, showing sensitivity to the discrete resample. Callback p99 showed a nominal +0.2 ms difference (95% CI +0.1…+0.7, 3 candidate wins, 1 tie, p=0.0574 after tie normalization). Treat this as an A/A noise warning, not evidence of precision. |
 | `benchmarks/chromium-live-ab-5fe4511-861896-4enemy.json` | 15 interleaved pairs, parent `5fe4511` vs PR `861896` | Combat rAF p95/p99 medians were 16.8/33.4 ms in both; callback p95 was 1.1 ms in both and p99 was 1.8 vs 1.9 ms (paired +0.1 ms, 95% CI −0.3…+0.4, p=0.7905). No detectable A/B performance difference. |
 | `benchmarks/chromium-aa-5fe4511.json`, `benchmarks/chromium-ab-5fe4511-861896.json` | Fixed-step Chromium A/A and A/B | Synchronous callback CPU only; not native rAF or display cadence. Both were inconclusive. |
+| `benchmarks/chromium-fixed-aa-cc08a2a.json` | 15-pair fixed A/A at `cc08a2a`, 4 normal enemies | Combat callback-mean paired median was effectively zero (95% CI −0.009…+0.009 ms, p=1); no A/A signal. |
+| `benchmarks/chromium-fixed-aa-cc08a2a-12enemy.json` | 15-pair fixed A/A at `cc08a2a`, 12 normal enemies | Combat callback-mean paired median +0.0103 ms (95% CI −0.0387…+0.0187, p=0.3018); no detectable difference. |
+| `benchmarks/chromium-live-aa-cc08a2a.json` | 15-pair live A/A at `cc08a2a`, 4 normal enemies | Combat rAF p95/p99 medians were 16.8/33.4 ms in both arms; callback-tail variation is an A/A noise control, not evidence of a change. |
+| `benchmarks/chromium-fixed-aa-combo-quest-53eb6e1-working.json` | 15-pair fixed A/A, active-combo quest probe | Same served HTML hash in both arms; combat callback-mean paired median −0.0027 ms (95% CI −0.0153…+0.0173, p=1). No detectable A/A effect. |
+| `benchmarks/chromium-fixed-ab-combo-quest-53eb6e1-working.json` | 15-pair fixed A/B: exact parent `53eb6e1` vs working tree | Under the targeted probe, combat callback mean −0.055 ms (95% CI −0.0843…−0.0343; 14/15 wins, p=0.0010). p95 −0.1 ms (CI −0.2…0.0, p=0.0117); p99 was inconclusive. This is fixed-loop callback CPU only. |
+| `benchmarks/chromium-live-aa-combo-quest-53eb6e1-working.json` | 15-pair live A/A, active-combo quest probe | Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms. Callback p99 paired median +0.2 ms (95% CI −0.3…+0.4, p=0.424); no A/A signal. |
+| `benchmarks/chromium-live-ab-combo-quest-53eb6e1-working.json` | 15-pair live A/B: exact parent `53eb6e1` vs working tree | Callback p99 −0.4 ms (95% CI −0.7…−0.2; 12/15 wins, p=0.0129); callback p95 −0.2 ms (CI −0.3…0.0, p=0.146). Combat rAF p95/p99 medians remained 33.3/33.4 ms; no detectable frame-cadence improvement. |
+
+The opt-in `--combo-quest-probe` holds combo count at 1 against a side quest
+requiring 3, so every sampled active-combo frame leaves quest progress at `0/3`.
+The harness verifies that state after each timed window. It injects controls only
+inside the `__npQA` test API when a legacy input lacks them; the JSON records both
+the raw source HTML SHA-256 and served-bundle SHA-256. This is an isolated,
+synthetic hot-path workload, not an estimate of how often combos occur in a normal
+run. A/B deltas are candidate minus baseline; lower is better. Even where callback
+CPU improved in this workload, the live rAF tail did not: do not translate this
+into an FPS or physical-desktop claim.
+
+Reproduce the targeted A/B from the immediately preceding PR head:
+
+```bash
+git show 53eb6e1dd470969aedc6df41c37970421125a34d:index.html > /tmp/neon-purge-53eb6e1.html
+for mode in fixed live; do
+  npm run bench:browser -- --mode "$mode" --combo-quest-probe \
+    --ab /tmp/neon-purge-53eb6e1.html index.html \
+    --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
+    --scene-warmup-ms 1000 --seed 20261210 \
+    --baseline-commit 53eb6e1dd470969aedc6df41c37970421125a34d \
+    --json "benchmarks/chromium-${mode}-ab-combo-quest.json"
+done
+```
+
+Run the matching A/A first with `--ab index.html index.html`. The probe controls
+are added only in memory to the legacy input, and the report records both raw and
+served bundle hashes; the checkout is not modified by instrumentation.
 
 In the live A/B, the median fraction of combat intervals over 17 ms was 4.68% in both
 arms; strictly over `1000 / 30` ms (33⅓ ms), it was 1.67% baseline vs 1.34% candidate.
@@ -51,12 +86,13 @@ at 12 baseline vs 7 candidate, and end counts differed in 7 of 15 pairs despite 
 shared bundle, seed and fixed timestamps. The snapshots do not quantify how much this
 workload variation affected timing.
 
-The paired A/B reports compare the frozen PR-head HTML input (SHA-256
+The earlier paired A/B reports compare the frozen PR-head HTML input (SHA-256
 `f77067ad2f8310b747684a5f3b104281695493b9081bcf5e59322db9bee66704`) with the
-frozen parent. The current review-fixed assembled tree has a different input hash
-(`29ad694ba98b16f60470e1304cf3646c76ca0268a7ea49b917cf146e39fece67`), so those
-reports are specifically about the recorded PR-head artifacts, not this updated
-working-tree build.
+frozen parent. The review-fixed PR-head bundle at `53eb6e1` had hash
+`29ad694ba98b16f60470e1304cf3646c76ca0268a7ea49b917cf146e39fece67`; the quest-UI
+working candidate measured above has a different served hash
+(`9a50b3bcc4c2269dd4575e3b4d76293850d772874f15ae09c9cfce2271edcdb5`). The earlier
+A/Bs are therefore not substituted for this targeted comparison.
 
 The live workload uses natural in-game spawns, at least four normal enemies plus a
 boss, Hard Classic, rain, and waits for adaptive low-quality mode to clear before
@@ -110,7 +146,7 @@ a headed baseline on the target hardware are available.
 - `node scripts/bench.js --ab <baseline.html> <candidate.html> --repeat 5 --commit <sha> --json out.json`
 - **Interleaved**: baseline and candidate alternate (A,B,A,B…), so drift hits both equally.
 - **Fresh child process per repetition**: no JIT, GC or rAF state carried over.
-- Each repetition: boot; 300 menu frames; 600 Hard Classic combat frames (16 ms steps); 15 start/stop cycles (heap growth).
+- Each repetition: boot; 300 menu frames; 600 Hard Classic combat frames (16 ms steps); 15 run-start samples (menu-to-playing transition only; stop time is excluded; heap is sampled after 40 additional frames).
 - Reported per metric: **median** across repetitions (primary). **Best-of-run** = minimum, reported for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn have **median only** (no minimum is reported for them). Best values never replace the median.
 - Deterministic DOM-op counters are read once per target (no timing noise).
 - The JSON records the source commit, config, environment (CPU, cores, Node) and the SHA-256 of each target.
@@ -148,7 +184,8 @@ other.
 
 The A/A and A/B measurements were run on 2026-12-10 against the frozen parent bundle
 above, with identical configuration: 15 interleaved pairs, seed `20261210`, 300 menu
-frames, 600 Hard Classic combat frames, 15 start/stop cycles, 16 ms steps. Environment:
+frames, 600 Hard Classic combat frames, 15 run-start samples (the menu-to-playing
+transition is timed; stopping is excluded), 16 ms steps. Environment:
 Node v22.22.3, Intel Xeon @ 2.60 GHz, 2 vCPU, 3.8 GB RAM, Linux 6.1. Reconstruct the
 baseline input with `git show 5fe4511c34f1d845b790c37e71d28b79c08b54b7:index.html`.
 

@@ -78,12 +78,13 @@ together (`padStart` was one character narrower than the widest bucket name).
   flattening as a number (no key collisions) so the gate can enforce it; a snapshot restore
   that keeps the `runId` but rebuilds the arena invalidates the minimap bake; a DPR change at
   identical CSS size invalidates the menu background cache; a mid-frame `die()` zoom reset
-  invalidates the shared transform cache. The suite is now 98 checks, and each of the five
+  invalidates the shared transform cache. The suite is now 99 checks, and each of the five
   was confirmed to fail when its own fix is removed.
 
 ### Benchmarks
 - `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports **median** for every metric and **best-of-run** (minimum) for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn are median-only. Results JSON records the source commit, config, environment and target SHA-256.
-- Added `scripts/browser-bench.js` for fixed-step callback CPU and live native-rAF callback timing in Chromium, with an opt-in `--headed` mode and `scripts/browser-bench-stats.js` for paired reports. The checked-in Chromium reports are headless sandbox measurements—not desktop FPS evidence—and do not justify a performance target; `BENCHMARK.md` documents the desktop reproduction procedure.
+- Added `scripts/browser-bench.js` for fixed-step callback CPU and live native-rAF callback timing in Chromium, with opt-in `--headed` and `--combo-quest-probe` modes, and `scripts/browser-bench-stats.js` for paired reports. The checked-in Chromium reports are headless sandbox measurements—not desktop FPS evidence—and do not justify a performance target; `BENCHMARK.md` documents the desktop reproduction procedure.
+- `trackQuestEvent()` now rebuilds the quest widget only when displayed progress or completion changes. The deterministic active-combo probe confirms the 0/3 quest remains unchanged throughout capture. In 15-pair headless A/Bs vs `53eb6e1`, fixed callback mean was −0.055 ms (95% CI −0.0843…−0.0343; p=0.0010), and live callback p99 was −0.4 ms (95% CI −0.7…−0.2; p=0.0129); live rAF p95/p99 did not change. Treat this as workload-specific callback-cost evidence, not an FPS or physical-desktop speedup.
 - `benchmarks/baseline.json` was re-frozen before runtime edits from verified pre-change commit `5fe4511c34f1d845b790c37e71d28b79c08b54b7` (index.html SHA-256 `913059a9d9e1cb16bdca1e2e65a35e257f017101b0c6640f71f4a4331d7b1889`; 15 runs; exact config and environment are recorded in `BENCHMARK.md`). The older `e3d238a` source is absent from this checkout, so its record was not used as this task's baseline.
 
 ### Performance (canvas draw calls, measured with `npm run test:canvas`)
@@ -301,11 +302,11 @@ outputs stay equal.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 98 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
+- 99 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
   the pool integrity suite, 93 with the five review follow-ups listed above, and 95
   after the saved-quest restore and reduced-motion regression checks. Quest restore
   normalization and the live browser-statistics analyzer add two checks; paired
-  browser-timing precision and guardrail coverage adds one more.
+  browser-timing precision and quest-UI dirty-update coverage add two more.
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

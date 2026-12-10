@@ -2112,6 +2112,41 @@ test('restoring hostile quest data uses canonical content and safe DOM text', ()
   }
 });
 
+test('active combo frames do not rebuild unchanged quest cards', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const snap = qa.buildRunSnapshot();
+    snap.questSystem.side[0] = { id: 'skill_use', total: 3, progress: 0, completed: false, main: false, reward: { xp: 0, mats: {} } };
+    assert(qa.restore(snap) === true, 'the controlled quest state restores');
+    const widget = d.getElementById('questWidget');
+    const skillCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'ABILITY SPAM');
+    assert(skillCard, 'the incremental skill-use quest is rendered');
+    w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'e', code: 'KeyE', keyCode: 69, bubbles: true, cancelable: true }));
+    const progressedSkillCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'ABILITY SPAM');
+    assert(progressedSkillCard && progressedSkillCard !== skillCard, 'an ordinary progress change refreshes the quest card immediately');
+    assert(widget.textContent.includes('SIDE · 1/3'), 'the skill-use quest displays its incremented progress');
+
+    assert(qa.setComboQuestProbe(3), 'the test can install a non-completing combo quest');
+    assert(!qa.setComboQuestProbe(1), 'the probe rejects a target that cannot distinguish progress from completion');
+    assert(qa.setComboState(1, 5000), 'the test can create an active combo without simulating a kill');
+    const comboCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'COMBO CHAIN');
+    assert(comboCard, 'the active combo quest is rendered');
+
+    for (let frame = 0; frame < 30; frame++) qa.tickCombo(0.5);
+    const sameComboCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'COMBO CHAIN');
+    assert(sameComboCard === comboCard, 'combo frames below the target do not clear and rebuild the quest widget');
+    assert(widget.textContent.includes('SIDE · 0/3'), 'non-qualifying combo frames leave quest progress unchanged');
+
+    qa.setComboState(3, 5000);
+    qa.tickCombo(0.5);
+    assert(!comboCard.isConnected, 'reaching the target refreshes the UI and removes the completed quest card immediately');
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('quest restore defaults non-coercible numbers and normalizes generated rewards', () => {
   const { dom, win: w, doc: d } = bootDesktop();
   try {
@@ -2799,7 +2834,7 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
 test('browser benchmark pairing tolerates representation noise without overflowing sign tests', () => {
   const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
   const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
-  const { parseArgs, compareArms, summarize, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
   assert(TIE_TOLERANCE === 1e-9, 'paired comparisons use the documented 1e-9 ms tolerance');
   assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
   assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
@@ -2849,6 +2884,12 @@ test('browser benchmark pairing tolerates representation noise without overflowi
 
   const fixedOneFrame = parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'fixed', '--menu-frames', '1', '--combat-frames', '1']);
   assert(fixedOneFrame.menuFrames === 1 && fixedOneFrame.combatFrames === 1, 'fixed mode retains valid one-callback measurements');
+  const comboProbe = parseArgs(['node', 'scripts/browser-bench.js', '--combo-quest-probe']);
+  assert(comboProbe.comboQuestProbe === true, 'the browser harness exposes the opt-in active-combo quest workload');
+  const legacyTarget = 'window.__npQA={\n      getPlayer(){return player;},\n    };';
+  const instrumentedTarget = installComboQuestProbeHooks(legacyTarget);
+  assert(['tickCombo(dt){', 'setComboState(count,timer){', 'setComboQuestProbe(total){'].every((marker) => instrumentedTarget.includes(marker)), 'the probe installs only the required QA controls into a legacy target');
+  assert(installComboQuestProbeHooks(instrumentedTarget) === instrumentedTarget, 'instrumentation is idempotent for a target that already exposes the controls');
   for (const flag of ['--menu-frames', '--combat-frames']) {
     let rejected = false;
     try { parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'live', flag, '1']); } catch (_) { rejected = true; }
