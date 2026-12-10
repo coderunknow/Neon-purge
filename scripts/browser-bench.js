@@ -31,10 +31,24 @@ const DEFAULTS = {
   headless: true,
   comboQuestProbe: false,
 };
-// A sub-nanosecond cushion keeps synthetic intervals above the game's exact
-// 60 Hz render gate despite double-precision subtraction over benchmark runs.
+// The base sub-nanosecond cushion keeps synthetic intervals above the game's
+// exact 60 Hz render gate at ordinary performance.now() origins. The helper
+// below enlarges it when a large absolute timestamp would quantize that margin.
 const STEP_MS = 1000 / 60 + 1e-7;
 const LIVE_CAPTURE_TIMEOUT_MS = 120_000;
+
+function fixedStepMsAtOrigin(origin, requestedStepMs = STEP_MS) {
+  if (!Number.isFinite(origin)) throw new Error('fixed virtual timestamp origin must be finite');
+  if (!Number.isFinite(requestedStepMs) || requestedStepMs <= 0) throw new Error('fixed virtual step must be a positive finite number');
+  // EPSILON * |origin| bounds one timestamp ULP; staying a full bound above
+  // the render gate leaves room for rounding in origin + step at exponent edges.
+  const precisionGuardMs = Number.EPSILON * Math.max(1, Math.abs(origin));
+  const safeStepMs = Math.max(requestedStepMs, 1000 / 60 + precisionGuardMs);
+  // The game loop clamps dt at 50 ms, but such a coarse step would no longer
+  // be a meaningful fixed-60-Hz benchmark. Reject unsupported synthetic origins.
+  if (safeStepMs > 17) throw new Error('fixed virtual timestamp origin exceeds the supported 60 Hz precision range');
+  return safeStepMs;
+}
 const COMBO_PROBE_TIMER_SLACK_MS = 60_000;
 const OVER_33_3_THRESHOLD_MS = 1000 / 30;
 
@@ -221,6 +235,7 @@ function initScript(seed, gfx, mode) {
       };
       return;
     }
+    const getSafeFixedStep = ${fixedStepMsAtOrigin.toString()};
     const pending = [];
     const samples = new Float64Array(12000);
     let nextId = 0, virtualNow = performance.now(), sampleCount = 0, collecting = false, overflow = false;
@@ -239,7 +254,7 @@ function initScript(seed, gfx, mode) {
     function stepOne(stepMs) {
       const frame = pending.shift();
       if (!frame) throw new Error('game loop did not queue its next animation frame');
-      virtualNow += stepMs;
+      virtualNow += getSafeFixedStep(virtualNow, stepMs);
       const start = performance.now();
       frame.callback(virtualNow);
       const elapsed = performance.now() - start;
@@ -820,6 +835,7 @@ async function main() {
       combatWarmupMs: args.sceneWarmupMs,
       combatFrames: args.combatFrames,
       virtualStepMs: args.mode === 'fixed' ? STEP_MS : null,
+      virtualStepPrecisionPolicy: args.mode === 'fixed' ? 'per-frame effective step is max(virtualStepMs, 1000/60 + Number.EPSILON * max(1, abs(current timestamp))); reject origins requiring a step above 17 ms' : null,
     },
     measurement: {
       primary: args.mode === 'live'
@@ -888,4 +904,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS };
+module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS };

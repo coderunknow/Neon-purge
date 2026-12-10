@@ -3853,7 +3853,9 @@ const WORLD=3200;
 let GFX=Number.isFinite(savedSettings.gfx)?savedSettings.gfx:2;
 let screenShakeEnabled=savedSettings.shake!==false;
 function prefersReducedMotion(){try{return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(_){return false;}}
-let reduceMotion=typeof savedSettings.reduceMotion==='boolean'?savedSettings.reduceMotion:prefersReducedMotion();
+// Keep the OS-derived default implicit; unrelated saves must not turn it into a user choice.
+let __npReduceMotionExplicit=typeof savedSettings.reduceMotion==='boolean';
+let reduceMotion=__npReduceMotionExplicit?savedSettings.reduceMotion:prefersReducedMotion();
 let colorIntensity=Number.isFinite(savedSettings.colorIntensity)?savedSettings.colorIntensity:1;
 let textScale=Number.isFinite(savedSettings.textScale)?savedSettings.textScale:1;
 const glowOn=()=>GFX>=1;
@@ -5266,7 +5268,13 @@ function normalizeDecorativeEmoji(root=document){
 normalizeDecorativeEmoji();
 new MutationObserver(muts=>{for(const m of muts){for(const n of m.addedNodes){if(n.nodeType===1)normalizeDecorativeEmoji(n);}}}).observe(document.body,{childList:true,subtree:true});
 
-function saveSettings(){if(__npSuppressAutoSave) return;saveJSON(STORE.settings,{gfx:GFX,shake:screenShakeEnabled,reduceMotion,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity});}
+function saveSettings(){
+  if(__npSuppressAutoSave) return;
+  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
+  // Keep the OS default dynamic across reloads until the player explicitly chooses a motion setting.
+  if(__npReduceMotionExplicit) settings.reduceMotion=reduceMotion;
+  saveJSON(STORE.settings,settings);
+}
 function setFpsCap(v){
   fpsCap=[30,60,90,120].includes(v)?v:60;
   lastRenderTs=0;
@@ -5730,7 +5738,7 @@ document.getElementById('musicToggle').onclick=()=>window.toggleMusic();
 document.querySelectorAll('.musicModeBtn').forEach(b=>b.onclick=()=>window.setMusicMode(b.dataset.mode));
 document.getElementById('autoToggle').onclick=()=>{autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();};
 document.getElementById('screenShakeToggle').onclick=()=>{screenShakeEnabled=!screenShakeEnabled;window.updateSettingsButtons();window.saveSettings();};
-const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
+const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;__npReduceMotionExplicit=true;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const colorToggle=document.getElementById('colorToggle');if(colorToggle)colorToggle.onclick=()=>{colorIntensity=colorIntensity>=1.2?0.8:(colorIntensity>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const textToggle=document.getElementById('textToggle');if(textToggle)textToggle.onclick=()=>{textScale=textScale>=1.2?0.9:(textScale>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const langToggle=document.getElementById('langToggle');if(langToggle)langToggle.onclick=()=>{currentLang=currentLang==='en'?'vi':'en';window.applyLang();window.updateSettingsButtons();window.saveSettings();};
@@ -10734,10 +10742,10 @@ window.__cgHappyTime = function() {
   try { if (typeof g.happytime === 'function') g.happytime(); } catch (_) {}
 };
 
-// BUG #014 FIX: Ensure cleanup runs on iframe unload / pagehide
+// BUG #014 FIX: pagehide covers iframe teardown; unload is blocked by some host
+// Permissions Policies and only adds a console violation in those documents.
 try {
   window.addEventListener('pagehide', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
-  window.addEventListener('unload', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
 } catch (_) {}
 
 

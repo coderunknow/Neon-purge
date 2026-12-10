@@ -214,7 +214,7 @@ document.getElementById('musicToggle').onclick=()=>window.toggleMusic();
 document.querySelectorAll('.musicModeBtn').forEach(b=>b.onclick=()=>window.setMusicMode(b.dataset.mode));
 document.getElementById('autoToggle').onclick=()=>{autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();};
 document.getElementById('screenShakeToggle').onclick=()=>{screenShakeEnabled=!screenShakeEnabled;window.updateSettingsButtons();window.saveSettings();};
-const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
+const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;__npReduceMotionExplicit=true;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const colorToggle=document.getElementById('colorToggle');if(colorToggle)colorToggle.onclick=()=>{colorIntensity=colorIntensity>=1.2?0.8:(colorIntensity>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const textToggle=document.getElementById('textToggle');if(textToggle)textToggle.onclick=()=>{textScale=textScale>=1.2?0.9:(textScale>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const langToggle=document.getElementById('langToggle');if(langToggle)langToggle.onclick=()=>{currentLang=currentLang==='en'?'vi':'en';window.applyLang();window.updateSettingsButtons();window.saveSettings();};

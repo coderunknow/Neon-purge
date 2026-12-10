@@ -580,10 +580,10 @@ window.__cgHappyTime = function() {
   try { if (typeof g.happytime === 'function') g.happytime(); } catch (_) {}
 };
 
-// BUG #014 FIX: Ensure cleanup runs on iframe unload / pagehide
+// BUG #014 FIX: pagehide covers iframe teardown; unload is blocked by some host
+// Permissions Policies and only adds a console violation in those documents.
 try {
   window.addEventListener('pagehide', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
-  window.addEventListener('unload', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
 } catch (_) {}
 
 

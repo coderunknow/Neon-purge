@@ -168,6 +168,22 @@ test('boot: no exceptions, menu state, SDK unavailable path', () => {
   assert(typeof win.__npQA === 'object', 'QA hooks exposed');
   assert(win.__PLATFORM__ === 'local', 'platform is local when SDK unavailable: ' + win.__PLATFORM__);
   assert(win.window.CrazyGames === undefined, 'no CrazyGames global');
+
+  const lifecycle = HARNESS.createWindow(BUNDLE);
+  const lifecycleEvents = [];
+  const addLifecycleListener = lifecycle.win.addEventListener.bind(lifecycle.win);
+  lifecycle.win.addEventListener = function(type, ...args){
+    if(type === 'pagehide' || type === 'unload') lifecycleEvents.push(type);
+    return addLifecycleListener(type, ...args);
+  };
+  try {
+    const lifecycleBoot = HARNESS.bootGame(lifecycle.win, BUNDLE);
+    assert(lifecycleBoot.thrown === null, 'lifecycle test boot does not throw');
+    assert(lifecycleEvents.includes('pagehide'), 'SDK cleanup remains registered on pagehide');
+    assert(!lifecycleEvents.includes('unload'), 'do not register the Permissions-Policy-blocked unload event');
+  } finally {
+    lifecycle.dom.window.close();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1314,14 +1330,40 @@ test('prefers-reduced-motion is the default but saved settings remain authoritat
   const systemDefault = bootWithPreference({}, true);
   const savedOff = bootWithPreference({ reduceMotion: false }, true);
   const savedOn = bootWithPreference({ reduceMotion: true }, false);
+  let preferenceAfterUnrelatedSave, explicitOff, explicitReload, explicitOn, explicitOnReload;
   try {
     assert(systemDefault.win.document.body.classList.contains('reduced-motion'), 'OS preference enables reduced effects when no setting is saved');
     assert(!savedOff.win.document.body.classList.contains('reduced-motion'), 'explicit saved OFF overrides the OS preference');
     assert(savedOn.win.document.body.classList.contains('reduced-motion'), 'explicit saved ON overrides the OS preference');
+
+    systemDefault.win.document.getElementById('langToggle').click();
+    const afterLanguageSave = JSON.parse(systemDefault.win.localStorage.getItem('np_settings_v3'));
+    assert(!Object.prototype.hasOwnProperty.call(afterLanguageSave, 'reduceMotion'), 'an unrelated setting save leaves the OS-derived motion default implicit');
+    preferenceAfterUnrelatedSave = bootWithPreference(afterLanguageSave, false);
+    assert(!preferenceAfterUnrelatedSave.win.document.body.classList.contains('reduced-motion'), 'after an unrelated save, a changed OS preference supplies the new default on reload');
+
+    explicitOff = bootWithPreference({}, true);
+    explicitOff.win.document.getElementById('motionToggle').click();
+    const explicitSettings = JSON.parse(explicitOff.win.localStorage.getItem('np_settings_v3'));
+    assert(explicitSettings.reduceMotion === false, 'using the motion toggle persists the player\'s explicit OFF choice');
+    explicitReload = bootWithPreference(explicitSettings, true);
+    assert(!explicitReload.win.document.body.classList.contains('reduced-motion'), 'an explicit motion choice remains authoritative if the OS preference changes');
+
+    explicitOn = bootWithPreference({}, false);
+    explicitOn.win.document.getElementById('motionToggle').click();
+    const explicitOnSettings = JSON.parse(explicitOn.win.localStorage.getItem('np_settings_v3'));
+    assert(explicitOnSettings.reduceMotion === true, 'using the motion toggle persists the player\'s explicit ON choice');
+    explicitOnReload = bootWithPreference(explicitOnSettings, false);
+    assert(explicitOnReload.win.document.body.classList.contains('reduced-motion'), 'an explicit ON choice overrides a changed OS preference');
   } finally {
     systemDefault.dom.window.close();
     savedOff.dom.window.close();
     savedOn.dom.window.close();
+    if (preferenceAfterUnrelatedSave) preferenceAfterUnrelatedSave.dom.window.close();
+    if (explicitOff) explicitOff.dom.window.close();
+    if (explicitReload) explicitReload.dom.window.close();
+    if (explicitOn) explicitOn.dom.window.close();
+    if (explicitOnReload) explicitOnReload.dom.window.close();
   }
 });
 
@@ -2857,7 +2899,7 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
 test('browser benchmark pairing tolerates representation noise without overflowing sign tests', () => {
   const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
   const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
-  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
   assert(TIE_TOLERANCE === 1e-9, 'paired comparisons use the documented 1e-9 ms tolerance');
   assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
   assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
@@ -2896,14 +2938,18 @@ test('browser benchmark pairing tolerates representation noise without overflowi
   const thresholdSample = summarize([33.3, OVER_33_3_THRESHOLD_MS, 33.4], 'interval');
   assert(Math.abs(thresholdSample.over33_3Pct - 100 / 3) < 1e-12, 'the missed-interval percentage uses a strict >1000/30 ms cutoff');
   assert(METRICS.find(([, key]) => key === 'combat.frameInterval.over33_3Pct')[0] === 'combat rAF >1000/30 ms', 'stats CLI labels the exact interval cutoff');
-  for (const origin of [0, 100.123, 1_000_000, 10_000_000]) {
+  for (const origin of [0, 100.123, 1_000_000, 10_000_000, 1_000_000_000, (2 ** 30) - 1000, 10_000_000_000, 1_000_000_000_000, 100_000_000_000_000, 1_000_000_000_000_000]) {
     let virtualNow = origin, lastRenderTs = origin, renders = 0;
-    for (let frame = 0; frame < 1000; frame++) {
-      virtualNow += STEP_MS;
+    for (let frame = 0; frame < 12000; frame++) {
+      virtualNow += fixedStepMsAtOrigin(virtualNow, STEP_MS);
       if (virtualNow - lastRenderTs >= 1000 / 60) { lastRenderTs = virtualNow; renders++; }
     }
-    assert(renders === 1000, `fixed timestamps must preserve the 60 Hz render count at origin ${origin}`);
+    assert(renders === 12000, `fixed timestamps must preserve the 60 Hz render count at origin ${origin}`);
   }
+  assert(fixedStepMsAtOrigin(1_000_000_000_000) > STEP_MS, 'fixed timestamps enlarge the floating-point guard at high origins');
+  let unsupportedOriginRejected = false;
+  try { fixedStepMsAtOrigin(10_000_000_000_000_000); } catch (error) { unsupportedOriginRejected = /precision range/.test(error.message); }
+  assert(unsupportedOriginRejected, 'fixed timestamps reject origins that would require a non-60-Hz interval');
 
   const fixedOneFrame = parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'fixed', '--menu-frames', '1', '--combat-frames', '1']);
   assert(fixedOneFrame.menuFrames === 1 && fixedOneFrame.combatFrames === 1, 'fixed mode retains valid one-callback measurements');

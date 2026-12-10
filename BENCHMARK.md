@@ -17,8 +17,10 @@ differences are not a trustworthy signal.
 `scripts/browser-bench.js` runs the game in real Chromium via Playwright. `fixed`
 mode measures synchronous game-loop callback CPU under virtual 60 Hz timestamps and
 rejects samples unless the main-canvas render/clear count matches the requested frame
-count. Its step includes a tiny floating-point guard above `1000 / 60` ms to keep the
-60 Hz render gate stable. `live` mode records native game-loop rAF callback intervals and callback CPU. Those
+count. Its nominal step is just above `1000 / 60` ms; a per-frame guard grows with the
+absolute virtual timestamp to cover IEEE-754 quantization, and origins requiring a step
+over 17 ms are rejected rather than mislabeled as 60 Hz. `live` mode records native
+game-loop rAF callback intervals and callback CPU. Those
 rAF timestamps are **not compositor-presented FPS telemetry**. `--headed` launches a
 visible browser and records screen/viewport, focus, device-pixel-ratio, and WebGL
 renderer information when available, so a user can collect an on-screen timing run
@@ -44,7 +46,7 @@ desktop FPS or frame-time target:
 | `benchmarks/chromium-fixed-ab-combo-quest-a397bba-working.json` | 15-pair fixed A/B: exact parent `a397bba` vs locale-refresh candidate | Combat callback-mean paired median +0.0073 ms (95% CI −0.0093…+0.0493, p=1); no detectable change in this follow-up. |
 | `benchmarks/chromium-live-aa-combo-quest-a397bba-working.json` | 15-pair live A/A at the final candidate bundle | Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms; callback tails showed no A/A signal. |
 | `benchmarks/chromium-live-ab-combo-quest-a397bba-working.json` | 15-pair live A/B: exact parent `a397bba` vs locale-refresh candidate | Combat rAF p95/p99 medians remained 33.3/33.4 ms. Callback p95 was −0.1 ms (95% CI −0.2…0.0, p=0.0923); p99 was inconclusive. No detectable cadence change. |
-| `benchmarks/chromium-fixed-aa-combo-quest-207ba36-working.json` | 15-pair fixed A/A using final candidate bundle | Combat callback-mean paired median +0.0103 ms (95% CI −0.0220…+0.0233, p=0.6072); no A/A signal. |
+| `benchmarks/chromium-fixed-aa-combo-quest-207ba36-working.json` | 15-pair fixed A/A using final candidate bundle | Combat callback-mean paired median +0.0103 ms (95% bootstrap CI −0.0220…+0.0233; sign-test p=0.6072), no combat A/A signal. Menu callback-mean paired median shifted +0.0117 ms (archived 10,000-draw bootstrap CI +0.0028…+0.0239; exact size-15 bootstrap over all 15^15 resamples gives [0…+0.0328]; sign-test p=0.0574). The matching A/B menu shift was +0.0039 ms (archived CI +0.0011…+0.0139; p=0.1185); the menu A/A variation cautions against attributing that smaller shift to the change. |
 | `benchmarks/chromium-fixed-ab-combo-quest-207ba36-working.json` | 15-pair fixed A/B: exact frozen parent `53eb6e1` vs candidate `207ba36` | Combat callback mean −0.0680 ms (95% CI −0.0923…+0.0007; 10/15 wins; p=0.3018) and p95 −0.1 ms (CI −0.1…+0.1; p=0.4240); no detectable fixed-mode change. |
 | `benchmarks/chromium-live-aa-combo-quest-207ba36-working.json` | 15-pair live A/A using final candidate bundle | Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms; callback-tail variation showed no A/A signal. |
 | `benchmarks/chromium-live-ab-combo-quest-207ba36-working.json` | 15-pair live A/B: exact frozen parent `53eb6e1` vs candidate `207ba36` | Combat callback p95 −0.2 ms (95% CI −0.3…−0.1; 11/15 wins, 2 ties; p=0.0225); p99 −0.2 ms (CI −0.5…−0.1; p=0.0574). Combat rAF p95/p99 medians stayed 33.3/33.4 ms; no cadence improvement. The callback p95 is a secondary, unadjusted metric. |
@@ -58,6 +60,45 @@ count/timer plus the matching 0/3 quest card at both capture boundaries. The fin
 all runs have zero uncaught page errors, fixed-mode render counts match the requested
 workload, and live captures reject any low-quality frame. Console errors are recorded
 separately from uncaught page errors.
+
+### Frozen pre-change bundle for the follow-up comparison
+
+Frozen at `2026-12-10T23:43:03Z`, before any new browser replay. The immediately
+preceding valid replay bundle is the current branch's pre-edit `HEAD`
+`4e8a6e0133a9a4c0d7e5cdcca2d4ee4e8d2a1413`; its `index.html` is byte-identical to the
+measured `207ba36` candidate (`154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff`).
+The previous harness-served candidate hash was
+`2adfcdb43b433155c81edf8bf2d9f05410f24e49735713a7c6e09ab3fe0b9ff2`. The stored reports
+were generated from commit `207ba363b4734e01ed6f80c6b21be962d30b584d`; `4e8a6e0` adds only
+the archived report/document commit, so the HTML input is exactly the same. Do not use
+`53eb6e1` as the next baseline: that was the older comparator in those A/B reports.
+
+Frozen configuration: 15 interleaved pairs; fixed and live modes; seed `20261210`;
+1280×720 at DPR 1; hard Classic, GFX 2, reduced motion off, shake on, auto-fire off,
+60 FPS cap, rain, first boss variant, minimum four normal enemies; combo quest probe
+armed at the measurement boundary (combo 1; quest target 3/progress 0); 60 menu warmup
+frames, 180 measured menu frames, 1,000 ms combat warmup, 300 measured combat frames.
+Environment was Node `v22.22.3`, Chromium `158.0.8127.0` headless, Intel Xeon @ 2.60 GHz,
+2 logical cores, Linux `6.1.158+ x64`; only Chromium/SwiftShader sandbox behavior is
+represented.
+
+| Frozen report / candidate arm | Metric | Median across 15 runs | Best single run (minimum; descriptive only) |
+|---|---|---:|---:|
+| Fixed A/A | Menu callback mean | 0.08389 ms | 0.06889 ms |
+| Fixed A/A | Combat callback mean | 0.31567 ms | 0.28567 ms |
+| Fixed A/B | Menu callback mean | 0.08556 ms | 0.07000 ms |
+| Fixed A/B | Combat callback mean | 0.32033 ms | 0.28367 ms |
+| Live A/A | Combat callback p95 / p99 | 1.3 / 2.0 ms | 1.1 / 1.7 ms |
+| Live A/A | Combat native-rAF p95 / p99 | 33.3 / 33.4 ms | 16.8 / 33.4 ms |
+| Live A/B | Combat callback p95 / p99 | 1.3 / 1.9 ms | 1.0 / 1.6 ms |
+| Live A/B | Combat native-rAF p95 / p99 | 33.3 / 33.4 ms | 33.2 / 33.4 ms |
+
+A/A references are `chromium-fixed-aa-combo-quest-207ba36-working.json` and
+`chromium-live-aa-combo-quest-207ba36-working.json`; A/B references are the corresponding
+`*-ab-*-207ba36-working.json` files. A/A and A/B callback values vary by run; the
+minimums are retained only as best observed values, not expected performance or proof of
+improvement. The new replay must use the same workload/config and report uncertainty;
+any change smaller than A/A spread is inconclusive.
 
 The opt-in `--combo-quest-probe` prepares a side quest requiring 3 and arms combo
 count 1 with a sample-sized timer immediately before the timed combat window, so every

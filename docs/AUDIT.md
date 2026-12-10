@@ -112,12 +112,32 @@ Baseline for this pass is the exact pre-change branch tip `5fe4511c34f1d845b790c
 | Area | Verified finding | Change / evidence |
 |---|---|---|
 | Saved-run security | `restoreRunSnapshot()` accepted saved quest fields, and `updateQuestUI()` concatenated `q.title` into `innerHTML`. A crafted saved title created an `<img>` node in `#questWidget` in the jsdom probe; event-handler execution was not established. | Restore now reconstructs quests from `QUEST_POOL`, canonicalizes title/type/target, caps progress/rewards/counters/list size, drops unknown IDs/materials, and the UI uses text nodes. The hostile-save test covers markup, out-of-range numbers, invalid IDs/counters, and bounds; it fails against the frozen pre-change bundle. |
-| Accessibility | JavaScript reduced-motion setting defaulted to false despite CSS honoring the OS preference. | `prefers-reduced-motion` now seeds the setting only when storage has no boolean; explicit saved ON/OFF stays authoritative. Regression test covers all three cases and fails on the pre-change bundle. |
+| Accessibility | JavaScript reduced-motion setting defaulted to false despite CSS honoring the OS preference; unrelated setting saves could also persist the OS-derived value as if the player had chosen it. | `prefers-reduced-motion` seeds the default only when storage has no explicit boolean. Unrelated saves keep it implicit; only the motion toggle stores a user choice. Regression coverage checks boot precedence, unrelated-save/reload with a changed OS preference, and explicit ON/OFF toggle persistence against the opposite OS preference. |
 | E2E matrix | `devices['iPad Air']` was undefined in the installed Playwright version, so the tablet project had no device preset and fell back to default desktop configuration. | Switched to the available `iPad (gen 11)` preset. Unit coverage checks the six project names, actual device-engine metadata, CI matrix coverage, and matching per-job install command. The six-job matrix now configures 6 engine installs instead of 18. |
 | Runtime performance | 15-pair seeded A/B against the frozen parent found the run-start cycle proxy improved (median −10.1%; paired median −2.356 ms, 95% CI [−3.190, −1.936], sign-test p=0.001). Other menu/combat timings were inconclusive; the apparent heap reduction also occurs in the identical-source A/A control and is discarded as order/GC noise. | See complete medians, bests, A/A noise control, and adverse values in `BENCHMARK.md`; this is jsdom timing, not browser FPS. |
 | Measurement reproducibility | The DOM-churn probe was documented as deterministic but its window used the platform PRNG. Identical source produced 4.03 ops/frame once and 4.46 on a later gate run, making a supposedly exact counter fail its 5% budget. | DOM and canvas probes now seed the PRNG (`20261210`) by default; `test:perf` repeats and compares exact counts, the benchmark gate checks repeatability, and the seed is recorded in benchmark metadata. The frozen pre-change source also measured exactly 4.03 ops/frame twice, confirming the baseline value. |
 
 Local verification: `npm run ci` passed (lint, sync, smoke 9/9, unit 95/95, DOM/canvas gates, benchmark gate, build, version), and `npm run audit` found 0 vulnerabilities. Local Playwright execution is **not yet verified**: this environment lacks the WebKit executable (`webkit-2388/pw_run.sh`). The full browser E2E matrix and CodeRabbit review remain required before merge. The user’s broad “all of these” request still does not set a particular product feature or runtime performance target; this pass is limited to reproducible findings and safe, regression-tested changes.
+
+## 3e. Continuation — accessibility persistence, benchmark precision, lifecycle policy (2026-12-10)
+
+Before any new browser timing run, froze the immediately preceding valid replay in
+`BENCHMARK.md`: pre-edit branch tip `4e8a6e0133a9a4c0d7e5cdcca2d4ee4e8d2a1413`, exact
+`index.html` SHA-256 `154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff`,
+full fixed/live configuration, environment, and median plus best observed values. The
+stored `207ba36` reports used a byte-identical HTML input; the older `53eb6e1` comparator
+is not the new baseline.
+
+| Area | Verified finding | Change / evidence |
+|---|---|---|
+| Accessibility persistence | An OS-derived reduced-motion value was being saved during unrelated settings changes, making it stale if the OS preference changed before the next load. | Keep the default implicit unless the player uses the motion toggle; regression covers unrelated-save/reload and explicit ON/OFF. The regression fails against the frozen pre-fix bundle; current local suite passes. |
+| Benchmark timestamp precision | The prior fixed-step probe preserved only 6,000/12,000 renders at origins `1e10`, `1e12` and `1e15` because its `1e-7 ms` guard was lost to timestamp quantization. | Per-frame guard includes `Number.EPSILON * max(1, abs(timestamp))`; reject origins that would require >17 ms. Regression preserves 12,000/12,000 through `1e15` and tests the rejection boundary. This is benchmark-clock hardening, not a game-speed claim. |
+| Embedded lifecycle | Existing Chromium reports recorded `Permissions policy violation: unload is not allowed in this document`; SDK cleanup was registered on both `pagehide` and the blocked `unload` event. | Keep cleanup on `pagehide`, remove the blocked `unload` hook, and verify registration at boot. This eliminates a known host-policy console warning without dropping the lifecycle event supported in the embedded target. |
+
+The benchmark A/A finding is also documented: the prior fixed A/A menu callback-mean
+paired shift was +0.0117 ms, larger than its matching A/B shift (+0.0039 ms), so that
+smaller menu delta is not attributed to code. Combat A/A remains the separate control;
+see `BENCHMARK.md` for archived and exhaustive bootstrap intervals.
 
 ## 4. Blockers and open items
 
