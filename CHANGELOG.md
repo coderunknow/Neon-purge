@@ -116,14 +116,26 @@ outputs stay equal.
   (`bulletPool.length=0;…`), so it was left alone.
 
 ### Costs
-- The shipped single file grows 635,304 → 649,854 bytes (+2.3 %; `gzip -9`
-  181,944 → 187,444, +3.0 %) for the caches, buckets and probes above. Boot time was NOT improved by this branch — the seeded
-  A/B puts it at +4.4 % median / −2.6 % best, both inside the noise floor, which is
-  consistent with a larger bundle being parsed. Stated so the draw-call win is not
-  read as a universal speed-up.
+- The shipped single file grows **635,304 → 655,678 bytes** raw and
+  **181,947 → 189,629 gzipped** (+3.2 % / +4.2 %) for the caches, buckets and probes
+  above. **No boot improvement is claimed**: the 15-rep paired run puts it at
+  +2.5 % on arm medians and −3.4 ms on the paired median with a CI of
+  [−10.9, +30.9] ms, i.e. unresolvable on this machine — which is the expected reading
+  for a file 3.2 % larger whose work happens after boot.
+
+### Benchmarks / analysis tooling
+- `scripts/ab-stats.js` (`npm run bench:stats`) turns an A/B record into a **paired**
+  analysis: median paired difference, deterministic bootstrap 95 % CI, and an exact
+  two-sided sign test. The published tables in `BENCHMARK.md` are its output, which is why
+  the earlier unpaired arm-median deltas (−6.9 % / −12.6 % combat) were withdrawn: 15
+  interleaved pairs support the menu claim (p = 0.001) but not the combat magnitude.
+- `benchmarks/ab-43246bf-final.json` and `benchmarks/ab-0ad2406-pool.json` replace the
+  5-rep records (both now carry per-rep values); the gate file
+  `benchmarks/canvas-baseline.json` is re-recorded from `43246bf` with the seed stated in
+  its config block.
 
 ### Tests
-- Six new regression checks (66–69): draw-call budgets for weather/minimap/menu,
+- Seven new regression checks (66–70): draw-call budgets for weather/minimap/menu,
   minimap bake invalidation, `isOnScreen`↔`vis` formula parity, bullet trail-point
   pooling, low-health vignette gradient caching. All five **fail on the pre-change
   bundle** (`node test/neon-purge.js /tmp/base43.html` → 81/86 with exactly these
@@ -208,7 +220,7 @@ outputs stay equal.
   sensitivity-checked (removing either fix fails the matching test).
 - New (test 69): a bullet released twice must enter the pool once, and the
   whole-list reset must return bullets and trail records to the pools. It **fails on
-  the immediately-preceding bundle** (`86/87`), proving the guard is what makes it
+  the immediately-preceding bundle** (`87/88`), proving the guard is what makes it
   pass, and it asserts `poolAliasing()` is 0 for all three pools.
 - Check 68b (trail history) had to forget previous bullet positions when a bullet
   dies: with objects genuinely recycled inside one run, a stale entry from a dead
@@ -220,7 +232,7 @@ outputs stay equal.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 87 unit checks total (81 before the canvas draw-call budget guards).
+- 88 unit checks total (81 before the canvas draw-call budget and pool guards).
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

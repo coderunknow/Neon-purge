@@ -2566,6 +2566,71 @@ test('a double release cannot put the same object in a pool twice', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 70. The paired A/B analysis (scripts/ab-stats.js) must be correct, because the
+//     performance claims in BENCHMARK.md are computed by it and nothing else checks
+//     them. Two bugs were found here while writing it: a two-sided sign test built
+//     from the WRONG tail (it returned p = 1.0 for a 14/15 result that is p ≈ 0.001),
+//     and pct() in bench.js dividing by a signed baseline, which inverted the
+//     better/worse label for heap growth. Both are asserted numerically below.
+// ---------------------------------------------------------------------------
+test('the paired A/B statistics are exact, and the published record is consistent', () => {
+  const stats = require('../scripts/ab-stats');
+  const { signTest, median, bootstrapMedianCI, analyse } = stats;
+  assert(median([3, 1, 2]) === 2, 'odd median');
+  assert(median([4, 1, 3, 2]) === 2.5, 'even median averages the middle pair');
+  // Exact binomial tails: 14 of 15 agreeing pairs is p = 2*(15+1)/2^15, and a coin-flip
+  // split must never look significant.
+  const strong = signTest(14, 15);
+  assert(Math.abs(strong.p - 2 * 16 / 32768) < 1e-12, 'two-sided p for 14/15 = ' + strong.p);
+  assert(strong.p < 0.01, 'a 14/15 sweep is significant, got p=' + strong.p);
+  assert(signTest(8, 15).p === 1, 'a 8/15 split must not be significant, got p=' + signTest(8, 15).p);
+  assert(signTest(15, 15).p < 0.001, 'a clean sweep is highly significant');
+  assert(signTest(0, 0).p === 1, 'no pairs, no evidence');
+
+  const shift = [-2, -1, -3, -1.5, -2.5, -0.5, -4, -2.2];
+  const ci = bootstrapMedianCI(shift, 2000, 20261210);
+  assert(ci[1] < 0, 'a constant improvement must have its whole CI below zero, got ' + ci.join(','));
+  const ci2 = bootstrapMedianCI(shift, 2000, 20261210);
+  assert(ci[0] === ci2[0] && ci[1] === ci2[1], 'the bootstrap interval is deterministic (fixed seed)');
+
+  // bench.js pct(): a negative baseline must not flip the verdict. Heap growth going
+  // from -2.95 MB to -3.91 MB is LESS net allocation, i.e. better.
+  const { pct } = require('../scripts/bench');
+  assert(/better\)$/.test(pct(-2.95, -3.91, true)), 'negative-baseline improvement labelled better: ' + pct(-2.95, -3.91, true));
+  assert(/worse\)$/.test(pct(-2.95, -1.0, true)), 'negative-baseline regression labelled worse: ' + pct(-2.95, -1.0, true));
+  assert(/better\)$/.test(pct(1186.8, 817.4, true)), 'positive case still works');
+  assert(pct(0, 1, true).indexOf('n/a') === 0, 'zero baseline is reported as n/a, not infinity');
+
+  // The committed record: structure, provenance and internal consistency. Specific
+  // verdicts are NOT asserted (a re-run on different hardware may legitimately change
+  // them), but a significant flag must always agree with its own confidence interval.
+  const fs = require('fs');
+  const file = '../benchmarks/ab-43246bf-final.json';
+  if (!fs.existsSync(require('path').join(__dirname, file))) return; // record not shipped in this checkout
+  const out = analyse(JSON.parse(fs.readFileSync(require('path').join(__dirname, file), 'utf8')));
+  assert(out.pairs >= 5, 'the published record must hold repetitions to pair, got ' + out.pairs);
+  assert(out.seed === 20261210, 'the record must state the PRNG stream it was measured on, got ' + out.seed);
+  for (const name of Object.keys(out.metrics)) {
+    const m = out.metrics[name];
+    assert(isFinite(m.medianPairedDiff) && isFinite(m.ci95[0]) && isFinite(m.ci95[1]), name + ': finite statistics');
+    assert(m.pValue >= 0 && m.pValue <= 1, name + ': p in [0,1]');
+    // significance is defined by the p-value, and the CI is an independent statement:
+    // they must be reported separately rather than collapsed (the first version of this
+    // check demanded they agree, which is simply false for a tight-CI / 11-of-15 case).
+    assert(m.significant === (m.pValue < 0.05), name + ': significance must equal p < 0.05');
+    const excludesZero = m.ci95[1] < 0 || m.ci95[0] > 0;
+    if (m.significant || excludesZero) {
+      assert(/better|worse/.test(m.verdict), name + ': a non-noise result must name its direction: ' + m.verdict);
+      assert((m.medianPairedDiff < 0) === m.verdict.startsWith('better'), name + ': verdict direction must match the median diff');
+    } else {
+      assert(m.verdict === 'within noise', name + ': a CI straddling zero with an even split must read as noise, got ' + m.verdict);
+    }
+    assert((m.medianPairedDiff < 0) === (m.candidateBetterIn > m.nNonTied - m.candidateBetterIn) || m.candidateBetterIn * 2 === m.nNonTied,
+      name + ': the median direction must agree with the pair count');
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

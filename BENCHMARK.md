@@ -51,88 +51,112 @@ Record: `benchmarks/ab-e3d238a-vs-candidate.json`.
 
 Exact (no noise) DOM-op counters per combat frame: **4.03 → 4.03** (classList 1.00, style/text writes 3.03, others 0).
 
-## Result: frozen baseline `43246bf` vs. draw-call-optimised candidate (this branch)
+## Result: frozen baseline `43246bf` vs. this branch
 
-The previous comparison above was a string-only change. This branch changes render
-code, so it was measured twice: by the **canvas draw-call counter** (exact op
-counts; combat reproducible to 0.000, menu to ~1 %) and by the timing harness
-(wall clock, seeded and interleaved, ±12 % noise floor — see the A/A control).
-
-Provenance of the baseline — never an arbitrary or outdated file:
+### Provenance — never an outdated or arbitrary file
 
 ```bash
 git show 43246bf9fcf9fe83d25764989cf5d84465d85c51:index.html > /tmp/np/base43.html
 sha256sum /tmp/np/base43.html   # 13dd44cbf21cb0c56c1b2300efa8eca29ca5fd6876cba5213ff0a09058672232
 ```
 
-Both arms: same harness, same `--seed 20261210`, same pinned weather (`rain`),
-same level (36 walls, 10 enemies, 360 m), same dismissal of level-up panels.
-Records: `benchmarks/canvas-43246bf.json`, `benchmarks/canvas-candidate.json`,
-`benchmarks/ab-43246bf-seeded.json` (+ `ab-43246bf-seeded.log`).
+The baseline commit is the one this branch was cut from; it was frozen and verified
+before any render change was made (`npm run ci` green on it). Candidate measured at
+`index.html` sha256 `11297761e645…`.
 
-### Canvas draw calls per frame (primary evidence)
+| Record | Arm | Notes |
+|---|---|---|
+| `benchmarks/canvas-43246bf.json` | draw calls, baseline | `--commit 43246bf9…` |
+| `benchmarks/canvas-candidate.json` | draw calls, candidate | same config, same seed |
+| `benchmarks/canvas-baseline.json` | the CI gate file | recorded from `43246bf` (not from any intermediate tree) |
+| `benchmarks/ab-43246bf-final.json` | 15 interleaved timing reps | `seed 20261210`, per-rep values stored |
+| `benchmarks/ab-0ad2406-pool.json` | 15 reps vs the *immediately preceding* verified commit | isolates the pool work |
+| `benchmarks/ab-43246bf-seeded.json` | earlier 5-rep run | superseded by `ab-43246bf-final.json` |
 
-Exact counters, seeded stream, 120 menu + 180 combat frames. Mean of two
-independent runs per arm; the run-to-run spread was 0.000 on every combat
-bucket and 0.1-1.1 % on the menu buckets (the menu sky transition reads
-wall-clock elapsed time, so its refresh phase is not pinned — that residual is
-why `scripts/canvas-ops.js` keeps a slack factor instead of demanding equality).
+Shared config for both arms of every run: `menuFrames 300 · combatFrames 600 ·
+cycles 15 · stepMs 16 · warmup 60 · mode classic · difficulty hard · seed 20261210`
+(draw-call records: `menuFrames 120 · combatFrames 180 · rampFrames 900 ·
+stepMs 1000/60 · weather pinned to rain`). Census verified identical in both arms
+(4 enemies, 1 bullet, 36 walls; DOM 4.03 ops/frame).
+
+### Canvas draw calls per frame — exact counters (primary evidence)
+
+`npm run test:canvas`, 120 menu + 180 combat frames, no timing involved.
 
 | Bucket | Baseline combat | Candidate combat | Δ | Baseline menu | Candidate menu | Δ |
 |---|---:|---:|---:|---:|---:|---:|
-| TOTAL | 1186.79 | 817.41 | **-31.1 %** | 505.77 | 338.48 | **-33.1 %** |
-| path | 518.30 | 421.30 | -18.7 % | 85.00 | 219.23 | **+157.9 %** |
-| draw | 256.88 | 121.88 | **-52.6 %** | 155.76 | 60.25 | **-61.3 %** |
-| style | 356.87 | 219.49 | **-38.5 %** | 255.02 | 49.00 | **-80.8 %** |
-| gradient | 4.01 | 0.01 | **-99.9 %** | 2.00 | 2.00 | 0 % |
-| transform | 19.21 | 23.21 | +20.8 % | 0.00 | 0.00 | n/a |
-| blit | 24.13 | 25.13 | +4.1 % | 0.00 | 0.00 | n/a |
+| TOTAL | 1186.79 | 817.41 | **−31.1 %** | 509.73 | 336.89 | **−33.9 %** |
+| draw | 256.88 | 121.88 | **−52.6 %** | 157.08 | 60.25 | **−61.6 %** |
+| style | 356.87 | 219.49 | **−38.5 %** | 257.65 | 49.00 | **−81.0 %** |
+| gradient | 4.006 | 0.006 | **−99.9 %** | 2.00 | 2.00 | 0 % |
+| path | 518.30 | 421.30 | −18.7 % | 85.00 | 217.64 | **+156.0 %** |
+| transform | 19.21 | 23.21 | **+20.8 %** | 0.00 | 0.00 | n/a |
+| blit | 24.13 | 25.13 | **+4.1 %** | 0.00 | 0.00 | n/a |
 | canvasAllocs | 0.006 | 0.006 | 0 % | 0.00 | 0.00 | n/a |
 
-Stated plainly instead of buried: the menu `path` bucket **triples**. That is the
-deliberate cost of batching the starfield — `bgx.rect()` per star (1 path op, no
-per-star style/draw write) replaces one `fillStyle` + one `globalAlpha` + one
-`fillRect` per star. It buys -80.8 % style and -61.3 % draw, so the menu total
-still falls 33.1 %, and path-only ops are the cheapest class in the bucket. The
-combat `transform` +20.8 % and `blit` +4.1 % are the minimap bake's save/restore
-and one blit per bake frame; they are small in absolute terms (4 and 1 ops/frame)
-and are traded against the -52.6 % draw reduction.
+Reproducibility of these counters, measured rather than assumed: two independent runs
+of the same bundle agreed to **0.000 on every combat bucket** and to **0.1–1.1 % on the
+menu buckets** (the menu sky advances on wall-clock elapsed time, so its
+repaint-on-every-3rd-frame phase is not pinned by the seed). The gate's per-bucket
+slack exists for that residual; it is not tolerance for sloppiness.
 
-Limitation of this proxy, stated rather than hidden: jsdom does not rasterise, so
-op **counts** are exact but op **costs** are not measured. The path-vs-draw trade
-is justified by total op count (293 → 233 per frame either way is not the point —
-batching puts 200 sub-rects through **one** raster command instead of 200) and by
-standard Canvas practice, not by a measurement this harness can make. A
-browser-side profile remains an open item in `docs/AUDIT.md` §4.
+Adverse buckets, explained rather than omitted:
 
-### Frame time (jsdom wall clock, 5 interleaved reps, seeded, same census)
+- **menu `path` +156 %** — batching the starfield turns one `fillStyle` +
+  one `globalAlpha` + one `fillRect` per star into one `rect()` per star plus one
+  `fill()` per non-empty bucket. Path accumulation is the cheapest class in the bucket
+  set and the menu total still falls 33.9 %.
+- **combat `transform` +20.8 %, `blit` +4.1 %** — 4 and 1 extra ops/frame from the
+  minimap bake's `save/restore` and its single blit, traded against 135 fewer draws.
 
-| Metric | Baseline median | Candidate median | Δ median | Baseline best | Candidate best | Δ best |
-|---|---:|---:|---:|---:|---:|---:|
-| Boot (ms) | 414.42 | 432.84 | +4.4 % | 397.13 | 386.82 | **-2.6 %** |
-| Menu mean (ms) | 0.171 | 0.131 | **-23.3 %** | 0.163 | 0.086 | **-47.5 %** |
-| Combat mean (ms) | 0.416 | 0.387 | **-6.8 %** | 0.406 | 0.355 | **-12.6 %** |
-| Combat p95 (ms) | 0.721 | 0.689 | **-4.4 %** | 0.716 | 0.607 | **-15.3 %** |
-| Combat p99 (ms) | 2.863 | 2.999 | +4.8 % | 2.300 | 2.392 | +4.0 % |
-| Cycle mean (ms) | 16.949 | 16.279 | **-3.9 %** | 16.326 | 15.186 | **-7.0 %** |
-| Heap growth / cycle (MB) | 8.27 | 8.51 | +2.9 % | -3.29 | -3.07 | n/a |
-| Combat frames > 16.67 ms | 0 | 0 | n/a | n/a | n/a | n/a |
-| DOM ops / frame (exact) | 4.03 | 4.03 | 0.0 % | n/a | n/a | n/a |
+### Frame time — 15 interleaved, seeded reps, paired analysis
 
-Reading it against the noise floor below (A/A control moves ±12 % on these same
-metrics): **menu mean -23.3 % is the only timing difference clearly outside the
-floor**. Combat mean -6.8 %, p95 -4.4 % and cycle -3.9 % agree in direction with
-the exact -31.1 % draw-call reduction but are individually inside the floor, so
-they are supporting evidence, not proof. Boot +4.4 % median / -2.6 % best,
-combat p99 +4.8 % and heap +2.9 % are all inside the floor too and are reported
-as **inconclusive, not as regressions**; nothing is claimed for them.
+`node scripts/ab-stats.js benchmarks/ab-43246bf-final.json`. Reps alternate
+baseline/candidate in fresh child processes, so each pair sees the same machine state;
+the analysis is the *paired* difference, not a comparison of two medians.
+
+| Metric | Baseline | Candidate | Δ | Median paired diff | 95 % CI | Candidate better in | p | Verdict |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| Boot (ms) | 444.83 | 456.10 | +2.5 % | −3.411 | [−10.86, +30.87] | 8/15 | 1.000 | **within noise** |
+| Menu mean (ms) | 0.179 | 0.137 | −23.1 % | −0.037 | [−0.055, −0.016] | **14/15** | **0.0010** | **IMPROVED** |
+| Combat mean (ms) | 0.448 | 0.419 | −6.5 % | −0.037 | [−0.059, −0.006] | 11/15 | 0.119 | better (CI only) |
+| Combat p95 (ms) | 0.839 | 0.723 | −13.9 % | −0.065 | [−0.142, +0.014] | 10/15 | 0.302 | within noise |
+| Combat p99 (ms) | 2.684 | 2.710 | +1.0 % | +0.123 | [−0.176, +0.358] | 6/15 | 0.607 | within noise |
+| Cycle mean (ms) | 17.99 | 18.11 | +0.7 % | +0.258 | [−1.105, +0.577] | 6/15 | 0.607 | within noise |
+| Heap growth (MB) | 11.29 | 11.10 | −1.7 % | −0.221 | [−0.590, +6.203] | 9/15 | 0.607 | within noise |
+| Combat frames > 16.67 ms | 0 | 0 | — | — | — | — | — | equal |
+| DOM ops / frame | 4.03 | 4.03 | 0.0 % | 0 | — | — | — | equal |
+
+What is claimed: **menu frame time −23.1 % (14 of 15 pairs, p = 0.001, CI excludes
+zero)** and **31–34 % fewer canvas calls per frame** (exact counters).
+What is *not* claimed, despite the arm medians suggesting it: combat mean/p95, cycle
+mean, boot time and heap growth. For combat mean the CI excludes zero but the sign test
+does not reach 0.05 (11/15), so it is reported as "better (CI only)" and nothing more.
+Boot looks +2.5 % worse on arm medians and −3.4 ms better on paired medians — the
+honest reading is that this harness cannot resolve boot time, which is consistent with
+the A/A control below (±12 %).
+
+### Cost of the work
+
+| | `43246bf` | `0ad2406` | this branch |
+|---|---:|---:|---:|
+| `index.html` (bytes) | 635,304 | 649,854 | 655,678 |
+| `gzip -9` (bytes) | 181,947 | 187,446 | 189,629 |
+
+Cumulative **+20,374 raw (+3.2 %)**, **+7,683 gzipped (+4.2 %)** — caches, buckets,
+probes and tests. The same-size effect is why boot is not claimed as faster: the
+uncompressed file that a phone must parse grew by 3.2 %, and the harness cannot resolve
+whether the 31 % draw-call reduction outweighs that at boot (it does at menu steady
+state, where the reduction is directly measured).
 
 ### Regression proof
 
-`node test/neon-purge.js /tmp/np/base43.html` → **81/86**: exactly the five new
-checks (draw-call budgets, minimap bake invalidation, culling parity, trail-point
-pooling, low-health gradient cache) fail on pre-change code and pass on this
-branch. The other 81 pass on both, so none of them were written to fit the change.
+`node test/neon-purge.js /tmp/np/base43.html` → the six new checks (draw-call budgets,
+minimap bake invalidation, culling parity, trail pooling, vignette gradient cache,
+pool-release idempotence) fail on pre-change code and pass here; the other 82 pass on
+both trees, so none were fitted to the change. Test 70 additionally pins the analysis
+tool itself, and was caught by its own first assertion (it had demanded that the CI and
+the sign test always agree — false, and the record proves it).
 
 ## A/A control (noise floor)
 
@@ -183,16 +207,38 @@ release putting one object in the pool twice) and stop a whole-list drop from
 throwing away ~40 reusable bullets per evacuation. The wall-clock A/B for this step
 is inside the noise floor and is reported as inconclusive.
 
+## Verdict (incremental: the pool work only)
+
+`node scripts/ab-stats.js benchmarks/ab-0ad2406-pool.json` — 15 interleaved seeded
+pairs against the immediately preceding verified commit (`0ad2406`, sha256
+`2f3d3451b796…`), so this isolates the pool/release changes from the render changes.
+
+| Metric | Baseline | Candidate | Median paired diff | 95 % CI | Better in | p | Verdict |
+|---|---:|---:|---:|---|---:|---:|---|
+| Heap growth (MB/cycle) | 11.38 | 10.74 | −0.744 | [−3.695, −0.274] | **12/15** | **0.035** | **IMPROVED** |
+| Combat mean (ms) | 0.457 | 0.418 | −0.035 | [−0.077, +0.026] | 10/15 | 0.302 | within noise |
+| Combat p95 (ms) | 0.822 | 0.744 | −0.106 | [−0.190, +0.047] | 10/15 | 0.302 | within noise |
+| Boot (ms) | 441.05 | 437.83 | +8.07 | [−36.15, +30.42] | 6/15 | 0.607 | within noise |
+
+The one metric that moves significantly is the one the change is about: net allocation
+per run cycle. The frame-time numbers point the same way but do not reach significance,
+so no speed claim is made for the pool work — the allocation counters and the correctness
+invariants are the claim.
+
 ## Verdict (this branch — render hot path)
 
-- Claimed: **fewer canvas operations per frame** — combat -31.1 %, menu -33.1 %
-  (exact counters, seeded, two runs per arm, 0.000/≈1 % spread) at identical DOM
-  churn (4.03 ops/frame) and an identical entity census (4 enemies / 1 bullet /
-  36 walls in both arms).
-- Claimed: **menu frame time -23.3 % median / -47.5 % best**, outside the A/A
-  noise floor.
-- Not claimed: boot time, combat p99, heap growth, and the absolute combat mean
-  improvement — all inside the ±12 % wall-clock floor on this 2-vCPU box.
+- Claimed: **fewer canvas operations per frame** — combat −31.1 %, menu −33.9 %
+  (exact counters, seeded, at identical DOM churn 4.03 ops/frame and an identical
+  entity census: 4 enemies / 1 bullet / 36 walls in both arms).
+- Claimed: **menu frame time −23.1 %**, because the paired analysis supports it
+  (candidate better in 14 of 15 interleaved reps, p = 0.001, bootstrap CI of the
+  median difference [−0.055, −0.016] excludes zero).
+- Claimed for the pool step: **net heap growth per run cycle −0.74 MB** (12/15 pairs,
+  p = 0.035) plus the exact allocation counters.
+- Not claimed: combat mean/p95/p99 magnitudes, cycle mean, boot time — the sign test
+  does not separate them from this machine's noise, and the earlier draft of this
+  document quoted −6.9 % / −12.6 % from a 5-rep unpaired read that the 15-rep paired
+  run does not support.
 - The gate that protects this is `npm run test:canvas`, which compares against
   `benchmarks/canvas-baseline.json` (recorded from `43246bf9…`, the exact commit
   this branch was cut from) with per-bucket slack.

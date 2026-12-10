@@ -17,7 +17,8 @@
     "check:version": "node scripts/check-version.js",
     "audit": "npm audit --audit-level=moderate",
     "ci": "npm run lint && npm run check:sync && npm run smoke && npm test && npm run test:perf && npm run test:canvas && npm run bench:check && npm run build && npm run check:version",
-    "test:canvas": "node scripts/canvas-ops.js"
+    "test:canvas": "node scripts/canvas-ops.js",
+    "bench:stats": "node scripts/ab-stats.js"
   },
   "engines": {
     "node": ">=20"

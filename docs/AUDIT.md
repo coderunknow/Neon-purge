@@ -56,7 +56,7 @@ could not be verified is listed under **Blockers** instead of being claimed.
 - `scripts/bench-gate.js`: `--update` records commit and config.
 - `scripts/bench-boot.js`: interleaved in-process boot micro-benchmark (new).
 - `benchmarks/baseline.json`: re-frozen with provenance. Records: `benchmarks/ab-e3d238a-vs-candidate.json` (final A/B), `benchmarks/aa-control-e3d238a.json` (A/A noise floor), `benchmarks/boot-ab-inprocess.json`.
-- Docs: README, ROADMAP, CONTRIBUTING, docs/TESTING.md (87 checks), CHANGELOG `[Unreleased]`, BENCHMARK.md, this file. `AUDIT_PLAN.md` (scratch) removed.
+- Docs: README, ROADMAP, CONTRIBUTING, docs/TESTING.md (88 checks), CHANGELOG `[Unreleased]`, BENCHMARK.md, this file. `AUDIT_PLAN.md` (scratch) removed.
 
 ## 3b. Second pass — render hot path (this turn)
 
