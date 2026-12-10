@@ -36,6 +36,8 @@ jobs:
         run: npm ci
       - name: Static lint
         run: npm run lint
+      - name: Chromium benchmark script syntax
+        run: npm run check:browser-bench
       - name: Structural smoke checks
         run: npm run smoke
       - name: Automated test suite

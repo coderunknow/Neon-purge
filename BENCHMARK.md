@@ -2,15 +2,94 @@
 
 ## Scope (read first)
 
-These are **headless jsdom + Node proxy benchmarks**. They measure game-logic cost
-per frame, the DOM-API work per frame, boot time and heap behaviour. They are
-**not** browser FPS, paint, GPU, input-latency or battery numbers. Browser metrics
-need the Playwright E2E job on GitHub Actions; this sandbox cannot run browsers
-(the browser CDN is blocked).
+Most archived results below are **headless jsdom + Node proxy benchmarks**. They
+measure game-logic cost per frame, DOM-API work, boot time and heap behaviour. They
+are **not** browser FPS, paint, GPU, input-latency or battery numbers. A separate
+Playwright/Chromium harness is documented below; its current reports were collected
+headless in the shared sandbox and are not a physical-desktop baseline.
 
 Hot-path CPU is noisy on the shared 2-vCPU sandbox. An A/A control (below) shows
-that identical code moves by up to ±12 % between runs, so **only differences larger
-than that floor should be read as signal**.
+that identical code can move by up to ±12 % between runs, so small proxy timing
+differences are not a trustworthy signal.
+
+## Chromium rAF measurements — headless sandbox only, not a desktop baseline
+
+`scripts/browser-bench.js` runs the game in real Chromium via Playwright. `fixed`
+mode measures synchronous game-loop callback CPU under virtual 60 Hz timestamps;
+`live` mode records native game-loop rAF callback intervals and callback CPU. Those
+rAF timestamps are **not compositor-presented FPS telemetry**. `--headed` launches a
+visible browser and records screen/viewport, focus, device-pixel-ratio, and WebGL
+renderer information when available, so a user can collect an on-screen timing run
+on a real desktop. No headed physical-desktop run is available from this sandbox.
+
+The saved browser reports are all **headless Chromium 158.0.8127.0** in the shared
+sandbox (Intel Xeon @ 2.60 GHz, two logical cores). They must not be used to set a
+desktop FPS or frame-time target:
+
+| Report | Comparison | Key result |
+|---|---|---|
+| `benchmarks/chromium-live-aa-5fe4511-stable-4enemy.json` | 15-pair A/A, frozen parent against itself | Combat rAF p95/p99 medians were 16.8/33.4 ms in both arms; callback p99 showed a nominal +0.2 ms difference (95% CI +0.1…+0.5, 3/15 candidate wins, p=0.0352). Treat this as an A/A noise warning. |
+| `benchmarks/chromium-live-ab-5fe4511-861896-4enemy.json` | 15 interleaved pairs, parent `5fe4511` vs PR `861896` | Combat rAF p95/p99 medians were 16.8/33.4 ms in both; callback p95 was 1.1 ms in both and p99 was 1.8 vs 1.9 ms (paired +0.1 ms, 95% CI −0.3…+0.4, p=0.7905). No detectable A/B performance difference. |
+| `benchmarks/chromium-aa-5fe4511.json`, `benchmarks/chromium-ab-5fe4511-861896.json` | Fixed-step Chromium A/A and A/B | Synchronous callback CPU only; not native rAF or display cadence. Both were inconclusive. |
+
+In the live A/B, the median fraction of combat intervals over 17 ms was 4.68% in both
+arms; over 33.3 ms it was 1.67% baseline vs 1.34% candidate. The paired rAF-p95 CI is
+very wide (about −16.5…+16.5 ms) because the tail percentile jumps between roughly
+16.8 ms and 33.3 ms in some repetitions; do not overinterpret that percentile.
+
+The paired A/B reports compare the frozen PR-head HTML input (SHA-256
+`f77067ad2f8310b747684a5f3b104281695493b9081bcf5e59322db9bee66704`) with the
+frozen parent. The current review-fixed assembled tree has a different input hash
+(`29ad694ba98b16f60470e1304cf3646c76ca0268a7ea49b917cf146e39fece67`), so those
+reports are specifically about the recorded PR-head artifacts, not this updated
+working-tree build.
+
+The live workload uses natural in-game spawns, at least four normal enemies plus a
+boss, Hard Classic, rain, and waits for adaptive low-quality mode to clear before
+sampling. Full per-run metrics, exact HTML SHA-256 values, browser errors, environment,
+configuration, and paired statistics are in the JSON reports. A post-harness smoke on
+the same Chromium executable identified its WebGL renderer as SwiftShader; the older
+v2 reports predate per-run renderer metadata. The earlier exploratory eight-enemy live
+A/A (`chromium-live-aa-5fe4511.json`) sampled during adaptive low-quality mode and is
+not used for comparison.
+
+### Reproduce a desktop headed timing run
+
+Run these commands **on the physical desktop being measured**, with the game window
+foregrounded, the machine idle and plugged in, and the intended Chromium executable
+selected. Headed A/B opens a fresh browser process for every arm and repetition. Use
+an environment-equivalent command on Windows PowerShell/cmd:
+
+```bash
+npm ci
+npm run assemble
+export NP_CHROMIUM_EXECUTABLE="/path/to/installed/chrome-or-chromium"
+export NP_CHROMIUM_ARGS='[]'
+
+# Repeatability/noise control: candidate HTML in both arms.
+npm run bench:browser -- --mode live --headed --ab index.html index.html \
+  --repeat 15 --enemy-count 4 --scene-warmup-ms 1000 --seed 20261210 \
+  --json benchmarks/chromium-desktop-aa.json
+npm run bench:browser:stats -- benchmarks/chromium-desktop-aa.json \
+  --json benchmarks/chromium-desktop-aa-stats.json
+
+# Freeze the parent exactly; then compare it with the current assembled candidate.
+git show 5fe4511c34f1d845b790c37e71d28b79c08b54b7:index.html > /tmp/neon-purge-parent.html
+npm run bench:browser -- --mode live --headed \
+  --ab /tmp/neon-purge-parent.html index.html \
+  --repeat 15 --enemy-count 4 --scene-warmup-ms 1000 --seed 20261210 \
+  --baseline-commit 5fe4511c34f1d845b790c37e71d28b79c08b54b7 \
+  --json benchmarks/chromium-desktop-ab.json
+npm run bench:browser:stats -- benchmarks/chromium-desktop-ab.json \
+  --json benchmarks/chromium-desktop-ab-stats.json
+```
+
+Only pass a candidate commit flag if the measured `index.html` is exactly that commit;
+the report always records the target's SHA-256. Capture the A/A first and review its
+spread before reading A/B differences. The A/B report is a main-thread callback/rAF
+scheduling comparison, not proof of compositor-presented frames or GPU performance.
+A measurable performance target remains **undecided** until a stable desktop A/A and
+a headed baseline on the target hardware are available.
 
 ## Method (`scripts/bench.js`)
 
@@ -79,9 +158,9 @@ baseline input with `git show 5fe4511c34f1d845b790c37e71d28b79c08b54b7:index.htm
 | Run-start cycle mean (ms) | 20.041 | 18.010 | −10.1% | −2.356 [−3.190, −1.936] | 0.0010 | 18.134766 → 17.272379 (better) |
 | Heap growth (MB) | 7.782 | 3.920 | −49.6% | −4.163 [−4.839, −3.068] | 0.0010 | 7.314 → −6.686 (not trusted; see A/A) |
 
-Interpretation: the run-start/stop cycle proxy is the only runtime timing result
+Interpretation: the run-start timing proxy is the only runtime timing result
 supported by the paired test (14/15 pairs; p=0.001; seven-metric Bonferroni p=0.007).
-It measures jsdom run-start/stop work, not browser FPS. Although the heap A/B is
+It measures jsdom run-start and simulated-frame work, not browser FPS. Although the heap A/B is
 nominally significant, the identical-code A/A control shows the same directional
 shift, so heap growth is order/GC-confounded and is not a candidate improvement. The
 combat p95/p99 medians and best-of-run values are adverse but statistically
@@ -344,7 +423,8 @@ invariants are the claim.
 GC 10.2 % · `render` 5.0 % · `glow` 2.6 % · `drawMenuSky` 2.5 % (menu) · `update` ~3.5 % combined ·
 jsdom internals the rest. No single dominant game hotspot. Glow sprite cache: **0.04**
 canvas allocations per combat frame (no thrash). A macro-optimization would need
-browser-level measurement, which is not available in this sandbox.
+physical-desktop frame-presentation measurements; this sandbox only has headless
+Chromium proxies, which cannot supply that baseline.
 
 ## Reproduce
 

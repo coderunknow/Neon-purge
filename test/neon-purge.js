@@ -2076,6 +2076,7 @@ test('restoring hostile quest data uses canonical content and safe DOM text', ()
   try {
     desktopStartRun(w, d);
     const snap = w.__npQA.buildRunSnapshot();
+    snap.waveNum = 100000000; // force all generated replacement/refill rewards past the restore limits
     snap.questSystem = {
       main: { id: 'kill_any', type: 'kill', target: 'any', total: 1, progress: 1, completed: true, main: true, title: '<img id="npQuestXss" src=x>', reward: { xp: 1e100, mats: { bolt: 1e100 } } },
       side: [
@@ -2102,9 +2103,39 @@ test('restoring hostile quest data uses canonical content and safe DOM text', ()
     assert(restoredQuestState.completed === 10000 && restoredQuestState.nextId === 0, 'quest counters are bounded and invalid counters reset');
     assert(restoredQuestState.side.length === 2 && !restoredQuestState.side.some((q) => q.id === 'not-a-quest'), 'unknown saved quest IDs are discarded and the side list is replenished');
     assert(!Object.prototype.hasOwnProperty.call(restoredQuestState.side[0].reward.mats, 'not_a_material'), 'unknown reward material IDs are discarded');
+    const restoredQuests = [restoredQuestState.main, ...restoredQuestState.side];
+    assert(restoredQuests.every((q) => q && q.total <= 10000 && Number.isFinite(q.reward.xp) && q.reward.xp <= 1000000), 'saved, generated, and replacement quests all obey total/XP restore limits');
+    assert(restoredQuests.every((q) => Object.values(q.reward.mats).every((amount) => Number.isFinite(amount) && amount <= 1000)), 'generated quest rewards obey the material restore limit');
     assert(!/1e\+100/i.test(d.getElementById('questWidget').textContent), 'untrusted reward magnitudes are never rendered raw');
   } finally {
     questDom.window.close();
+  }
+});
+
+test('quest restore defaults non-coercible numbers and normalizes generated rewards', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const snap = w.__npQA.buildRunSnapshot();
+    snap.waveNum = 100000000;
+    snap.questSystem = {
+      main: { id: 'kill_any', total: Symbol('total'), progress: Symbol('progress'), completed: false, main: true, reward: { xp: Symbol('xp'), mats: { bolt: Symbol('material') } } },
+      side: [],
+      completed: Symbol('completed'),
+      nextId: Symbol('nextId'),
+    };
+
+    assert(w.__npQA.restoreRunSnapshot(snap) === true, 'restore handles non-coercible saved numeric values without throwing');
+    const restored = w.__npQA.buildRunSnapshot().questSystem;
+    assert(restored.completed === 0 && restored.nextId === 0, 'malformed quest counters use safe defaults');
+    assert(restored.main.total === 10000 && restored.main.progress === 0, 'malformed quest progress defaults while generated total remains bounded');
+    assert(restored.main.reward.xp === 1000000 && !Object.prototype.hasOwnProperty.call(restored.main.reward.mats, 'bolt'), 'malformed reward fields fall back to bounded safe values');
+    const quests = [restored.main, ...restored.side];
+    assert(restored.side.length === 2, 'missing side quests are refilled during restore');
+    assert(quests.every((q) => Number.isFinite(q.reward.xp) && q.reward.xp <= 1000000 && q.total <= 10000), 'all generated restore quests obey XP and target limits');
+    assert(quests.every((q) => Object.values(q.reward.mats).every((amount) => Number.isFinite(amount) && amount <= 1000)), 'generated materials stay within restore limits');
+  } finally {
+    dom.window.close();
   }
 });
 
@@ -2726,6 +2757,43 @@ test('the paired A/B statistics are exact, and the published record is consisten
     assert((m.medianPairedDiff < 0) === (m.candidateBetterIn > m.nNonTied - m.candidateBetterIn) || m.candidateBetterIn * 2 === m.nNonTied,
       name + ': the median direction must agree with the pair count');
   }
+});
+
+test('live browser benchmark statistics keep units and paired-run semantics', () => {
+  const { analyze, signTestP } = require('../scripts/browser-bench-stats');
+  const run = (offset) => ({
+    menu: { frameInterval: { meanMs: 16.7 + offset, p95Ms: 16.8 + offset } },
+    combat: {
+      frameInterval: {
+        meanMs: 16.7 + offset,
+        p95Ms: 16.8 + offset,
+        p99Ms: 33.4 + offset,
+        over17Pct: 5 + offset,
+        over33_3Pct: 1 + offset,
+      },
+      callbackCpu: { p95Ms: 1 + offset, p99Ms: 2 + offset },
+    },
+  });
+  const report = {
+    generatedAt: '2026-12-10T00:00:00.000Z',
+    config: { mode: 'live', repetitions: 3 },
+    results: {
+      baseline: { sourceCommit: 'same', sha256: 'baseline', runs: [run(0), run(1), run(2)] },
+      candidate: { sourceCommit: 'same', sha256: 'candidate', runs: [run(-1), run(1), run(1)] },
+    },
+  };
+  const result = analyze(report);
+  const mean = result.metrics.find((metric) => metric.key === 'menu.frameInterval.meanMs');
+  const missedFrames = result.metrics.find((metric) => metric.key === 'combat.frameInterval.over17Pct');
+  assert(result.metrics.length === 9, 'the report analyzes every live timing and over-threshold metric');
+  assert(mean.unit === 'ms' && mean.medianPairedDifference === -1, 'timestamp changes are analyzed in milliseconds');
+  assert(mean.candidateWins === 2 && mean.ties === 1 && mean.twoSidedSignTestP === 0.5, 'sign test excludes ties and preserves the paired directions');
+  assert(missedFrames.unit === '%' && missedFrames.medianPairedDifference === -1, 'over-threshold changes remain percentage-point differences, not milliseconds');
+  assert(JSON.stringify(mean.bootstrap95CI) === JSON.stringify(analyze(report).metrics.find((metric) => metric.key === mean.key).bootstrap95CI), 'bootstrap CI is deterministic for the same report');
+  assert(signTestP([-1, 0, -1]) === 0.5, 'exact two-sided sign test uses the two non-tied pairs');
+  let mismatchRejected = false;
+  try { analyze({ ...report, config: { ...report.config, repetitions: 4 } }); } catch (_) { mismatchRejected = true; }
+  assert(mismatchRejected, 'the analyzer rejects a repetition count that disagrees with its paired run arrays');
 });
 
 // ---------------------------------------------------------------------------

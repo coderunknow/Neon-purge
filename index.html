@@ -4790,30 +4790,35 @@ function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{i
 function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
 function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main?25:12)*scale*(1+questSystem.completed*0.1));let mats={};if(scale>=1.5||questSystem.completed>=3){const tier=Math.random()<0.3?'rare':'common';if(tier==='rare'){const id=MAT_RARE[randi(0,MAT_RARE.length)];mats[id]=1;}else{const id=MAT_COMMON[randi(0,MAT_COMMON.length)];mats[id]=Math.max(1,Math.floor(scale*0.8));}}return{xp,mats};}
 const __NP_QUEST_RESTORE_LIMITS={completed:10000,nextId:1000000,total:10000,xp:1000000,material:1000};
+function __npRestoreNumber(value,fallback=NaN){
+  if(typeof value==='number')return Number.isFinite(value)?value:fallback;
+  if(typeof value!=='string'||value.trim()==='')return fallback;
+  const number=Number(value);return Number.isFinite(number)?number:fallback;
+}
+function __npCleanRestoredQuest(saved,main){
+  if(!saved||typeof saved!=='object'||Array.isArray(saved)||typeof saved.id!=='string'||!Object.prototype.hasOwnProperty.call(QUEST_POOL,saved.id))return null;
+  const def=QUEST_POOL[saved.id];if(!!def.main!==main)return null;
+  const requestedTotal=__npRestoreNumber(saved.total),calculatedTotal=calcQuestCount(def);
+  const fallbackTotal=Number.isFinite(calculatedTotal)&&calculatedTotal>0?Math.floor(calculatedTotal):1;
+  const total=Math.max(1,Math.min(__NP_QUEST_RESTORE_LIMITS.total,Math.floor(Number.isFinite(requestedTotal)&&requestedTotal>0?requestedTotal:fallbackTotal)));
+  const requestedProgress=__npRestoreNumber(saved.progress),progress=Number.isFinite(requestedProgress)?Math.max(0,Math.min(total,Math.floor(requestedProgress))):0;
+  const rewardRaw=saved.reward&&typeof saved.reward==='object'&&!Array.isArray(saved.reward)?saved.reward:{};
+  const rewardScale=questDiffScale(),safeScale=Number.isFinite(rewardScale)&&rewardScale>0?rewardScale:1;
+  const fallbackXpRaw=(def.main?25:12)*safeScale*(1+questSystem.completed*0.1);
+  const fallbackXp=Number.isFinite(fallbackXpRaw)?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.max(0,Math.floor(fallbackXpRaw))):__NP_QUEST_RESTORE_LIMITS.xp;
+  const requestedXp=__npRestoreNumber(rewardRaw.xp),xp=Number.isFinite(requestedXp)&&requestedXp>=0?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.floor(requestedXp)):fallbackXp;
+  const sourceMats=rewardRaw.mats&&typeof rewardRaw.mats==='object'&&!Array.isArray(rewardRaw.mats)?rewardRaw.mats:{},mats={};
+  for(const id of Object.keys(MATERIALS||{})){const amount=__npRestoreNumber(sourceMats[id]);if(Number.isFinite(amount)&&amount>0){const bounded=Math.min(__NP_QUEST_RESTORE_LIMITS.material,Math.floor(amount));if(bounded>0)mats[id]=bounded;}}
+  return{id:def.id,type:def.type,target:def.target,total,progress,completed:saved.completed===true,main,title:questTitle(def.id),reward:{xp,mats}};
+}
 function __npRestoreQuestSystem(raw){
   const source=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
-  const completed=Number(source.completed),nextId=Number(source.nextId);
+  const completed=__npRestoreNumber(source.completed,0),nextId=__npRestoreNumber(source.nextId,0);
   questSystem={main:null,side:[],completed:Number.isFinite(completed)?Math.max(0,Math.min(__NP_QUEST_RESTORE_LIMITS.completed,Math.floor(completed))):0,nextId:Number.isFinite(nextId)?Math.max(0,Math.min(__NP_QUEST_RESTORE_LIMITS.nextId,Math.floor(nextId))):0};
-  const cleanQuest=(saved,main)=>{
-    if(!saved||typeof saved!=='object'||Array.isArray(saved)||typeof saved.id!=='string'||!Object.prototype.hasOwnProperty.call(QUEST_POOL,saved.id))return null;
-    const def=QUEST_POOL[saved.id];if(!!def.main!==main)return null;
-    const requestedTotal=Number(saved.total),calculatedTotal=calcQuestCount(def);
-    const fallbackTotal=Number.isFinite(calculatedTotal)&&calculatedTotal>0?Math.floor(calculatedTotal):1;
-    const total=Math.max(1,Math.min(__NP_QUEST_RESTORE_LIMITS.total,Math.floor(Number.isFinite(requestedTotal)&&requestedTotal>0?requestedTotal:fallbackTotal)));
-    const requestedProgress=Number(saved.progress),progress=Number.isFinite(requestedProgress)?Math.max(0,Math.min(total,Math.floor(requestedProgress))):0;
-    const rewardRaw=saved.reward&&typeof saved.reward==='object'&&!Array.isArray(saved.reward)?saved.reward:{};
-    const rewardScale=questDiffScale(),safeScale=Number.isFinite(rewardScale)&&rewardScale>0?rewardScale:1;
-    const fallbackXpRaw=(def.main?25:12)*safeScale*(1+questSystem.completed*0.1);
-    const fallbackXp=Number.isFinite(fallbackXpRaw)?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.max(0,Math.floor(fallbackXpRaw))):__NP_QUEST_RESTORE_LIMITS.xp;
-    const requestedXp=Number(rewardRaw.xp),xp=Number.isFinite(requestedXp)&&requestedXp>=0?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.floor(requestedXp)):fallbackXp;
-    const sourceMats=rewardRaw.mats&&typeof rewardRaw.mats==='object'&&!Array.isArray(rewardRaw.mats)?rewardRaw.mats:{},mats={};
-    for(const id of Object.keys(MATERIALS||{})){const amount=Number(sourceMats[id]);if(Number.isFinite(amount)&&amount>0)mats[id]=Math.min(__NP_QUEST_RESTORE_LIMITS.material,Math.floor(amount));}
-    return{id:def.id,type:def.type,target:def.target,total,progress,completed:saved.completed===true,main,title:questTitle(def.id),reward:{xp,mats}};
-  };
-  questSystem.main=cleanQuest(source.main,true)||generateQuest();
+  questSystem.main=__npCleanRestoredQuest(source.main,true)||__npCleanRestoredQuest(generateQuest(),true);
   const savedSide=Array.isArray(source.side)?source.side.slice(0,2):[];
-  questSystem.side=savedSide.map(q=>cleanQuest(q,false)).filter(Boolean);
-  while(questSystem.side.length<2){const side=generateSideQuest();if(!side)break;questSystem.side.push(side);}
+  questSystem.side=savedSide.map(q=>__npCleanRestoredQuest(q,false)).filter(Boolean);
+  while(questSystem.side.length<2){const side=__npCleanRestoredQuest(generateSideQuest(),false);if(!side)break;questSystem.side.push(side);}
   return questSystem;
 }
 function trackQuestEvent(type,payload){if(!questSystem)return;const advance=(q)=>{if(!q||q.completed)return;if(q.type!==type)return;if(type==='kill'){if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;else if(q.target==='elite'&&payload.elite)q.progress++;else if(q.target==='miniboss'&&payload.miniboss)q.progress++;else if(q.target==='boss'&&payload.boss)q.progress++;else if(q.target==='skill'&&payload.skill)q.progress++;}else if(type==='dash'){if(q.target==='use'&&payload.use)q.progress++;if(q.target==='hit'&&payload.hit)q.progress++;}else if(type==='skill_use'&&q.target==='any'){q.progress+=payload.count||1;}else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;else if(type==='craft'&&q.target===payload.recipe)q.progress++;else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;checkQuestComplete(q);};if(questSystem.main)advance(questSystem.main);questSystem.side.forEach(advance);updateQuestUI();}
@@ -4826,9 +4831,9 @@ function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.comp
 // checkQuestComplete(), so this must never re-award them.
 function __npReplaceCompletedQuest(q){
   if(!questSystem)return;
-  if(q&&q.main)questSystem.main=generateQuest();
+  if(q&&q.main)questSystem.main=__npCleanRestoredQuest(generateQuest(),true);
   else if(q)questSystem.side=questSystem.side.filter(x=>x!==q);
-  if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}
+  if(questSystem.side.length<2){const sq=__npCleanRestoredQuest(generateSideQuest(),false);if(sq)questSystem.side.push(sq);}
   updateQuestUI();
 }
 function updateQuestUI(){
