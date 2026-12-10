@@ -2,7 +2,7 @@
   "name": "neon-purge",
   "version": "1.0.0",
   "private": true,
-  "description": "NEON PURGE — fast-paced neon arena shooter (single-file HTML5 runtime)",
+  "description": "NEON PURGE \u2014 fast-paced neon arena shooter (single-file HTML5 runtime)",
   "scripts": {
     "test": "node test/neon-purge.js",
     "smoke": "node tests/smoke.mjs",
@@ -16,7 +16,8 @@
     "lint": "node scripts/lint.js",
     "check:version": "node scripts/check-version.js",
     "audit": "npm audit --audit-level=moderate",
-    "ci": "npm run lint && npm run check:sync && npm run smoke && npm test && npm run test:perf && npm run build && npm run check:version"
+    "ci": "npm run lint && npm run check:sync && npm run smoke && npm test && npm run test:perf && npm run test:canvas && npm run bench:check && npm run build && npm run check:version",
+    "test:canvas": "node scripts/canvas-ops.js"
   },
   "engines": {
     "node": ">=20"

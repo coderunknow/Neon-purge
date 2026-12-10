@@ -17,6 +17,74 @@
 - `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports **median** for every metric and **best-of-run** (minimum) for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn are median-only. Results JSON records the source commit, config, environment and target SHA-256.
 - `benchmarks/baseline.json` is now a frozen record with provenance (commit `e3d238a`, index.html SHA-256, config). The previous file had no commit or config and could not be traced to any code.
 
+### Performance (canvas draw calls, measured with `npm run test:canvas`)
+Six render hot-path changes, each verified against the frozen `43246bf` bundle by
+exact draw-call counters (combat -31.1 %, menu -33.1 % per frame; see
+`BENCHMARK.md`). None of them changes what is painted — the tests below assert the
+outputs stay equal.
+- **Border-wall gradients are cached** (`src/13-render.js`). Every framed wall
+  rebuilt a `createLinearGradient` + three colour stops on every frame it was on
+  screen: 4.006 gradient constructions per combat frame. The cache key is the
+  screen edge plus the wall length quantised to half-pixels, and the gradient is
+  painted in a translated space, so one `CanvasGradient` serves every frame at any
+  position. Measured 4.006 → 0.006 constructions/frame (-99.9 %); the probe is
+  `__npWallGradCacheSize()` and the cache is bounded (`WALL_GRAD_LIMIT = 24`) so a
+  long run cannot grow it without limit.
+- **The low-health vignette gradient is cached** (`src/13-render.js`): the stop
+  alphas are quantised to 1/64, so the full-viewport radial gradient is rebuilt
+  only when the pulse actually changes step, not every frame. Probe
+  `__npLowHpGradInfo()`.
+- **Weather particles are batched by bucket** (`src/02-math-grid-effects.js`):
+  rain/snow/embers accumulate into one path per colour-and-alpha bucket instead of
+  setting style + drawing per drop (~238 ops/frame under rain).
+- **The minimap bakes its static layer** (`src/08-view-input.js`): walls, grid and
+  boundary are painted into an offscreen canvas once per level and blitted, with
+  moving entities drawn on top. Invalidation key is `size|pad|scale|runId|walls`;
+  probe `__npMinimapBakeInfo()`.
+- **`isOnScreen` delegates to `vis`** (`src/11-collision-update.js`): the function
+  recomputed the same six-division culling test inline; it is now a call to the
+  cached-transform version, which is arithmetically identical (test 67 compares
+  both formulas over real movement frames and requires ≥500 probes).
+- **Trail points are pooled** (`src/06-economy-shop-pools.js`): bullet trail
+  records are recycled through a free list instead of allocating a new object every
+  few frames; the pool is observable via `__npTrailPoolSize()` and end-of-run
+  release returns records to it.
+- **Menu starfield is bucketed by colour/alpha** (`src/15-menu-meta-patches.js`):
+  160 stars used to cost one `fillStyle` + one `globalAlpha` + one `fillRect` each.
+  They now accumulate into 30 pre-allocated buckets and fill as one path per
+  non-empty bucket: menu `style` -80.8 %, menu `draw` -61.3 %. The cost, stated
+  with the win: menu `path` ops rise (each star is one `rect()` call) — see
+  `BENCHMARK.md` for the trade and why it is the cheaper class.
+- **Hoisted invariants in `render()`** (`src/13-render.js`): pickup colour/icon
+  literals and the decor palette became module constants, and the loop-invariant
+  `hw/hh/right/bottom` in `drawGrid` are computed once. Also fixes a latent
+  wrong fallback: a rare material's icon fell back to a common-material colour.
+
+### Tests
+- Five new regression checks (66–68c): draw-call budgets for weather/minimap/menu,
+  minimap bake invalidation, `isOnScreen`↔`vis` formula parity, bullet trail-point
+  pooling, low-health vignette gradient caching. All five **fail on the pre-change
+  bundle** (`node test/neon-purge.js /tmp/base43.html` → 81/86 with exactly these
+  five red), so none of them were written to fit the new code.
+- `npm run test:canvas` is now a gate (`node scripts/canvas-ops.js`), wired into
+  `npm run ci` and `.github/workflows/ci.yml`, comparing against
+  `benchmarks/canvas-baseline.json` recorded from `43246bf` with per-bucket slack.
+
+### Benchmarks
+- `scripts/bench.js --seed N` pins the PRNG for both arms, so the two sides of an
+  A/B share one spawn stream (census verified identical: 4 enemies / 1 bullet /
+  36 walls in both arms). Recorded in the result JSON's `config`.
+- `scripts/canvas-ops.js --commit <sha> --seed N --update` records the exact commit
+  a draw-call baseline came from; the gate refuses to attribute HEAD's numbers to
+  another tree.
+- GitHub Pages: with Pages disabled by owner decision, `pages.yml` used to fail its
+  preflight on every green `main` — a permanently red check is one nobody reads. It
+  is now a two-job workflow: `gate` validates CI and asks the API whether Pages is
+  enabled, `deploy` runs only when it is, and the disabled case reports a skipped
+  notice with a step summary. A non-404 API failure still fails the run.
+  `scripts/lint.js` pins that shape (a re-introduced `::error` for the disabled
+  case now fails lint).
+
 ### Performance
 - World→screen projection (`w2sx`/`w2sy`) and the on-screen test (`vis`) no longer
   re-derive `cam`, `zoom`, `frameShake`, `VW` and `VH` on every call. Those values
@@ -79,7 +147,7 @@
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 81 unit checks total (77 before the i18n and key-resolution guards).
+- 86 unit checks total (81 before the canvas draw-call budget guards).
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

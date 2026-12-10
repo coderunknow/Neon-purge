@@ -22,6 +22,11 @@ const DEFAULTS = {
   cycles: 15,
   warmupFrames: 60,
   stepMs: 16,
+  // undefined = the platform PRNG (what a player gets). A number installs the
+  // harness xorshift, which makes spawn schedules identical between repetitions
+  // and between the two arms of an A/B — the only way to compare small effects
+  // on a shared 2-core box without drowning in the ±12 % census noise.
+  seed: undefined,
   startCombat: true,
   hard: true,
   deathFrames: 300,
@@ -73,7 +78,7 @@ function startClassicRun(win, opts, state) {
 function measure(bundle, userOpts) {
   const opts = Object.assign({}, DEFAULTS, userOpts || {});
   const tBoot0 = process.hrtime.bigint();
-  const res = boot(bundle);
+  const res = boot(bundle, { seed: opts.seed });
   const tBoot1 = process.hrtime.bigint();
 
   if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
@@ -283,17 +288,42 @@ function measureCanvasOps(bundle, userOpts) {
   // trails, particles, glow blits and a real enemy census, otherwise the
   // counters describe an idle arena instead of a combat frame. (opts.settings
   // lets a caller override; pass {} for the game's own defaults.)
-  const bootOpts = { settings: Object.assign({ autoFire: true, musicWanted: false }, opts.settings || {}) };
-  const { win } = createWindow(bundle, bootOpts);
-  win.__npProbeCanvas = true;
   // Fixed PRNG seed: the entity census (and therefore the op counts) must be
   // identical between runs, or the gate measures spawn luck instead of code.
-  if (opts.seed !== false) win.__npSeedRandom = opts.seed === undefined ? 20261210 : opts.seed;
+  // Verified behaviour, measured rather than assumed: the seed makes the COMBAT
+  // counters bit-reproducible (two runs of the same file agreed to 3 decimals on
+  // every bucket), while the MENU counters still drift 0.1-1.1 % because the sky
+  // transition advances on wall-clock elapsed time and its every-3rd-frame
+  // refresh therefore lands at a different phase. The gate keeps per-bucket
+  // slack for exactly that reason — it is not tolerance for sloppiness.
+  //
+  // The seed is passed through createWindow (where harness.js documents it must
+  // be set before the stub script runs) instead of being assigned to the window
+  // afterwards. STUBS is evaluated by bootGame(), so both placements happen to
+  // work today; the explicit option keeps the two measurement paths identical.
+  const seed = opts.seed === undefined ? 20261210 : opts.seed;
+  const bootWindowOpts = {
+    settings: Object.assign({ autoFire: true, musicWanted: false }, opts.settings || {}),
+    seed: opts.seed === false ? undefined : seed,
+  };
+  const { win } = createWindow(bundle, bootWindowOpts);
+  win.__npProbeCanvas = true;
 
   const KEYS = ['path', 'draw', 'text', 'state', 'transform', 'gradient', 'dash', 'imageData',
     'style', 'shadowOn', 'blit', 'other', 'total'];
 
-  const res = bootGame(win, bundle);
+  const shimOpts = {};
+  if (opts.weather) {
+    // Works against commits that predate the __npQA.setWeather hook: the shim is
+    // appended inside the IIFE, so both arms get the same pinned workload.
+    const i = bundle.gameScript.lastIndexOf('})();');
+    if (i >= 0) {
+      shimOpts.gameScript = bundle.gameScript.slice(0, i) +
+        'window.__npPinWeather=function(w){weather=w;_prevWeather=w;weatherTimer=Infinity;};' +
+        bundle.gameScript.slice(i);
+    }
+  }
+  const res = bootGame(win, bundle, shimOpts);
   if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
   if (res.errs.length) throw new Error('BOOT ERRORS: ' + JSON.stringify(res.errs));
 
@@ -336,6 +366,18 @@ function measureCanvasOps(bundle, userOpts) {
     return { byCanvas: d, total: perFrame(totalOf(d), frames) };
   };
 
+  // Auto-fire earns XP, and an open level-up panel PAUSES the simulation (update()
+  // only runs while state==='playing'). Leaving it open would measure a frozen
+  // scene instead of a combat frame, so every level-up is dismissed through the
+  // real card click path, exactly as a player would.
+  const dismissLevelUp = () => {
+    const st = win.__npQA ? win.__npQA.getState() : doc.body.dataset.state;
+    if (st !== 'levelup') return;
+    const c = doc.querySelector('#cards .card');
+    if (c) c.click();
+  };
+  const drive = (n) => { for (let i = 0; i < n; i++) { state.t += opts.stepMs; tickGame(win, state.t); dismissLevelUp(); } };
+
   const state = { t: 0 };
   for (let i = 0; i < opts.warmupFrames; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
 
@@ -344,11 +386,19 @@ function measureCanvasOps(bundle, userOpts) {
   });
 
   startClassicRun(win, opts, state);
-  for (let i = 0; i < (opts.rampFrames || 0); i++) { state.t += opts.stepMs; tickGame(win, state.t); }
+  // Pin the weather for the whole ramp + measured window when asked: rain alone
+  // is ~400 canvas ops/frame, so an unpinned window would measure which weather
+  // the seed rolled rather than what the renderer costs.
+  const pin = () => {
+    if (!opts.weather) return;
+    if (win.__npQA && win.__npQA.setWeather) { win.__npQA.setWeather(opts.weather); return; }
+    if (typeof win.__npPinWeather === 'function') win.__npPinWeather(opts.weather);
+  };
+  pin();
+  if (opts.rampFrames) drive(opts.rampFrames);
+  pin();
 
-  const combat = window_(opts.combatFrames, (n) => {
-    for (let i = 0; i < n; i++) { state.t += opts.stepMs; tickGame(win, state.t); }
-  });
+  const combat = window_(opts.combatFrames, (n) => { drive(n); });
   combat.byCanvas.__state = win.__npQA ? win.__npQA.getState() : doc.body.dataset.state;
   combat.counts = win.__npQA && win.__npQA.getCounts ? win.__npQA.getCounts() : null;
 

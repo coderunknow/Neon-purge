@@ -3,8 +3,16 @@ name: Deploy to GitHub Pages
 # Deploys the production build to GitHub Pages ONLY after the CI workflow
 # completes successfully on main. This guarantees an unverified build is
 # never deployed. Owner decision: GitHub Pages is currently disabled and
-# production is served by Vercel (project neon-purge, branch main). This
-# workflow deploys to Pages only once Pages is enabled for the repository.
+# production is served by Vercel (project neon-purge, branch main).
+#
+# The workflow is split in two jobs so that "Pages is switched off" is a SKIP
+# rather than a failure:
+#   gate   — validates CI and asks the API whether Pages is enabled
+#   deploy — runs only when the answer is yes; otherwise it is reported as
+#            skipped and the run is green
+# A permanently red workflow is a workflow nobody reads, so the disabled case
+# must not scream. Enable Pages (Settings → Pages → Source: GitHub Actions) and
+# this same workflow starts publishing again with no code change.
 #
 # Triggers:
 #   - workflow_run: after CI succeeds on main (automatic production deploy)
@@ -28,20 +36,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy verified build to GitHub Pages
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  gate:
+    name: Verify CI and GitHub Pages availability
     runs-on: ubuntu-latest
-    # workflow_run: only when CI concluded successfully.
-    # workflow_dispatch: allowed to *start*, but an explicit step below requires a
-    # green CI run for this exact commit before anything is built or deployed.
+    timeout-minutes: 10
+    outputs:
+      pages: ${{ steps.pages.outputs.enabled }}
+      reason: ${{ steps.pages.outputs.reason }}
     # workflow_run: only when CI concluded successfully.
     # workflow_dispatch: only from main. docs/PAGES_RECOVERY.md states that no
-    # other branch may deploy to Pages, but this job condition used to accept a
-    # manual dispatch of ANY selected branch - an arena/* ref with a green CI run
-    # could reach the build and deploy steps. Enforce the rule here rather than
+    # other branch may deploy to Pages, so a manual dispatch of an arena/* ref
+    # must not reach the build or deploy steps. Enforce it here rather than
     # relying on the environment's branch protection.
     if: >-
       ${{
@@ -56,18 +61,18 @@ jobs:
             echo "CI workflow did not succeed. Refusing to deploy."
             exit 1
           fi
-          echo "CI workflow succeeded. Proceeding with deployment."
+          echo "CI workflow succeeded. Proceeding with the Pages preflight."
       - name: Require a green CI run for this exact commit (manual dispatch)
         if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A manual dispatch must not be able to publish a commit whose CI
-          # (lint, smoke, unit, DOM budget, bench gate, build, version, audit,
-          # AND the Playwright E2E matrix) is failing or still running. The
-          # local gates below intentionally mirror lint-and-test only, so this
-          # check is the only thing standing between a red main and production.
-          SHA="${{ github.sha }}"
+          # (lint, smoke, unit, DOM budget, canvas budget, bench gate, build,
+          # version, audit, AND the Playwright E2E matrix) is failing or still
+          # running. The deploy job re-runs the local gates, but this check is
+          # the only thing standing between a red main and production.
+          SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
           echo "Checking CI status for $SHA"
           RESULT=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs" \
             --jq '[.check_runs[] | select(.name | test("Lint|Playwright"))] | {total: length, failed: map(select(.conclusion != "success" and .conclusion != null)) | length, pending: map(select(.conclusion == null)) | length}')
@@ -88,6 +93,48 @@ jobs:
             exit 1
           fi
           echo "OK: every CI check succeeded for $SHA."
+      - name: Preflight — is GitHub Pages enabled?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # actions/deploy-pages fails with a bare "Failed to create deployment
+          # (status: 404)" when the repository setting is off, which reads like a
+          # workflow bug. Ask the API first, and treat "off" as a skip.
+          #
+          # Only a 404 means "Pages is not enabled". Any other API failure
+          # (auth, network, rate limit) IS a real problem and still fails the
+          # run, so a transient outage is never mistaken for a disabled setting.
+          if out=$(gh api "repos/${{ github.repository }}/pages" 2>/tmp/np_pages_err.txt); then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "GitHub Pages is enabled for ${{ github.repository }}."
+          elif grep -q 'HTTP 404' /tmp/np_pages_err.txt; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "reason=GitHub Pages is not enabled for this repository" >> "$GITHUB_OUTPUT"
+            echo "::notice title=GitHub Pages is disabled::Production is served by Vercel (project neon-purge). To publish here instead: Settings > Pages > Build and deployment > Source = GitHub Actions, then re-run this workflow. See docs/PAGES_RECOVERY.md."
+            {
+              echo "## Deploy to GitHub Pages: skipped"
+              echo
+              echo "GitHub Pages is **not enabled** for this repository, so the deploy job was skipped."
+              echo "Production is served by Vercel (\`neon-purge\`, production branch \`main\`)."
+              echo
+              echo "To publish to Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**, then re-run *Deploy to GitHub Pages* from the Actions tab. See \`docs/PAGES_RECOVERY.md\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Pages preflight request failed::$(tr '\n' ' ' < /tmp/np_pages_err.txt | cut -c1-300)"
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy verified build to GitHub Pages
+    needs: gate
+    if: needs.gate.outputs.pages == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
       - uses: actions/checkout@v4
         with:
           # Pin to the SHA that was actually validated. For a manual dispatch the
@@ -109,6 +156,8 @@ jobs:
         run: npm test
       - name: DOM-churn budget
         run: npm run test:perf
+      - name: Canvas draw-call budget
+        run: npm run test:canvas
       - name: Behavioural benchmark + regression gate
         run: npm run bench:check
       - name: Production build + asset validation
@@ -118,24 +167,6 @@ jobs:
         run: npm run check:version
       - name: Dependency security audit
         run: npm run audit
-      - name: Preflight - GitHub Pages must be enabled (Source = GitHub Actions)
-        # actions/deploy-pages fails with a bare "Failed to create deployment
-        # (status: 404)" when the repository setting is off, which reads like a
-        # workflow bug. Check the setting first and say exactly what to do.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Only a 404 means "Pages is off". Any other failure (auth, network,
-          # rate limit) is reported as what it is, so it is not misdiagnosed.
-          if err=$(gh api "repos/${{ github.repository }}/pages" 2>&1 >/dev/null); then
-            echo "GitHub Pages is enabled for ${{ github.repository }}."
-          elif grep -q 'HTTP 404' <<< "$err"; then
-            echo "::error title=GitHub Pages is not enabled::Settings > Pages > Build and deployment > Source must be 'GitHub Actions'. One-time repository setting; see docs/PAGES_RECOVERY.md."
-            exit 1
-          else
-            echo "::error title=Pages preflight request failed::$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-300)"
-            exit 1
-          fi
       - name: Upload production build artifact
         uses: actions/upload-pages-artifact@v3
         with:
@@ -157,7 +188,7 @@ jobs:
           # Verify the built index.html references assets correctly.
           #
           # Extract COMPLETE quoted asset paths. The previous pattern
-          #   Assets/[^"' ]*
+          #   Assets/[^\"' ]*
           # stopped at the first space, so "Assets/Favela Cyberware.m4a" became
           # "Assets/Favela" (a 404), and it also matched prose and HTML comments
           # such as "Assets/ folder" and "Assets/;", failing a valid deploy.

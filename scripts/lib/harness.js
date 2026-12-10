@@ -278,9 +278,19 @@ function createWindow(bundle, opts) {
   const dom = new JSDOM(buildTestHTML(bundle, opts), {
     url: opts.url || 'http://localhost/',
     runScripts: 'dangerously',
+    // pretendToBeVisual DOES look removable — it doubles JSDOM construction cost
+    // (22 ms vs 11 ms for a body this size) and the harness replaces
+    // requestAnimationFrame with its own stub anyway. It is NOT removable: the
+    // bundle only queues its first frame callback once jsdom's visual mode has
+    // settled, and with this flag off every tickGame() throws "no rAF callback
+    // queued". Measured and reverted; the boot cost stays.
     pretendToBeVisual: true,
   });
   if (opts.desktop) dom.window.__npForceDesktop = true;
+  // Must be on the window BEFORE the stub script runs: the stub installs the
+  // deterministic PRNG at that point, and the game's own random consumers
+  // (spawn rolls, particle jitter) are seeded from then on.
+  if (opts.seed !== undefined && opts.seed !== null) dom.window.__npSeedRandom = opts.seed;
   const win = dom.window;
   // Install the body markup (bundle stripped) so DOM queries resolve before eval.
   win.document.body.innerHTML = bundle.bodyMarkup;
@@ -305,7 +315,19 @@ function bootGame(win, bundle, opts) {
     win.eval(bundle.platformScript);
     win.eval(CG_ADS);
     if (typeof opts.beforeGameEval === 'function') opts.beforeGameEval(win);
-    win.eval(bundle.gameScript);
+    // opts.gameScript lets a measurement inject a test-only epilogue INSIDE the
+    // bundle's IIFE (e.g. the weather pin used to compare against a commit that
+    // predates the __npQA.setWeather hook). Never used by the shipped game.
+    // The marker is only ever prepended once, so a caller may mutate the window
+    // between two boots of the same bundle (test/neon-purge.js pins a probe
+    // window this way) without stacking copies of the shim.
+    let script = opts.gameScript || bundle.gameScript;
+    const SHIM = 'window.__npPinWeather=';
+    const close = script.lastIndexOf('})();');
+    if (script.indexOf(SHIM) === -1 && close >= 0) {
+      script = script.slice(0, close) + SHIM + 'function(w){weather=w;_prevWeather=w;weatherTimer=Infinity;};' + script.slice(close);
+    }
+    win.eval(script);
   } catch (e) {
     thrown = e;
   }

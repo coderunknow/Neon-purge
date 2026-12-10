@@ -1,48 +1,49 @@
 {
-  "generatedAt": "2026-12-10T05:08:33.158Z",
+  "generatedAt": "2026-12-10T05:59:17.380Z",
   "commit": "43246bf9fcf9fe83d25764989cf5d84465d85c51",
-  "target": "index.html",
+  "target": "../../../tmp/np/base43.html",
   "sha256": "13dd44cbf21cb0c56c1b2300efa8eca29ca5fd6876cba5213ff0a09058672232",
   "config": {
     "menuFrames": 120,
     "combatFrames": 180,
     "warmupFrames": 60,
-    "rampFrames": 420,
-    "stepMs": 16,
+    "rampFrames": 900,
+    "stepMs": 16.666666666666668,
+    "weather": "rain",
     "mode": "classic",
     "difficulty": "hard"
   },
   "metrics": {
     "menu.path": 85,
-    "menu.draw": 155.842,
+    "menu.draw": 156.692,
     "menu.text": 0,
     "menu.state": 8,
     "menu.transform": 0,
     "menu.gradient": 2,
-    "menu.style": 256.683,
+    "menu.style": 256.883,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 507.525,
+    "menu.total": 508.575,
     "menu.canvasAllocs": 0,
-    "combat.path": 345.261,
-    "combat.draw": 148.767,
-    "combat.text": 0.1,
+    "combat.path": 518.3,
+    "combat.draw": 256.883,
+    "combat.text": 1.428,
     "combat.state": "playing",
-    "combat.transform": 6.494,
-    "combat.gradient": 2.011,
-    "combat.style": 186.933,
-    "combat.shadowOn": 3,
-    "combat.blit": 7.028,
-    "combat.total": 703.611,
-    "combat.canvasAllocs": 0.011,
-    "combat.enemies": 3,
-    "combat.bullets": 3
+    "combat.transform": 19.211,
+    "combat.gradient": 4.006,
+    "combat.style": 356.867,
+    "combat.shadowOn": 6,
+    "combat.blit": 24.128,
+    "combat.total": 1186.789,
+    "combat.canvasAllocs": 0.006,
+    "combat.enemies": 4,
+    "combat.bullets": 1
   },
   "detail": {
     "menu": {
       "game": {
         "path": 0,
-        "draw": 60,
+        "draw": 90,
         "text": 0,
         "state": 0,
         "transform": 0,
@@ -53,26 +54,26 @@
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 60
+        "total": 90
       },
       "bg": {
         "path": 10200,
-        "draw": 18521,
+        "draw": 18533,
         "text": 0,
         "state": 960,
         "transform": 0,
         "gradient": 240,
         "dash": 0,
         "imageData": 0,
-        "style": 30802,
+        "style": 30826,
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 60723
+        "total": 60759
       },
       "transitionCanvas": {
         "path": 0,
-        "draw": 60,
+        "draw": 90,
         "text": 0,
         "state": 0,
         "transform": 0,
@@ -83,11 +84,11 @@
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 60
+        "total": 90
       },
       "rainCanvas": {
         "path": 0,
-        "draw": 60,
+        "draw": 90,
         "text": 0,
         "state": 0,
         "transform": 0,
@@ -98,7 +99,7 @@
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 60
+        "total": 90
       },
       "minimap": {
         "path": 0,
@@ -134,19 +135,19 @@
     },
     "combat": {
       "game": {
-        "path": 15973,
-        "draw": 7027,
-        "text": 18,
-        "state": 2546,
-        "transform": 1169,
-        "gradient": 360,
+        "path": 36052,
+        "draw": 18299,
+        "text": 257,
+        "state": 5674,
+        "transform": 3458,
+        "gradient": 720,
         "dash": 0,
         "imageData": 0,
-        "style": 13715,
-        "shadowOn": 540,
-        "blit": 1265,
+        "style": 35935,
+        "shadowOn": 1080,
+        "blit": 4343,
         "other": 0,
-        "total": 40790
+        "total": 100138
       },
       "bg": {
         "path": 0,
@@ -165,7 +166,7 @@
       },
       "transitionCanvas": {
         "path": 0,
-        "draw": 90,
+        "draw": 180,
         "text": 0,
         "state": 0,
         "transform": 0,
@@ -176,54 +177,54 @@
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 90
+        "total": 180
       },
       "rainCanvas": {
-        "path": 45900,
-        "draw": 15390,
+        "path": 56700,
+        "draw": 19080,
         "text": 0,
         "state": 0,
         "transform": 0,
         "gradient": 0,
         "dash": 0,
         "imageData": 0,
-        "style": 15570,
+        "style": 19440,
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 76860
+        "total": 95220
       },
       "minimap": {
-        "path": 270,
-        "draw": 4089,
+        "path": 540,
+        "draw": 8499,
         "text": 0,
         "state": 0,
         "transform": 0,
         "gradient": 0,
         "dash": 0,
         "imageData": 0,
-        "style": 4179,
+        "style": 8679,
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 8538
+        "total": 17718
       },
       "offscreen": {
-        "path": 4,
-        "draw": 2,
+        "path": 2,
+        "draw": 1,
         "text": 0,
         "state": 0,
         "transform": 0,
-        "gradient": 2,
+        "gradient": 1,
         "dash": 0,
         "imageData": 0,
-        "style": 4,
+        "style": 2,
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 12
+        "total": 6
       },
-      "__allocs": 2,
+      "__allocs": 1,
       "__state": "playing"
     }
   }

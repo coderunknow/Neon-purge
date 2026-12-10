@@ -29,7 +29,7 @@ const { measure, measureDomChurn, stats } = require('./lib/measure');
 const IS_CHILD = process.env.NP_BENCH_CHILD === '1';
 
 function parseArgs(argv) {
-  const args = { repeat: 3, target: null, json: null, ab: null, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
+  const args = { repeat: 3, target: null, json: null, ab: null, seed: NaN, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -38,6 +38,7 @@ function parseArgs(argv) {
     else if (a === '--json') args.json = next();
     else if (a === '--ab') { args.ab = [next(), next()]; }
     else if (a === '--commit') args.commit = next();
+    else if (a === '--seed') args.seed = Number(next());
     else if (a === '--no-dom-churn') args.domChurn = false;
     else if (a === '--menu-frames') args.menuFrames = Number(next()) || 300;
     else if (a === '--combat-frames') args.combatFrames = Number(next()) || 600;
@@ -98,7 +99,8 @@ function runChild(htmlPath, opts) {
   const child = spawnSync(
     process.execPath,
     [__filename, '--child-measure', htmlPath, '--menu-frames', String(opts.menuFrames),
-      '--combat-frames', String(opts.combatFrames), '--cycles', String(opts.cycles)],
+      '--combat-frames', String(opts.combatFrames), '--cycles', String(opts.cycles),
+      ...(Number.isFinite(opts.seed) ? ['--seed', String(opts.seed)] : [])],
     { encoding: 'utf8', env: Object.assign({}, process.env, { NP_BENCH_CHILD: '1' }), timeout: 600000, maxBuffer: 32 * 1024 * 1024 }
   );
   if (child.status !== 0) {
@@ -162,6 +164,7 @@ if (IS_CHILD) {
     menuFrames: args.menuFrames,
     combatFrames: args.combatFrames,
     cycles: args.cycles,
+    seed: args.seed,
   });
   process.stdout.write(JSON.stringify(result) + '\n');
   process.exit(0);
@@ -203,7 +206,7 @@ async function main() {
     if (!fs.existsSync(p)) throw new Error('target not found: ' + p);
     return p;
   });
-  const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard' };
+  const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null };
   const report = {
     generatedAt: new Date().toISOString(),
     commit: sourceCommit(args.commit),
