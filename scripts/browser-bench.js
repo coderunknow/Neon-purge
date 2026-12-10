@@ -14,6 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const { execFileSync } = require('node:child_process');
+const { normalizeDifference, signTestP, TIE_TOLERANCE } = require('./lib/paired-stats');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULTS = {
@@ -29,7 +30,10 @@ const DEFAULTS = {
   mode: 'fixed',
   headless: true,
 };
-const STEP_MS = 1000 / 60;
+// A sub-nanosecond cushion keeps synthetic intervals above the game's exact
+// 60 Hz render gate despite double-precision subtraction over benchmark runs.
+const STEP_MS = 1000 / 60 + 1e-7;
+const OVER_33_3_THRESHOLD_MS = 1000 / 30;
 
 function positiveInt(value, flag) {
   const n = Number(value);
@@ -68,6 +72,9 @@ function parseArgs(argv) {
   if (args.targets.length < 1 || args.targets.length > 2) throw new Error('supply one target or exactly two paths after --ab');
   if (!Number.isInteger(args.gfx) || args.gfx < 0 || args.gfx > 3) throw new Error('--gfx must be an integer from 0 to 3');
   if (!['fixed', 'live'].includes(args.mode)) throw new Error('--mode must be fixed or live');
+  if (args.mode === 'live' && (args.menuFrames < 2 || args.combatFrames < 2)) {
+    throw new Error('live mode requires at least two menu and combat callbacks to measure frame intervals');
+  }
   if (args.targets.length === 1 && (args.baselineCommit || args.candidateCommit)) throw new Error('per-arm commit flags require --ab');
   return args;
 }
@@ -105,7 +112,8 @@ function summarize(values, kind = 'cpu') {
     // A 60 Hz rAF timestamp is commonly reported as 16.7–16.8 ms; 17 ms
     // avoids classifying that normal timestamp quantization as a missed frame.
     result.over17Pct = finite.filter((value) => value > 17).length / finite.length * 100;
-    result.over33_3Pct = finite.filter((value) => value > 1000 / 30).length / finite.length * 100;
+    // Strictly greater than 1000/30 ms (33⅓ ms), not decimal 33.3 ms.
+    result.over33_3Pct = finite.filter((value) => value > OVER_33_3_THRESHOLD_MS).length / finite.length * 100;
   } else {
     result.over8_33Pct = finite.filter((value) => value > 1000 / 120).length / finite.length * 100;
     result.over16_67Pct = finite.filter((value) => value > 1000 / 60).length / finite.length * 100;
@@ -157,8 +165,8 @@ function initScript(seed, gfx, mode) {
     const nativeCancelRAF = window.cancelAnimationFrame.bind(window);
     if (${JSON.stringify(mode)} === 'live') {
       let collecting = false, previousTs = null, targetFrames = 0, resolveMeasure = null, rejectMeasure = null, timeoutId = null;
-      let loopCpuMs = [], rAFIntervalMs = [];
-      const snapshot = () => ({ loopCpuMs: loopCpuMs.slice(), rAFIntervalMs: rAFIntervalMs.slice(), overflow: false });
+      let loopCpuMs = [], rAFIntervalMs = [], lowQualityActivatedDuringCapture = false;
+      const snapshot = () => ({ loopCpuMs: loopCpuMs.slice(), rAFIntervalMs: rAFIntervalMs.slice(), lowQualityActivatedDuringCapture, overflow: false });
       function finish(error) {
         if (!resolveMeasure) return;
         collecting = false;
@@ -176,6 +184,7 @@ function initScript(seed, gfx, mode) {
           let callbackError = null;
           try { callback(ts); } catch (error) { callbackError = error; }
           if (collecting) {
+            if (window.__npQA && window.__npQA.getQuality().lowQuality) lowQualityActivatedDuringCapture = true;
             loopCpuMs.push(performance.now() - started);
             rAFIntervalMs.push(previousTs === null ? NaN : ts - previousTs);
             previousTs = ts;
@@ -189,7 +198,9 @@ function initScript(seed, gfx, mode) {
         measure(frames, timeoutMs = 120000) {
           if (!Number.isSafeInteger(frames) || frames < 1) return Promise.reject(new Error('invalid live frame count'));
           if (resolveMeasure) return Promise.reject(new Error('a live frame measurement is already active'));
-          loopCpuMs = []; rAFIntervalMs = []; previousTs = null; targetFrames = frames; collecting = true;
+          loopCpuMs = []; rAFIntervalMs = []; previousTs = null; targetFrames = frames;
+          lowQualityActivatedDuringCapture = !!(window.__npQA && window.__npQA.getQuality().lowQuality);
+          collecting = true;
           return new Promise((resolve, reject) => {
             resolveMeasure = resolve; rejectMeasure = reject;
             timeoutId = setTimeout(() => finish(new Error('timed out waiting for ' + frames + ' game-loop frames')), timeoutMs);
@@ -201,6 +212,7 @@ function initScript(seed, gfx, mode) {
     const pending = [];
     const samples = new Float64Array(12000);
     let nextId = 0, virtualNow = performance.now(), sampleCount = 0, collecting = false, overflow = false;
+    let renderCount = 0, renderCounterInstalled = false;
     window.requestAnimationFrame = function controlledGameRAF(callback) {
       if (callback.name !== 'loop') return nativeRAF(callback);
       const id = -(++nextId);
@@ -224,6 +236,18 @@ function initScript(seed, gfx, mode) {
         else samples[sampleCount++] = elapsed;
       }
     }
+    function installRenderCounter() {
+      if (renderCounterInstalled) return;
+      const canvas = document.getElementById('game');
+      const context = canvas && canvas.getContext('2d');
+      if (!context || typeof context.clearRect !== 'function') throw new Error('main game canvas context is unavailable for render counting');
+      const clearRect = context.clearRect;
+      context.clearRect = function countedGameCanvasClear(...args) {
+        if (collecting) renderCount++;
+        return clearRect.apply(this, args);
+      };
+      renderCounterInstalled = true;
+    }
     window.__npBrowserPerf = {
       rebase() { virtualNow = performance.now(); },
       pendingCount() { return pending.length; },
@@ -239,9 +263,15 @@ function initScript(seed, gfx, mode) {
         }
         throw new Error('normal-enemy workload did not reach ' + target + ' entities');
       },
-      start() { sampleCount = 0; overflow = false; collecting = true; },
+      start() {
+        installRenderCounter();
+        sampleCount = 0;
+        renderCount = 0;
+        overflow = false;
+        collecting = true;
+      },
       stop() { collecting = false; },
-      snapshot() { return { loopCpuMs: Array.from(samples.subarray(0, sampleCount)), overflow }; }
+      snapshot() { return { loopCpuMs: Array.from(samples.subarray(0, sampleCount)), renderCount, overflow }; }
     };
   })();`;
 }
@@ -474,9 +504,13 @@ async function measureOne(bundleIndex, label, args, baseURL) {
     if (menu.overflow || combat.overflow) throw new Error('callback sample buffer overflowed');
     if (menu.loopCpuMs.length !== args.menuFrames || combat.loopCpuMs.length !== args.combatFrames) throw new Error('incomplete callback CPU sample');
     if (args.mode === 'live' && (menu.rAFIntervalMs.filter(Number.isFinite).length < args.menuFrames - 1 || combat.rAFIntervalMs.filter(Number.isFinite).length < args.combatFrames - 1)) throw new Error('incomplete native rAF interval sample');
+    if (args.mode === 'fixed' && (menu.renderCount !== args.menuFrames || combat.renderCount !== args.combatFrames)) {
+      throw new Error(`fixed-mode render workload mismatch: expected ${args.menuFrames} menu and ${args.combatFrames} combat renders, got ${menu.renderCount} and ${combat.renderCount}`);
+    }
     if (pageErrors.length) throw new Error(`uncaught browser page errors: ${pageErrors.join('; ')}`);
     if (sceneAfter.state !== 'playing' || sceneAfter.quality.mobileLowPerf || (args.mode === 'fixed' && sceneAfter.quality.lowQuality)) throw new Error(`combat workload became invalid: ${JSON.stringify(sceneAfter)}`);
-    if (args.mode === 'live' && (sceneBefore.quality.lowQuality || sceneAfter.quality.lowQuality)) throw new Error('adaptive low-quality mode changed during the timed combat window');
+    if (args.mode === 'live' && combat.lowQualityActivatedDuringCapture) throw new Error('adaptive low-quality mode activated during the timed combat window');
+    if (args.mode === 'live' && (sceneBefore.quality.lowQuality || sceneAfter.quality.lowQuality)) throw new Error('adaptive low-quality mode was active at a timed combat endpoint');
     if (!args.headless && args.mode === 'live' && (displayState.visibility !== 'visible' || !displayState.hasFocus)) {
       throw new Error(`headed live benchmark lost foreground visibility during sampling: ${JSON.stringify(displayState)}`);
     }
@@ -496,12 +530,15 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       menu: {
         callbackCpu: summarize(menu.loopCpuMs),
         frameInterval: menu.rAFIntervalMs ? summarize(menu.rAFIntervalMs, 'interval') : null,
+        renderCount: Number.isSafeInteger(menu.renderCount) ? menu.renderCount : null,
         samplesMs: menu.loopCpuMs,
         frameIntervalsMs: menu.rAFIntervalMs || null,
       },
       combat: {
         callbackCpu: summarize(combat.loopCpuMs),
         frameInterval: combat.rAFIntervalMs ? summarize(combat.rAFIntervalMs, 'interval') : null,
+        renderCount: Number.isSafeInteger(combat.renderCount) ? combat.renderCount : null,
+        lowQualityActivatedDuringCapture: combat.lowQualityActivatedDuringCapture ?? null,
         samplesMs: combat.loopCpuMs,
         frameIntervalsMs: combat.rAFIntervalMs || null,
       },
@@ -556,23 +593,6 @@ function bootstrapMedianCI(values, seed) {
   return { low: quantile(Array.from(bootstrapped), 0.025), high: quantile(Array.from(bootstrapped), 0.975), iterations: bootstrapped.length };
 }
 
-function signTestP(differences) {
-  const nonzero = differences.filter((value) => value !== 0);
-  if (!nonzero.length) return 1;
-  const positive = nonzero.filter((value) => value > 0).length;
-  const k = Math.min(positive, nonzero.length - positive);
-  let tail = 0;
-  for (let i = 0; i <= k; i++) tail += binomial(nonzero.length, i) / (2 ** nonzero.length);
-  return Math.min(1, 2 * tail);
-}
-
-function binomial(n, k) {
-  if (k < 0 || k > n) return 0;
-  let value = 1;
-  for (let i = 1; i <= Math.min(k, n - k); i++) value = value * (n - i + 1) / i;
-  return value;
-}
-
 function compareArms(results, mode) {
   const metrics = mode === 'live' ? [
     ['menu.frameInterval.meanMs', 'ms'],
@@ -608,8 +628,8 @@ function compareArms(results, mode) {
       candidateMedian: median(pairs.map((pair) => pair.candidateValue)),
       medianPairedDifference: median(differences),
       bootstrap95CI: bootstrapMedianCI(differences, 20261210 + index),
-      candidateWins: differences.filter((value) => value < 0).length,
-      ties: differences.filter((value) => value === 0).length,
+      candidateWins: differences.filter((value) => normalizeDifference(value) < 0).length,
+      ties: differences.filter((value) => normalizeDifference(value) === 0).length,
       pairs: pairs.length,
       twoSidedSignTestP: signTestP(differences),
       pairedDifferences: pairs,
@@ -688,6 +708,8 @@ async function main() {
       screenShake: true,
       autoFire: false,
       fpsCap: 60,
+      over33_3ThresholdMs: OVER_33_3_THRESHOLD_MS,
+      pairedSignTieToleranceMs: TIE_TOLERANCE,
       weather: 'rain',
       boss: 'first catalogued variant',
       minimumNormalEnemiesBeforeBoss: args.enemyCount,
@@ -705,6 +727,8 @@ async function main() {
       secondary: args.mode === 'live'
         ? 'performance.now() duration of each game-loop callback'
         : 'none; native rAF delivery is not sampled in fixed mode',
+      intervalThresholds: args.mode === 'live' ? { over17Ms: 17, over33_3Ms: OVER_33_3_THRESHOLD_MS } : null,
+      pairedSignTieToleranceMs: TIE_TOLERANCE,
       methodology: args.mode === 'live'
         ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; interleaved A/B arm order; deterministic Math.random seed.`
         : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; interleaved A/B arm order; deterministic Math.random seed.`,
@@ -754,7 +778,11 @@ async function main() {
   if (args.json) console.log(`\nwrote ${args.json}`);
 }
 
-main().catch((error) => {
-  console.error(error && error.stack || error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error && error.stack || error);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { parseArgs, compareArms, summarize, STEP_MS, OVER_33_3_THRESHOLD_MS };

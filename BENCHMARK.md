@@ -15,8 +15,10 @@ differences are not a trustworthy signal.
 ## Chromium rAF measurements — headless sandbox only, not a desktop baseline
 
 `scripts/browser-bench.js` runs the game in real Chromium via Playwright. `fixed`
-mode measures synchronous game-loop callback CPU under virtual 60 Hz timestamps;
-`live` mode records native game-loop rAF callback intervals and callback CPU. Those
+mode measures synchronous game-loop callback CPU under virtual 60 Hz timestamps and
+rejects samples unless the main-canvas render/clear count matches the requested frame
+count. Its step includes a tiny floating-point guard above `1000 / 60` ms to keep the
+60 Hz render gate stable. `live` mode records native game-loop rAF callback intervals and callback CPU. Those
 rAF timestamps are **not compositor-presented FPS telemetry**. `--headed` launches a
 visible browser and records screen/viewport, focus, device-pixel-ratio, and WebGL
 renderer information when available, so a user can collect an on-screen timing run
@@ -28,14 +30,26 @@ desktop FPS or frame-time target:
 
 | Report | Comparison | Key result |
 |---|---|---|
-| `benchmarks/chromium-live-aa-5fe4511-stable-4enemy.json` | 15-pair A/A, frozen parent against itself | Combat rAF p95/p99 medians were 16.8/33.4 ms in both arms; callback p99 showed a nominal +0.2 ms difference (95% CI +0.1…+0.5, 3/15 candidate wins, p=0.0352). Treat this as an A/A noise warning. |
+| `benchmarks/chromium-live-aa-5fe4511-stable-4enemy.json` | 15-pair A/A, frozen parent against itself | Combat rAF p95/p99 medians were 16.8/33.4 ms in both arms. The archived 10,000-draw combat rAF-p95 bootstrap CI is `[0, 0]`, but exact resampling of the 15 paired differences gives `[0, +16.4] ms`, showing sensitivity to the discrete resample. Callback p99 showed a nominal +0.2 ms difference (95% CI +0.1…+0.7, 3 candidate wins, 1 tie, p=0.0574 after tie normalization). Treat this as an A/A noise warning, not evidence of precision. |
 | `benchmarks/chromium-live-ab-5fe4511-861896-4enemy.json` | 15 interleaved pairs, parent `5fe4511` vs PR `861896` | Combat rAF p95/p99 medians were 16.8/33.4 ms in both; callback p95 was 1.1 ms in both and p99 was 1.8 vs 1.9 ms (paired +0.1 ms, 95% CI −0.3…+0.4, p=0.7905). No detectable A/B performance difference. |
 | `benchmarks/chromium-aa-5fe4511.json`, `benchmarks/chromium-ab-5fe4511-861896.json` | Fixed-step Chromium A/A and A/B | Synchronous callback CPU only; not native rAF or display cadence. Both were inconclusive. |
 
 In the live A/B, the median fraction of combat intervals over 17 ms was 4.68% in both
-arms; over 33.3 ms it was 1.67% baseline vs 1.34% candidate. The paired rAF-p95 CI is
-very wide (about −16.5…+16.5 ms) because the tail percentile jumps between roughly
-16.8 ms and 33.3 ms in some repetitions; do not overinterpret that percentile.
+arms; strictly over `1000 / 30` ms (33⅓ ms), it was 1.67% baseline vs 1.34% candidate.
+This is the exact cutoff used by `over33_3Pct`, not a literal `>33.3 ms` comparison. The
+paired rAF-p95 CI is very wide (about −16.5…+16.5 ms) because the tail percentile jumps
+between roughly 16.8 ms and 33.3 ms in some repetitions; do not overinterpret it.
+
+Paired win/tie/loss counts and the sign test classify absolute deltas up to `1e-9 ms` as
+ties to absorb floating-point representation residue; a real `0.1 ms` tick remains a
+win or loss. Raw samples and paired differences remain unchanged for inspection, and
+bootstrap intervals still use the raw differences.
+
+The fixed-step A/A report `chromium-aa-5fe4511.json` did not hold combat projectile
+work constant: enemy-projectile counts started at zero in both arms for pair 1 but ended
+at 12 baseline vs 7 candidate, and end counts differed in 7 of 15 pairs despite the
+shared bundle, seed and fixed timestamps. The snapshots do not quantify how much this
+workload variation affected timing.
 
 The paired A/B reports compare the frozen PR-head HTML input (SHA-256
 `f77067ad2f8310b747684a5f3b104281695493b9081bcf5e59322db9bee66704`) with the

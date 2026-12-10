@@ -97,7 +97,8 @@
     "launchArgs": [
       "--no-sandbox",
       "--disable-dev-shm-usage"
-    ]
+    ],
+    "pairedSignTieToleranceMs": 1e-9
   },
   "environment": {
     "node": "v22.22.3",
@@ -19742,7 +19743,7 @@
       "candidateWins": 9,
       "ties": 0,
       "pairs": 15,
-      "twoSidedSignTestP": 0.60723876953125,
+      "twoSidedSignTestP": 0.6072387695312513,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -20063,10 +20064,10 @@
         "high": 0.09999999997671694,
         "iterations": 10000
       },
-      "candidateWins": 8,
-      "ties": 1,
+      "candidateWins": 7,
+      "ties": 2,
       "pairs": 15,
-      "twoSidedSignTestP": 0.79052734375,
+      "twoSidedSignTestP": 1,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -20174,7 +20175,7 @@
       "candidateWins": 10,
       "ties": 0,
       "pairs": 15,
-      "twoSidedSignTestP": 0.3017578125,
+      "twoSidedSignTestP": 0.30175781250000017,
       "pairedDifferences": [
         {
           "pair": 1,

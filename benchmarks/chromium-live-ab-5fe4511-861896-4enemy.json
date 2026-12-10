@@ -87,7 +87,9 @@
     "menuFrames": 180,
     "combatWarmupMs": 1000,
     "combatFrames": 300,
-    "virtualStepMs": null
+    "virtualStepMs": null,
+    "over33_3ThresholdMs": 33.333333333333336,
+    "pairedSignTieToleranceMs": 1e-9
   },
   "measurement": {
     "primary": "native browser requestAnimationFrame timestamp intervals for the game loop; lower tail latency and fewer intervals >17 ms are better (17 ms tolerates timestamp quantization around nominal 60 Hz)",
@@ -101,7 +103,12 @@
     "launchArgs": [
       "--no-sandbox",
       "--disable-dev-shm-usage"
-    ]
+    ],
+    "intervalThresholds": {
+      "over17Ms": 17,
+      "over33_3Ms": 33.333333333333336
+    },
+    "pairedSignTieToleranceMs": 1e-9
   },
   "environment": {
     "node": "v22.22.3",
@@ -35575,10 +35582,10 @@
         "high": 4.547473508864641e-13,
         "iterations": 10000
       },
-      "candidateWins": 8,
-      "ties": 2,
+      "candidateWins": 6,
+      "ties": 5,
       "pairs": 15,
-      "twoSidedSignTestP": 0.5810546875,
+      "twoSidedSignTestP": 0.7539062500000003,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -35684,9 +35691,9 @@
         "iterations": 10000
       },
       "candidateWins": 5,
-      "ties": 3,
+      "ties": 5,
       "pairs": 15,
-      "twoSidedSignTestP": 0.7744140625,
+      "twoSidedSignTestP": 1,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -35791,10 +35798,10 @@
         "high": 0,
         "iterations": 10000
       },
-      "candidateWins": 6,
-      "ties": 5,
+      "candidateWins": 1,
+      "ties": 11,
       "pairs": 15,
-      "twoSidedSignTestP": 0.75390625,
+      "twoSidedSignTestP": 0.625,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -35902,7 +35909,7 @@
       "candidateWins": 4,
       "ties": 5,
       "pairs": 15,
-      "twoSidedSignTestP": 0.75390625,
+      "twoSidedSignTestP": 0.7539062500000003,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -36010,7 +36017,7 @@
       "candidateWins": 6,
       "ties": 1,
       "pairs": 15,
-      "twoSidedSignTestP": 0.79052734375,
+      "twoSidedSignTestP": 0.7905273437500012,
       "pairedDifferences": [
         {
           "pair": 1,

@@ -2796,6 +2796,66 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
   assert(mismatchRejected, 'the analyzer rejects a repetition count that disagrees with its paired run arrays');
 });
 
+test('browser benchmark pairing tolerates representation noise without overflowing sign tests', () => {
+  const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
+  const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
+  const { parseArgs, compareArms, summarize, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  assert(TIE_TOLERANCE === 1e-9, 'paired comparisons use the documented 1e-9 ms tolerance');
+  assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
+  assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
+  const balanced = Array.from({ length: 1024 }, (_, index) => index < 512 ? -1 : 1);
+  assert(Number.isFinite(signTestP(balanced)) && signTestP(balanced) === 1, 'large balanced sign tests remain finite and equal one');
+  assert(Number.isFinite(signTestP(Array(1024).fill(-1))), 'large one-sided sign tests do not overflow to NaN');
+
+  const run = (offset) => ({
+    menu: { frameInterval: { meanMs: 16.7 + offset, p95Ms: 16.8 + offset } },
+    combat: {
+      frameInterval: { meanMs: 16.7 + offset, p95Ms: 16.8 + offset, p99Ms: 33.4 + offset, over17Pct: 5 + offset, over33_3Pct: 1 + offset },
+      callbackCpu: { p95Ms: 1 + offset, p99Ms: 2 + offset },
+    },
+  });
+  const report = {
+    config: { mode: 'live', repetitions: 3 },
+    results: {
+      baseline: { runs: [run(0), run(0), run(0)] },
+      candidate: { runs: [run(1e-10), run(-0.1), run(0.1)] },
+    },
+  };
+  const live = analyze(report).metrics[0];
+  assert(live.candidateWins === 1 && live.ties === 1 && live.pairs === 3, 'stats CLI classifies representation noise as a tie while retaining a real one-tick win');
+  assert(live.twoSidedSignTestP === 1 && live.pairedValues[0].difference > 0 && live.pairedValues[0].difference < TIE_TOLERANCE, 'sign test ignores only the residue and raw paired values remain inspectable');
+
+  const fixedRun = (value) => ({
+    menu: { callbackCpu: { meanMs: value, p95Ms: value } },
+    combat: { callbackCpu: { meanMs: value, p95Ms: value, p99Ms: value } },
+  });
+  const writer = compareArms({
+    baseline: { runs: [fixedRun(0), fixedRun(0), fixedRun(0)] },
+    candidate: { runs: [fixedRun(1e-10), fixedRun(-0.1), fixedRun(0.1)] },
+  }, 'fixed')[0];
+  assert(writer.candidateWins === 1 && writer.ties === 1 && writer.twoSidedSignTestP === 1, 'benchmark writer uses the same normalized sign-test classification');
+  assert(STEP_MS > 1000 / 60 && OVER_33_3_THRESHOLD_MS === 1000 / 30, 'fixed virtual steps clear the render gate and the interval threshold remains exact');
+  const thresholdSample = summarize([33.3, OVER_33_3_THRESHOLD_MS, 33.4], 'interval');
+  assert(Math.abs(thresholdSample.over33_3Pct - 100 / 3) < 1e-12, 'the missed-interval percentage uses a strict >1000/30 ms cutoff');
+  assert(METRICS.find(([, key]) => key === 'combat.frameInterval.over33_3Pct')[0] === 'combat rAF >1000/30 ms', 'stats CLI labels the exact interval cutoff');
+  for (const origin of [0, 100.123, 1_000_000, 10_000_000]) {
+    let virtualNow = origin, lastRenderTs = origin, renders = 0;
+    for (let frame = 0; frame < 1000; frame++) {
+      virtualNow += STEP_MS;
+      if (virtualNow - lastRenderTs >= 1000 / 60) { lastRenderTs = virtualNow; renders++; }
+    }
+    assert(renders === 1000, `fixed timestamps must preserve the 60 Hz render count at origin ${origin}`);
+  }
+
+  const fixedOneFrame = parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'fixed', '--menu-frames', '1', '--combat-frames', '1']);
+  assert(fixedOneFrame.menuFrames === 1 && fixedOneFrame.combatFrames === 1, 'fixed mode retains valid one-callback measurements');
+  for (const flag of ['--menu-frames', '--combat-frames']) {
+    let rejected = false;
+    try { parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'live', flag, '1']); } catch (_) { rejected = true; }
+    assert(rejected, `live mode rejects a one-callback ${flag} sample before launching Chromium`);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 71. The measurement plumbing must not invent a seed (checks below). --seed is optional, and an
 //     absent seed reached the harness as NaN (typeof 'number'), where the stub's

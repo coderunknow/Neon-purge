@@ -5,6 +5,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { normalizeDifference, signTestP } = require('./lib/paired-stats');
 
 const METRICS = [
   ['menu rAF mean', 'menu.frameInterval.meanMs', 'ms'],
@@ -13,7 +14,7 @@ const METRICS = [
   ['combat rAF p95', 'combat.frameInterval.p95Ms', 'ms'],
   ['combat rAF p99', 'combat.frameInterval.p99Ms', 'ms'],
   ['combat rAF >17 ms', 'combat.frameInterval.over17Pct', '%'],
-  ['combat rAF >33.3 ms', 'combat.frameInterval.over33_3Pct', '%'],
+  ['combat rAF >1000/30 ms', 'combat.frameInterval.over33_3Pct', '%'],
   ['combat callback p95', 'combat.callbackCpu.p95Ms', 'ms'],
   ['combat callback p99', 'combat.callbackCpu.p99Ms', 'ms'],
 ];
@@ -57,23 +58,6 @@ function bootstrapMedianCI(differences, seed) {
   return { low: quantile(Array.from(medians), 0.025), high: quantile(Array.from(medians), 0.975), iterations: medians.length };
 }
 
-function binomial(n, k) {
-  if (k < 0 || k > n) return 0;
-  let value = 1;
-  for (let i = 1; i <= Math.min(k, n - k); i++) value = value * (n - i + 1) / i;
-  return value;
-}
-
-function signTestP(differences) {
-  const nonzero = differences.filter((value) => value !== 0);
-  if (!nonzero.length) return 1;
-  const positive = nonzero.filter((value) => value > 0).length;
-  const tail = Math.min(positive, nonzero.length - positive);
-  let probability = 0;
-  for (let i = 0; i <= tail; i++) probability += binomial(nonzero.length, i) / (2 ** nonzero.length);
-  return Math.min(1, 2 * probability);
-}
-
 function readPath(object, dottedPath) {
   return dottedPath.split('.').reduce((value, part) => value == null ? null : value[part], object);
 }
@@ -106,8 +90,8 @@ function analyze(report) {
       candidateMedian: median(pairs.map((pair) => pair.candidate)),
       medianPairedDifference: median(differences),
       bootstrap95CI: bootstrapMedianCI(differences, 20261210 + index),
-      candidateWins: differences.filter((value) => value < 0).length,
-      ties: differences.filter((value) => value === 0).length,
+      candidateWins: differences.filter((value) => normalizeDifference(value) < 0).length,
+      ties: differences.filter((value) => normalizeDifference(value) === 0).length,
       twoSidedSignTestP: signTestP(differences),
       pairedValues: pairs,
     };

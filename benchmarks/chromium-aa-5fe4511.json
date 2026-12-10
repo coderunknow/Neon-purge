@@ -90,14 +90,15 @@
   "measurement": {
     "primary": "performance.now() duration of each synchronous game-loop callback in Chromium, measured while fixed-stepping at 60 Hz virtual timestamps",
     "methodology": "A fresh Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; interleaved A/B arm order; deterministic Math.random seed.",
-    "limitations": "This is a controlled real-browser callback CPU measurement. The game requestAnimationFrame loop is manually stepped; real rAF delivery intervals and display cadence are deliberately not measured. Canvas command submission is in the callback, but deferred paint, compositor, GPU execution, input latency, battery use, and physical-display FPS are not measured. Results describe this headless sandbox only, not a typical desktop device.",
+    "limitations": "This is a controlled real-browser callback CPU measurement. The game requestAnimationFrame loop is manually stepped; real rAF delivery intervals and display cadence are deliberately not measured. Canvas command submission is in the callback, but deferred paint, compositor, GPU execution, input latency, battery use, and physical-display FPS are not measured. Results describe this headless sandbox only, not a typical desktop device. In this A/A combat capture, live enemy-projectile counts were not fully held constant: pair 1 started at zero in both arms but ended at 12 baseline vs 7 candidate, and end counts differed in 7 of 15 pairs despite the shared bundle, seed and fixed timestamps. The snapshots do not quantify how much this workload variation affected timing.",
     "browser": "158.0.8127.0",
     "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.0 Safari/537.36",
     "executablePath": "/tmp/chromium",
     "launchArgs": [
       "--no-sandbox",
       "--disable-dev-shm-usage"
-    ]
+    ],
+    "pairedSignTieToleranceMs": 1e-9
   },
   "environment": {
     "node": "v22.22.3",
@@ -19742,7 +19743,7 @@
       "candidateWins": 11,
       "ties": 1,
       "pairs": 15,
-      "twoSidedSignTestP": 0.057373046875,
+      "twoSidedSignTestP": 0.05737304687499997,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -19958,7 +19959,7 @@
       "candidateWins": 10,
       "ties": 0,
       "pairs": 15,
-      "twoSidedSignTestP": 0.3017578125,
+      "twoSidedSignTestP": 0.30175781250000017,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -20064,7 +20065,7 @@
         "iterations": 10000
       },
       "candidateWins": 5,
-      "ties": 4,
+      "ties": 5,
       "pairs": 15,
       "twoSidedSignTestP": 1,
       "pairedDifferences": [

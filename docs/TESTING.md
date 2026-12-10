@@ -51,7 +51,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the static lint, browser-benchmark syntax check, smoke checks (9), the jsdom suite (97 checks), the DOM-churn budget, the canvas draw-call budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR. Each E2E matrix runner installs only its required browser engine.
+`.github/workflows/ci.yml` runs the static lint, browser-benchmark syntax check, smoke checks (9), the jsdom suite (98 checks), the DOM-churn budget, the canvas draw-call budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR. Each E2E matrix runner installs only its required browser engine.
 
 `.github/workflows/pages.yml` deploys to GitHub Pages only when Pages is enabled and the matching CI run succeeded. While Pages is disabled by owner decision, the workflow emits a notice and skips the deploy job; it does not fail. The pre-deploy quality gates and post-deployment smoke test run only on an enabled Pages deployment. Production hosting is through Vercel; Vercel deployment and rollback are outside this workflow.
 

@@ -87,7 +87,9 @@
     "menuFrames": 180,
     "combatWarmupMs": 1000,
     "combatFrames": 300,
-    "virtualStepMs": null
+    "virtualStepMs": null,
+    "over33_3ThresholdMs": 33.333333333333336,
+    "pairedSignTieToleranceMs": 1e-9
   },
   "measurement": {
     "primary": "native browser requestAnimationFrame timestamp intervals for the game loop; lower tail latency and fewer intervals >17 ms are better (17 ms tolerates timestamp quantization around nominal 60 Hz)",
@@ -101,7 +103,12 @@
     "launchArgs": [
       "--no-sandbox",
       "--disable-dev-shm-usage"
-    ]
+    ],
+    "intervalThresholds": {
+      "over17Ms": 17,
+      "over33_3Ms": 33.333333333333336
+    },
+    "pairedSignTieToleranceMs": 1e-9
   },
   "environment": {
     "node": "v22.22.3",
@@ -35575,10 +35582,10 @@
         "high": 0.09999999999899956,
         "iterations": 10000
       },
-      "candidateWins": 5,
-      "ties": 1,
+      "candidateWins": 2,
+      "ties": 7,
       "pairs": 15,
-      "twoSidedSignTestP": 0.4239501953125,
+      "twoSidedSignTestP": 0.2890625,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -35792,9 +35799,9 @@
         "iterations": 10000
       },
       "candidateWins": 3,
-      "ties": 6,
+      "ties": 8,
       "pairs": 15,
-      "twoSidedSignTestP": 0.5078125,
+      "twoSidedSignTestP": 1,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -35899,10 +35906,10 @@
         "high": 0.19999999995343387,
         "iterations": 10000
       },
-      "candidateWins": 4,
-      "ties": 2,
+      "candidateWins": 3,
+      "ties": 4,
       "pairs": 15,
-      "twoSidedSignTestP": 0.266845703125,
+      "twoSidedSignTestP": 0.2265625,
       "pairedDifferences": [
         {
           "pair": 1,
@@ -36008,9 +36015,9 @@
         "iterations": 10000
       },
       "candidateWins": 3,
-      "ties": 0,
+      "ties": 1,
       "pairs": 15,
-      "twoSidedSignTestP": 0.03515625,
+      "twoSidedSignTestP": 0.05737304687499997,
       "pairedDifferences": [
         {
           "pair": 1,
