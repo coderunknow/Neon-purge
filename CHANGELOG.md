@@ -60,6 +60,13 @@ outputs stay equal.
   `hw/hh/right/bottom` in `drawGrid` are computed once. Also fixes a latent
   wrong fallback: a rare material's icon fell back to a common-material colour.
 
+### Costs
+- The shipped single file grows 635,304 → 649,854 bytes (+2.3 %; `gzip -9`
+  181,944 → 187,444, +3.0 %) for the caches, buckets and probes above. Boot time was NOT improved by this branch — the seeded
+  A/B puts it at +4.4 % median / −2.6 % best, both inside the noise floor, which is
+  consistent with a larger bundle being parsed. Stated so the draw-call win is not
+  read as a universal speed-up.
+
 ### Tests
 - Five new regression checks (66–68c): draw-call budgets for weather/minimap/menu,
   minimap bake invalidation, `isOnScreen`↔`vis` formula parity, bullet trail-point
