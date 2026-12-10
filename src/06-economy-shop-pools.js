@@ -141,8 +141,8 @@ function renderShop(){
 
 /* ===== OBJECT POOLS ===== */
 const bulletPool=[],particlePool=[],orbPool=[];
-function getBullet(){const b=bulletPool.pop()||{};if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else b.trail.length=0;b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
-function freeBullet(b){if(b.hit){if(b.hit.clear)b.hit.clear();else b.hit.length=0;}if(b.trail)b.trail.length=0;else b.trail=[];b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;bulletPool.push(b);}
+function getBullet(){const b=bulletPool.pop()||{};if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else clearBulletTrail(b);b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
+function freeBullet(b){if(b.hit){if(b.hit.clear)b.hit.clear();else b.hit.length=0;}if(b.trail)clearBulletTrail(b);else b.trail=[];b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;bulletPool.push(b);}
 function getParticle(){const p=particlePool.pop()||{};p.vx=0;p.vy=0;p.life=0;p.maxLife=1;p.r=1;p.spark=false;p.trail=false;return p;}
 function freeParticle(p){if(particlePool.length<500)particlePool.push(p);}
 const ORIGINAL_BULLET_TRAIL_CAP=15;
@@ -151,10 +151,21 @@ function getProjectileTrailCap(b){
   const scaled=Math.round(ORIGINAL_BULLET_TRAIL_CAP*(0.25+Math.max(0,reach-1)*0.42));
   return clamp(scaled,3,Math.floor(ORIGINAL_BULLET_TRAIL_CAP*2/3));
 }
+// Trail points come from a pool. A live trail pushed a fresh {x,y} literal per
+// bullet per frame — 60 bullets at 60 fps is 3,600 short-lived objects a second,
+// all of them garbage-collected moments later — and the pool already exists for
+// the bullets themselves, so this closes the remaining hole in that path.
+const trailPointPool=[];
+const TRAIL_POOL_LIMIT=768;
+function getTrailPoint(x,y){const p=trailPointPool.pop()||{x:0,y:0};p.x=x;p.y=y;return p;}
+function recycleTrailPoint(p){if(p&&trailPointPool.length<TRAIL_POOL_LIMIT)trailPointPool.push(p);}
+function pushBulletTrail(b,x,y){b.trail.push(getTrailPoint(x,y));}
+function clearBulletTrail(b){const t=b.trail;if(!t)return;for(let i=0;i<t.length;i++)recycleTrailPoint(t[i]);t.length=0;}
 function trimBulletTrail(b){
   const cap=b.trailCap||getProjectileTrailCap(b);
-  while(b.trail&&b.trail.length>cap)b.trail.shift();
+  while(b.trail&&b.trail.length>cap)recycleTrailPoint(b.trail.shift());
 }
+window.__npTrailPoolSize=function(){return trailPointPool.length;};
 
 function getOrb(){const o=orbPool.pop()||{};o.x=0;o.y=0;o.val=0;return o;}
 function freeOrb(o){orbPool.push(o);}

@@ -2271,6 +2271,190 @@ test('the session-summary labels that were shadowed are translated to Vietnamese
 });
 
 // ---------------------------------------------------------------------------
+// 66. Draw-call budgets. jsdom cannot paint, so these assert the exact OPERATION
+//     COUNT (scripts/canvas-ops.js, benchmarks/canvas-baseline.json) instead of a
+//     frame time: weather drops are bucketed into a few batched strokes, the
+//     minimap's static walls are baked into one blit, and the menu sky repaints
+//     at a third of the frame rate. Un-batching any of them fails this test even
+//     though every other test would still pass.
+// ---------------------------------------------------------------------------
+test('weather, minimap and menu stay inside their batched draw-call budgets', () => {
+  const { measureCanvasOps } = require('../scripts/lib/measure');
+  const menuFrames = 60, combatFrames = 90;
+  const r = measureCanvasOps(BUNDLE, {
+    menuFrames, combatFrames, rampFrames: 420, stepMs: 1000 / 60, weather: 'rain',
+  });
+  assert(r.combat.byCanvas.__state === 'playing', 'measured window must be live combat, got ' + r.combat.byCanvas.__state);
+  const rain = r.combat.byCanvas.rainCanvas || {};
+  const mm = r.combat.byCanvas.minimap || {};
+  const bg = r.menu.byCanvas.bg || {};
+  // 105 visible rain drops used to mean ~105 stroke() calls and ~105 alpha writes
+  // per frame. Batched by opacity bucket, the same frame issues a handful.
+  assert(rain.draw / combatFrames <= 12, `rain strokes/frame must be batched, got ${(rain.draw / combatFrames).toFixed(2)}`);
+  assert(rain.style / combatFrames <= 20, `rain style writes/frame, got ${(rain.style / combatFrames).toFixed(2)}`);
+  assert(rain.path / combatFrames >= 40, `rain geometry must still be drawn, got ${(rain.path / combatFrames).toFixed(2)} path ops`);
+  // The minimap drew 39 wall rects + its frame every frame; now it blits a bake
+  // and paints only the live dots.
+  assert(mm.draw / combatFrames <= 18, `minimap draws/frame must use the baked layer, got ${(mm.draw / combatFrames).toFixed(2)}`);
+  assert(mm.blit / combatFrames >= 0.5, 'minimap must blit its baked static layer');
+  // The four arena borders used to rebuild a linear gradient (plus three colour
+  // stops) on every frame; they are cached per edge + rounded screen length.
+  const gm = r.combat.byCanvas.game || {};
+  assert(gm.gradient / combatFrames <= 0.5, `border-wall gradients must be cached, got ${(gm.gradient / combatFrames).toFixed(2)}/frame`);
+  assert(gm.draw / combatFrames > 0, 'the game canvas must still be painted');
+  // Menu: ~120 stars + sky lines, batched and repainted every third frame.
+  assert(bg.draw / menuFrames <= 90, `menu bg draws/frame, got ${(bg.draw / menuFrames).toFixed(2)}`);
+  assert(bg.style / menuFrames <= 120, `menu bg style writes/frame, got ${(bg.style / menuFrames).toFixed(2)}`);
+});
+
+test('the minimap bake is invalidated when the arena is rebuilt', () => {
+  const info = win.__npMinimapBakeInfo;
+  assert(typeof info === 'function', '__npMinimapBakeInfo hook exists');
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  advanceMono(60 * 16, 16);
+  const first = win.__npMinimapBakeInfo();
+  assert(first.baked, 'a bake exists after combat frames');
+  assert(first.size === 156 || first.size === 60, 'bake size is the live minimap size, got ' + first.size);
+  assert(String(first.key).split('|')[3] === String(first.runId), 'bake key must carry the run id: ' + first.key);
+  assert(String(first.key).split('|')[4] === String(first.walls), 'bake key must carry the wall count: ' + first.key);
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  advanceMono(60 * 16, 16);
+  const second = win.__npMinimapBakeInfo();
+  assert(second.runId !== first.runId, 'the second run has a new runId');
+  // Stale keys are how a baked layer turns into a bug: the new arena has
+  // different walls, so the paint must have been regenerated.
+  assert(second.key !== first.key, `minimap bake key must change per run (${first.key} -> ${second.key})`);
+});
+
+// ---------------------------------------------------------------------------
+// 67. isOnScreen() is the entity-shaped wrapper around the cached viewport
+//     bounds. It used to re-derive cam/zoom/VW/VH per call, ~40 calls/frame.
+// ---------------------------------------------------------------------------
+test('isOnScreen matches the reference viewport formula on a moving camera', () => {
+  // A DESKTOP window: gameplay keys are ignored in mobile mode (the joystick
+  // takes over), and jsdom reports a coarse pointer unless the harness deletes
+  // window.ontouchstart.
+  const { win: w } = bootDesktop();
+  const fc = desktopStartRun(w, w.document);
+  const qa = w.__npQA;
+  assert(qa.getState() === 'playing', 'playing');
+  for (let i = 0; i < 400 && !qa.isInputReady(); i++) fc.next(w, 16);
+  assert(qa.isInputReady(), 'input must be ready before the camera is driven');
+  w.document.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'd', code: 'KeyD', bubbles: true, cancelable: true }));
+  let checked = 0, moved = 0, lastCam = null;
+  const margins = [0, 80, 240, 320, 800];
+  for (let f = 0; f < 30; f++) {
+    fc.next(w, 16);
+    const c = qa.w2sCoeffs();
+    if (lastCam && (c.camX !== lastCam.camX || c.camY !== lastCam.camY || c.zoom !== lastCam.zoom)) moved++;
+    lastCam = c;
+    // Reference formula, verbatim from the pre-cached implementation.
+    const ref = (x, y, m) => x > c.camX - c.VW / 2 / c.zoom - m && x < c.camX + c.VW / 2 / c.zoom + m &&
+      y > c.camY - c.VH / 2 / c.zoom - m && y < c.camY + c.VH / 2 / c.zoom + m;
+    const px = c.camX, py = c.camY, half = c.VW / 2 / c.zoom, halfV = c.VH / 2 / c.zoom;
+    const probes = [[px, py], [px - half, py], [px + half, py], [px, py - halfV], [px, py + halfV],
+      [px - half - 1, py], [px + half + 1, py], [px - half + 1, py - halfV + 1], [0, 0], [3200, 3200]];
+    for (const [x, y] of probes) {
+      for (const m of margins) {
+        checked++;
+        assert(qa.onScreen(x, y, m) === ref(x, y, m), `isOnScreen(${x.toFixed(0)},${y.toFixed(0)},${m}) must match the formula`);
+      }
+    }
+  }
+  w.document.body.dispatchEvent(new w.KeyboardEvent('keyup', { key: 'd', code: 'KeyD', bubbles: true, cancelable: true }));
+  assert(checked >= 500, 'the check must not be vacuous, got ' + checked + ' probes');
+  assert(moved >= 10, 'the camera must actually move for this to mean anything, moved ' + moved + ' times');
+});
+
+// ---------------------------------------------------------------------------
+// 68c. The low-health vignette is a full-viewport radial gradient. Rebuilding it
+//      every frame is one of the most expensive things a canvas can do, and its
+//      geometry never changes while HP is low.
+// ---------------------------------------------------------------------------
+test('the low-health vignette reuses its cached gradient', () => {
+  const { win: w } = HARNESS.createWindow(BUNDLE);
+  w.__npProbeCanvas = true;
+  const res = HARNESS.bootGame(w, BUNDLE, { desktop: true });
+  if (res.thrown) throw res.thrown;
+  const d = w.document;
+  const fc = HARNESS.frameClock(16);
+  fc.run(w, 4);
+  d.getElementById('startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.getElementById('diffOkBtn').click();
+  for (let i = 0; i < 90; i++) fc.next(w);
+  const qa = w.__npQA;
+  assert(qa.getState() === 'playing', 'playing, got ' + qa.getState());
+  const p = qa.getPlayer();
+  p.hp = 1;                        // below the 35 % warning threshold
+  p.maxHp = Math.max(p.maxHp || 1, 1);
+  assert(p.hp < p.maxHp * 0.35, 'the player must be in the low-health band');
+  w.__npCanvasOpsReset();
+  const frames = 40;
+  for (let i = 0; i < frames; i++) { fc.next(w); if (qa.getState() === 'levelup') { const c = d.querySelector('#cards .card'); if (c) c.click(); } }
+  p.hp = 1;
+  const ops = w.__npCanvasOps.game || {};
+  assert(ops.total > 0, 'the probe measured the game canvas');
+  const perFrame = (ops.gradient || 0) / frames;
+  assert(perFrame <= 0.5, `low-health vignette must be cached, got ${perFrame.toFixed(2)} gradients/frame`);
+  // And the fill itself still happens every frame (a cache that skipped painting
+  // would be worse than no cache at all).
+  assert((ops.draw || 0) / frames > 0, 'the vignette still paints');
+  assert(w.__npLowHpGradInfo().has, 'the cached gradient is reachable');
+});
+
+// ---------------------------------------------------------------------------
+// 68b. Bullet trail points come from a pool. The renderer walks b.trail, so a
+//      pooled record handed to two live bullets would weave one bullet's
+//      history into another's.
+// ---------------------------------------------------------------------------
+test('bullet trail points are pooled, unique and still hold last frame history', () => {
+  win.backToMenu(); advanceMono(200, 50);
+  startRun();
+  const qa = win.__npQA;
+  assert(typeof qa.trailPoints === 'function' && typeof win.__npTrailPoolSize === 'function', 'trail hooks exist');
+  // Fire a spread of projectiles so several trails are live at once.
+  for (let i = 0; i < 6; i++) { qa.fireGun(); advanceMono(40, 16); }
+  const points = qa.trailPoints();
+  assert(points.length > 0, 'trail points exist while shooting, got ' + points.length);
+  assert(new Set(points).size === points.length, `no two trail slots may share one pooled record (${new Set(points).size} unique of ${points.length})`);
+
+  // The trail's newest point must be the bullet's position at the END of the
+  // previous frame — that is what the renderer's continuous trail depends on.
+  const prevPos = new WeakMap();
+  let compared = 0, mismatch = 0, sharedWhileLive = 0;
+  for (let f = 0; f < 40; f++) {
+    if (f % 6 === 0) qa.fireGun();
+    advanceMono(16, 16);
+    const live = new Set();
+    for (const b of qa.liveBullets()) {
+      const prev = prevPos.get(b);
+      if (prev && b.trail && b.trail.length) {
+        compared++;
+        // A bounce pushes an extra point mid-frame, so the frame-start position
+        // must be PRESENT in the trail rather than necessarily the newest one.
+        const found = b.trail.some((q) => Math.abs(q.x - prev.x) <= 1e-9 && Math.abs(q.y - prev.y) <= 1e-9);
+        if (!found) mismatch++;
+      }
+      prevPos.set(b, { x: b.x, y: b.y });
+      for (const p of (b.trail || [])) { if (live.has(p)) sharedWhileLive++; live.add(p); }
+    }
+  }
+  assert(compared > 20, 'trail history must be compared often enough to mean anything, got ' + compared);
+  assert(mismatch === 0, 'newest trail point must equal last frame position, mismatches=' + mismatch);
+  assert(sharedWhileLive === 0, 'a pooled point may not be referenced twice by live bullets, got ' + sharedWhileLive);
+
+  // Ending the run returns records to the pool instead of dropping them on the
+  // floor — that is the whole point of pooling.
+  const before = win.__npTrailPoolSize();
+  win.backToMenu(); advanceMono(200, 50);
+  assert(win.__npTrailPoolSize() >= before, 'freed trail points are recycled into the pool');
+  assert(win.__npTrailPoolSize() > 0, 'the trail pool holds recycled records after a run');
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

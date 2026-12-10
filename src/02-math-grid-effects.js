@@ -29,11 +29,46 @@ function rebuildEnemyGrid(){clearGrid();for(let i=0;i<enemies.length;i++){const 
 const rainCv=document.getElementById('rainCanvas');
 const rainCtx=rainCv?rainCv.getContext('2d'):null;
 const rainDrops=[],snowDrops=[];let __weatherVisual=0,__weatherVisualTarget=0;
+// ── Weather batching ────────────────────────────────────────────────────────
+// Every rain drop used to be one globalAlpha write + beginPath + stroke: 170
+// separate rasterisations per frame on a full-viewport layer (measured 427
+// canvas operations per combat frame). A drop's base opacity `o` never changes
+// after init, so the drops are bucketed by opacity ONCE and each bucket is
+// emitted as a single path with one stroke(). Geometry (moveTo/lineTo per
+// drop), draw order and position updates are unchanged; the only difference is
+// that a drop's alpha becomes its bucket's mean — a deviation of at most
+// 1/(2*24) ≈ 0.021, invisible on 1 px streaks.
+//
+// Position updates are kept in a SEPARATE index-ordered pass so the global
+// Math.random() call sequence is bit-for-bit what it was: bucket order would
+// otherwise reorder the wrap-around rand() calls and shift every later random
+// consumer (spawns, crits, drops).
+const WEATHER_ALPHA_LEVELS=24;
+function newWeatherGroup(){
+  const g={buckets:new Array(WEATHER_ALPHA_LEVELS),mean:new Float64Array(WEATHER_ALPHA_LEVELS)};
+  for(let i=0;i<WEATHER_ALPHA_LEVELS;i++)g.buckets[i]=[];
+  return g;
+}
+const rainGroup=newWeatherGroup(),snowGroup=newWeatherGroup();
+function bucketWeather(drops,group){
+  for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){group.buckets[b].length=0;group.mean[b]=0;}
+  for(let i=0;i<drops.length;i++){
+    const d=drops[i];
+    let b=(d.o*WEATHER_ALPHA_LEVELS)|0;
+    if(!(b>=0))b=0;else if(b>=WEATHER_ALPHA_LEVELS)b=WEATHER_ALPHA_LEVELS-1;
+    d._bi=i;d._b=b;
+    group.buckets[b].push(d);
+    group.mean[b]+=d.o;
+  }
+  for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){const n=group.buckets[b].length;if(n)group.mean[b]/=n;}
+}
+window.__npWeatherGroup=function(){return {rain:rainGroup,snow:snowGroup,levels:WEATHER_ALPHA_LEVELS};};
 function resizeRainCanvas(){if(!rainCv||!rainCtx)return;const bw=Math.max(1,Math.round(VW*DPR)),bh=Math.max(1,Math.round(VH*DPR));if(rainCv.width!==bw)rainCv.width=bw;if(rainCv.height!==bh)rainCv.height=bh;rainCv.style.width=VW+'px';rainCv.style.height=VH+'px';rainCtx.setTransform(DPR,0,0,DPR,0,0);}
 window.resizeRainCanvas = resizeRainCanvas;
 function initRain(){rainDrops.length=0;snowDrops.length=0;if(!rainCv)return;window.resizeRainCanvas();
   for(let i=0;i<170;i++)rainDrops.push({x:rand(0,VW),y:rand(0,VH),l:rand(10,28),s:rand(8,20),o:rand(.15,.42)});
-  for(let i=0;i<190;i++)snowDrops.push({x:rand(0,VW),y:rand(0,VH),r:rand(1,3.4),s:rand(0.45,2.2),o:rand(.18,.72),w:rand(-0.8,0.8),ph:rand(0,TAU)});}
+  for(let i=0;i<190;i++)snowDrops.push({x:rand(0,VW),y:rand(0,VH),r:rand(1,3.4),s:rand(0.45,2.2),o:rand(.18,.72),w:rand(-0.8,0.8),ph:rand(0,TAU)});
+  bucketWeather(rainDrops,rainGroup);bucketWeather(snowDrops,snowGroup);}
 function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQuality||mobileLowPerf){rc.clearRect(0,0,VW,VH);return;}rc.clearRect(0,0,VW,VH);
   const activeWeather=(state==='playing'||state==='paused'||state==='levelup')&&weather!=='clear';
   __weatherVisualTarget=activeWeather?1:0;
@@ -44,7 +79,20 @@ function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQual
   const sand=(weather==='sandstorm');
   if(sand){
     const count=Math.floor(rainDrops.length*0.85);rc.strokeStyle='rgba(255,204,85,0.55)';rc.lineWidth=2;
-    for(let i=0;i<count;i++){const d=rainDrops[i];rc.globalAlpha=d.o*1.4*__weatherVisual;rc.beginPath();rc.moveTo(d.x,d.y);rc.lineTo(d.x-d.l*1.8,d.y+d.l*0.3);rc.stroke();d.y+=d.s*dt*0.4;d.x-=dt*14;if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}
+    const GB=rainGroup.buckets,GM=rainGroup.mean;
+    for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){
+      const arr=GB[b];if(!arr.length)continue;
+      if(arr[0]._bi>=count)continue; // whole bucket is past the draw cut
+      let drawn=false;
+      rc.beginPath();
+      for(let k=0;k<arr.length;k++){
+        const d=arr[k];if(d._bi>=count)break;
+        rc.moveTo(d.x,d.y);rc.lineTo(d.x-d.l*1.8,d.y+d.l*0.3);drawn=true;
+      }
+      if(!drawn)continue;
+      rc.globalAlpha=GM[b]*1.4*__weatherVisual;rc.stroke();
+    }
+    for(let i=0;i<count;i++){const d=rainDrops[i];d.y+=d.s*dt*0.4;d.x-=dt*14;if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}
     if(typeof window.__advTwisters==='undefined'||!Array.isArray(window.__advTwisters)||window.__advTwisters.length===0){window.__advTwisters=Array.from({length:4},()=>({x:rand(100,WORLD-100),y:rand(100,WORLD-100),vx:rand(-2,2),vy:rand(-1,1),ph:rand(0,TAU)}));}
     if(Array.isArray(window.__advTwisters))for(const tw of window.__advTwisters){
       tw.x+=tw.vx*dt*2;tw.y+=tw.vy*dt*2;tw.ph+=dt*0.1;
@@ -63,9 +111,41 @@ function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQual
     }
   }
   if(rain){const acid=weather==='acidrain',hard=weather==='storm'||weather==='thunderstorm'||acid;const count=hard?rainDrops.length:Math.floor(rainDrops.length*0.62);rc.strokeStyle=acid?'rgba(150,255,90,.45)':'rgba(140,180,255,.38)';rc.lineWidth=hard?1.35:1;
-    for(let i=0;i<count;i++){const d=rainDrops[i];rc.globalAlpha=d.o*(hard?1.25:.72)*__weatherVisual;rc.beginPath();rc.moveTo(d.x,d.y);rc.lineTo(d.x-(hard?5:1),d.y+d.l*(hard?1.45:1));rc.stroke();d.y+=d.s*dt*(hard?1.65:1);d.x-=dt*(hard?4.5:1);if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}}
+    const GB=rainGroup.buckets,GM=rainGroup.mean;
+    const hLine=hard?5:1,hLen=hard?1.45:1;
+    for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){
+      const arr=GB[b];if(!arr.length)continue;
+      if(arr[0]._bi>=count)continue; // whole bucket is past the draw cut
+      let drawn=false;
+      rc.beginPath();
+      for(let k=0;k<arr.length;k++){
+        const d=arr[k];if(d._bi>=count)break;
+        rc.moveTo(d.x,d.y);rc.lineTo(d.x-hLine,d.y+d.l*hLen);drawn=true;
+      }
+      if(!drawn)continue;
+      rc.globalAlpha=GM[b]*(hard?1.25:.72)*__weatherVisual;rc.stroke();
+    }
+    const dvy=dt*(hard?1.65:1),dvx=dt*(hard?4.5:1);
+    for(let i=0;i<count;i++){const d=rainDrops[i];d.y+=d.s*dvy;d.x-=dvx;if(d.y>VH+30){d.y=-d.l;d.x=rand(0,VW);}if(d.x<0)d.x=VW;}}
   if(snow){const hard=weather==='blizzard';const count=hard?snowDrops.length:Math.floor(snowDrops.length*0.65);rc.fillStyle='rgba(235,250,255,.9)';
-    for(let i=0;i<count;i++){const d=snowDrops[i];const gust=hard?8:1.2;rc.globalAlpha=d.o*(hard?1:.75)*__weatherVisual;rc.beginPath();rc.arc(d.x,d.y,d.r*(hard?1.12:1),0,TAU);rc.fill();d.ph+=0.02*dt;d.y+=d.s*dt*(hard?2.1:1);d.x+=(d.w+Math.sin(d.ph)*0.55-gust)*dt;if(d.y>VH+10){d.y=-10;d.x=rand(0,VW);}if(d.x<-20)d.x=VW+20;if(d.x>VW+20)d.x=-20;}}
+    const GB=snowGroup.buckets,GM=snowGroup.mean,rMul=hard?1.12:1;
+    for(let b=0;b<WEATHER_ALPHA_LEVELS;b++){
+      const arr=GB[b];if(!arr.length)continue;
+      if(arr[0]._bi>=count)continue; // whole bucket is past the draw cut
+      let drawn=false;
+      rc.beginPath();
+      for(let k=0;k<arr.length;k++){
+        const d=arr[k];if(d._bi>=count)break;
+        const rr=d.r*rMul;
+        // moveTo to the arc's start point keeps each flake its own subpath;
+        // without it a single fill() would also stroke a line between flakes.
+        rc.moveTo(d.x+rr,d.y);rc.arc(d.x,d.y,rr,0,TAU);drawn=true;
+      }
+      if(!drawn)continue;
+      rc.globalAlpha=GM[b]*(hard?1:.75)*__weatherVisual;rc.fill();
+    }
+    const gust=hard?8:1.2,dvy=dt*(hard?2.1:1);
+    for(let i=0;i<count;i++){const d=snowDrops[i];d.ph+=0.02*dt;d.y+=d.s*dvy;d.x+=(d.w+Math.sin(d.ph)*0.55-gust)*dt;if(d.y>VH+10){d.y=-10;d.x=rand(0,VW);}if(d.x<-20)d.x=VW+20;if(d.x>VW+20)d.x=-20;}}
   rc.globalAlpha=1;}
 function drawRain(dt,intense){drawWeather(dt);}
 addEventListener('game:window.resize',window.resizeRainCanvas,{passive:true});

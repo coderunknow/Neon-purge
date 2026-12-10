@@ -632,6 +632,13 @@ try {
       spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
+      // Test/bench hook: pin the weather so a measurement window has a known
+      // draw workload. Rain streaks alone are ~400 canvas operations per frame,
+      // so an unpinned window measures the weather lottery instead of the code.
+      setWeather(w){if(typeof w!=='string'||!w)return null;weather=w;_prevWeather=w;weatherTimer=Infinity;return weather;},
+      // Quality/auto-scaling state, so tests can assert the render path they are
+      // measuring (glow and particle caps change the draw-call profile entirely).
+      getQuality(){return {GFX:typeof GFX==='number'?GFX:-1,lowQuality:!!lowQuality,mobileLowPerf:!!mobileLowPerf,mobileMode:!!mobileMode,fpsCap:typeof fpsCap==='number'?fpsCap:0,displayFps:typeof displayFps==='number'?displayFps:0,dynParticleCap:typeof dynParticleCap==='number'?dynParticleCap:0};},
       getState(){return state;},
       getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
@@ -665,6 +672,16 @@ try {
       w2sCoeffs(){return {z:__npW2Sx,ox:__npW2Sox,oz:__npW2Sy,oy:__npW2Soy,camX:cam?cam.x:0,camY:cam?cam.y:0,zoom:zoom,shx:frameShakeX,shy:frameShakeY,VW:VW,VH:VH,viewL:__npViewL,viewR:__npViewR,viewT:__npViewT,viewB:__npViewB};},
       // On-screen test, for tests of the cached viewport bounds.
       vis(x,y,m){return vis(x,y,m);},
+      // Entity-shaped on-screen test used by the simulation (culling, offscreen
+      // despawn, separation). Exposed so tests can prove it agrees with vis()
+      // and with the original uncached formula while the camera moves.
+      onScreen(x,y,m){return isOnScreen({x:x,y:y},m);},
+      // Live projectile trail points, as the SAME objects the renderer iterates.
+      // Lets a test assert no two bullets share a pooled point (a pool that hands
+      // out the same record twice would tear one bullet's trail into another's).
+      trailPoints(){const out=[];for(const b of (bullets||[])){if(b&&Array.isArray(b.trail))for(const p of b.trail)out.push(p);}return out;},
+      liveBullets(){return (bullets||[]).slice();},
+      bulletTrailLens(){return (bullets||[]).map(b=>b&&Array.isArray(b.trail)?b.trail.length:-1);},
       // Upgrade rarity: expose the lookup plus the catalogue it must honour, so
       // the suite can assert every catalogued upgrade resolves as intended
       // (a duplicate definition once silently shadowed this and mislabelled 59
