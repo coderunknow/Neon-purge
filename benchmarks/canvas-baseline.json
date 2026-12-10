@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T05:59:17.380Z",
+  "generatedAt": "2026-12-10T07:23:06.715Z",
   "commit": "43246bf9fcf9fe83d25764989cf5d84465d85c51",
   "target": "../../../tmp/np/base43.html",
   "sha256": "13dd44cbf21cb0c56c1b2300efa8eca29ca5fd6876cba5213ff0a09058672232",
@@ -11,19 +11,20 @@
     "stepMs": 16.666666666666668,
     "weather": "rain",
     "mode": "classic",
-    "difficulty": "hard"
+    "difficulty": "hard",
+    "seed": 20261210
   },
   "metrics": {
     "menu.path": 85,
-    "menu.draw": 156.692,
+    "menu.draw": 156.483,
     "menu.text": 0,
     "menu.state": 8,
     "menu.transform": 0,
     "menu.gradient": 2,
-    "menu.style": 256.883,
+    "menu.style": 256.467,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 508.575,
+    "menu.total": 507.95,
     "menu.canvasAllocs": 0,
     "combat.path": 518.3,
     "combat.draw": 256.883,
@@ -39,6 +40,7 @@
     "combat.enemies": 4,
     "combat.bullets": 1
   },
+  "allocations": null,
   "detail": {
     "menu": {
       "game": {
@@ -58,18 +60,18 @@
       },
       "bg": {
         "path": 10200,
-        "draw": 18533,
+        "draw": 18508,
         "text": 0,
         "state": 960,
         "transform": 0,
         "gradient": 240,
         "dash": 0,
         "imageData": 0,
-        "style": 30826,
+        "style": 30776,
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 60759
+        "total": 60684
       },
       "transitionCanvas": {
         "path": 0,

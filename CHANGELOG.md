@@ -60,6 +60,45 @@ outputs stay equal.
   `hw/hh/right/bottom` in `drawGrid` are computed once. Also fixes a latent
   wrong fallback: a rare material's icon fell back to a common-material colour.
 
+### Fixed (pool integrity, this pass)
+- **A released object could enter a pool twice.** `freeBullet()` / `freeParticle()`
+  pushed unconditionally, so a double release left the SAME object in the pool twice,
+  and the next two `getBullet()` calls handed one bullet object to two live projectiles
+  (shared position, damage, pierce count and trail array). Pool members now carry a
+  `__pooled` marker; a repeated release is a no-op. `freeBullet(undefined)` — reachable
+  from the malformed-bullet branch in the bullet loop, whose own guard is `if(!b||…)` —
+  no longer throws inside the release.
+- **`freeOrb()` was the only unbounded pool in the game** (uncapped push on every orb
+  pickup). Capped at 512, same marker.
+- **Whole-list drops leaked pooled objects.** `startUFOEvacuation()` and the Adventure
+  checkpoint restore discarded their bullet lists without releasing them, so those
+  bullets and their trail records went to the GC instead of back to the pools. Measured
+  on an identical seeded workload (160 frames of fire, evacuation, 200 more frames,
+  100 live bullets in both arms): fresh bullet allocations after the evacuation
+  **71 → 32 (−55 %)**, pool reuse rate **29.0 % → 68.0 %**. Steady-state allocation
+  counts BEFORE the evacuation were identical (68/139/269 fresh for
+  bullets/particles/trails) — in ordinary play this changes nothing, which is stated so
+  the number above is not read as a general win. `startRun()` deliberately empties the
+  pools, so it was left alone; the restore path keeps particles alive, so only bullets
+  are released there.
+- New dev-only counters: `__npPoolSizes()`, `__npPoolAliasing()`,
+  `__npPoolLiveOverlap()`, `__npPoolStats()`. The aliasing/overlap probes are the
+  invariant that makes these bugs visible: no object may appear twice in a pool, and no
+  object may be both live and pooled.
+
+### Fixed (measurement reporting)
+- **`scripts/bench.js` labelled negative metrics with the wrong sign.** `pct()` divided
+  by the baseline, so heap growth `-2.95 MB → -3.91 MB` (less net allocation = better)
+  printed as **"+32.7 % (worse)"**. It divides by `|baseline|` now and takes the verdict
+  from the absolute delta, printing the delta for rows that can be negative. Every
+  published table was re-checked; the earlier A/B records are unaffected in their raw
+  numbers, only in the label the tool attached to them.
+- A/B records now store **per-repetition values** (`perRun`), so a paired sign test can
+  be run from the JSON long after the fact instead of trusting a median of medians.
+- Canvas-op records store the **object-allocation counters** of the measured pass
+  (`allocations`), captured with the probe enabled before the first frame — the first
+  version read them only at the end and reported zeros.
+
 ### Fixed (pool integrity)
 - **A double release could poison the object pools.** `freeBullet()` and
   `freeParticle()` pushed unconditionally, so releasing the same object twice left it
@@ -171,6 +210,13 @@ outputs stay equal.
   whole-list reset must return bullets and trail records to the pools. It **fails on
   the immediately-preceding bundle** (`86/87`), proving the guard is what makes it
   pass, and it asserts `poolAliasing()` is 0 for all three pools.
+- Check 68b (trail history) had to forget previous bullet positions when a bullet
+  dies: with objects genuinely recycled inside one run, a stale entry from a dead
+  bullet's earlier life produced 5 false trail mismatches. Harness artifact, documented
+  at the assertion — the same object really was reused, which is what pooling is for.
+- Check 69 was mutation-tested: against a build that has the probes but NOT the
+  `__pooled` guard it fails with "three releases of one bullet must add exactly one pool
+  entry, got 3", while all 86 other checks pass on that build.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.

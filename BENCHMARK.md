@@ -164,6 +164,25 @@ Record: `benchmarks/aa-control-e3d238a.json`.
   (`npm run test:perf`, `npm run bench:check`). The gate budgets (2× on timings,
   tight on exact counters) sit outside the noise floor shown above.
 
+## Object allocations (exact counters, added with the pool fix)
+
+`__npPoolStats()` counts, per measured pass, whether each pooled getter took an
+object from a pool or had to allocate one. Same seeded workload on both arms
+(160 frames of fire → `startUFOEvacuation()` → 200 frames of fire; 100 live bullets
+in each arm at the end):
+
+| Phase | Metric | `0ad2406` (before) | this branch | Δ |
+|---|---|---:|---:|---:|
+| before the evacuation | fresh bullets / particles / trails | 68 / 139 / 269 | 68 / 139 / 269 | **identical** |
+| after the evacuation | fresh bullet allocations | 71 | 32 | **−55 %** |
+| after the evacuation | bullet pool reuse rate | 29.0 % | 68.0 % | +39 pp |
+
+The steady-state row is the honest one: the `__pooled` marker and the bulk release
+change nothing during ordinary play — they remove a corruption hazard (a double
+release putting one object in the pool twice) and stop a whole-list drop from
+throwing away ~40 reusable bullets per evacuation. The wall-clock A/B for this step
+is inside the noise floor and is reported as inconclusive.
+
 ## Verdict (this branch — render hot path)
 
 - Claimed: **fewer canvas operations per frame** — combat -31.1 %, menu -33.1 %

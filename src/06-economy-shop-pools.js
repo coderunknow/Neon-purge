@@ -166,7 +166,10 @@ function freeParticle(p){if(!p||p.__pooled)return;if(particlePool.length<500){p.
 // trail points, and the next run allocated them again. The guard above makes this
 // safe to call even if some of those bullets were already released individually.
 function releaseBullets(list){if(!Array.isArray(list))return 0;for(let i=0;i<list.length;i++)freeBullet(list[i]);return list.length;}
-function releaseParticles(list){if(!Array.isArray(list))return 0;for(let i=0;i<list.length;i++)freeParticle(list[i]);return list.length;}
+// (There is deliberately no releaseParticles(): every list drop that also contains
+// particles either keeps those particles alive — the checkpoint restore — or empties the
+// particle pool on the very next line — startRun() — so a bulk particle release has no
+// correct call site today.)
 const ORIGINAL_BULLET_TRAIL_CAP=15;
 function getProjectileTrailCap(b){
   const reach=player&&Number.isFinite(player.range)?player.range:1;

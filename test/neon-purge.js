@@ -2505,21 +2505,28 @@ test('a double release cannot put the same object in a pool twice', () => {
   // Soak: sustained fire for 150 frames, re-checking every invariant. Pool reuse is
   // what makes a single recycled object visible twice, so this has to run long enough
   // for bullets to die and be re-acquired.
-  let reusedObjects = 0;
+  // Every frame: no two live bullets may be the same object, no pool may hold a
+  // duplicate entry, and no live object may also sit in a pool. `reusedObjects` counts
+  // an object that was seen before, absent for at least one frame, and is live again —
+  // proof the pool is actually recycling within the run.
+  let reusedObjects = 0, aliasedFrames = 0, overlapFrames = 0, aliasedMsg = '', overlapMsg = '';
   const seen = new Set();
+  let prevLive = new Set();
   for (let f = 0; f < 150; f++) {
     if (f % 4 === 0) qa.fireGun();
     fc.next(w, 16);
     const lb = qa.liveBullets();
-    if (lb.length !== new Set(lb).size) { reusedObjects = -1; break; }
-    for (const b of lb) if (seen.has(b)) reusedObjects++;
-    seen.add(b_last(lb));
+    const now = new Set(lb);
+    if (now.size !== lb.length) { reusedObjects = -1; break; }
+    for (const b of now) { if (seen.has(b) && !prevLive.has(b)) reusedObjects++; seen.add(b); }
     const a = qa.poolAliasing();
-    if (a.bullets || a.particles || a.trails || a.orbs) throw new Error('pool duplicated during soak at frame ' + f);
+    if (a.bullets || a.particles || a.trails || a.orbs) { aliasedFrames++; aliasedMsg = aliasedMsg || 'frame ' + f + ' ' + JSON.stringify(a); }
     const o = qa.poolOverlap();
-    if (o.bullets || o.particles || o.orbs) throw new Error('live object also pooled at frame ' + f);
+    if (o.bullets || o.particles || o.orbs) { overlapFrames++; overlapMsg = overlapMsg || 'frame ' + f + ' ' + JSON.stringify(o); }
+    prevLive = now;
   }
-  function b_last(list) { return list.length ? list[list.length - 1] : null; }
+  assert(aliasedFrames === 0, 'a pool held a duplicate object: ' + aliasedMsg);
+  assert(overlapFrames === 0, 'a live object was also pooled: ' + overlapMsg);
   assert(reusedObjects !== -1, 'two live bullets must never be the same object');
   assert(reusedObjects > 0, 'the bullet pool must actually be reused inside one run, got ' + reusedObjects);
 
