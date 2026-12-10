@@ -24,7 +24,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const { loadBundle } = require('./lib/harness');
-const { measure, measureDomChurn, stats } = require('./lib/measure');
+const { measure, measureDomChurn, DETERMINISTIC_PROBE_SEED, stats } = require('./lib/measure');
 
 const IS_CHILD = process.env.NP_BENCH_CHILD === '1';
 
@@ -234,7 +234,7 @@ async function main() {
     if (!fs.existsSync(p)) throw new Error('target not found: ' + p);
     return p;
   });
-  const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null };
+  const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null, domChurnSeed: args.domChurn ? DETERMINISTIC_PROBE_SEED : null };
   const report = {
     generatedAt: new Date().toISOString(),
     commit: sourceCommit(args.commit),

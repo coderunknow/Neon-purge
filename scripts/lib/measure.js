@@ -16,6 +16,7 @@
 
 const { loadBundle, boot, tickGame } = require('./harness');
 
+const DETERMINISTIC_PROBE_SEED = 20261210;
 const DEFAULTS = {
   menuFrames: 300,
   combatFrames: 600,
@@ -180,13 +181,17 @@ function measure(bundle, userOpts) {
 }
 
 /**
- * Count DOM API operations per frame during combat. This is a DETERMINISTIC
- * metric (no timing noise): it counts the work the engine is asked to do.
+ * Count DOM API operations per frame during combat. The probe uses
+ * DETERMINISTIC_PROBE_SEED by default; pass `seed: false` to opt out explicitly.
+ * The counts measure the work the engine is asked to do, not timing noise.
  */
 function measureDomChurn(bundle, userOpts) {
   const opts = Object.assign({}, DEFAULTS, { combatFrames: 180 }, userOpts || {});
   const { createWindow, bootGame } = require('./harness');
-  const { win: _w, dom } = createWindow(bundle);
+  const seed = opts.seed === false || (opts.seed !== undefined && !Number.isFinite(opts.seed))
+    ? undefined
+    : (opts.seed === undefined ? DETERMINISTIC_PROBE_SEED : opts.seed);
+  const { win: _w, dom } = createWindow(bundle, seed === undefined ? undefined : { seed });
   const win = _w;
   const C = { getElementById: 0, querySelector: 0, querySelectorAll: 0, classList: 0, attributes: 0, styleWrites: 0 };
 
@@ -306,7 +311,7 @@ function measureCanvasOps(bundle, userOpts) {
   // happened before check 71, while the report still claimed seed: null.
   const seed = opts.seed === false || (opts.seed !== undefined && !Number.isFinite(opts.seed))
     ? undefined
-    : (opts.seed === undefined ? 20261210 : opts.seed);
+    : (opts.seed === undefined ? DETERMINISTIC_PROBE_SEED : opts.seed);
   const bootWindowOpts = {
     settings: Object.assign({ autoFire: true, musicWanted: false }, opts.settings || {}),
     seed: opts.seed === false ? undefined : seed,
@@ -424,4 +429,4 @@ function measureCanvasOps(bundle, userOpts) {
 
 function qa(win) { return win.__npQA; }
 
-module.exports = { DEFAULTS, stats, measure, measureDomChurn, measureCanvasOps, startClassicRun };
+module.exports = { DEFAULTS, DETERMINISTIC_PROBE_SEED, stats, measure, measureDomChurn, measureCanvasOps, startClassicRun };

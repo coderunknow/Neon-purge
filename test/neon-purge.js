@@ -1272,6 +1272,57 @@ test('playwright config loads and declares every E2E project', () => {
     assert(names.includes(required), 'project declared: ' + required);
   }
   assert(config.webServer && config.webServer.command, 'webServer configured for the production build');
+  const yaml = require('js-yaml');
+  const ci = yaml.load(fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8'));
+  const projects = ci.jobs.e2e.strategy.matrix.include;
+  const expectedBrowsers = { chromium: 'chromium', firefox: 'firefox', webkit: 'webkit', 'mobile-chrome': 'chromium', 'mobile-safari': 'webkit', 'tablet-ipad': 'webkit' };
+  const expectedProjects = Object.keys(expectedBrowsers).sort();
+  const mappedProjects = projects.map(({ project }) => project).sort();
+  assert(mappedProjects.length === expectedProjects.length, 'each E2E project has one browser-engine mapping');
+  assert(new Set(mappedProjects).size === mappedProjects.length, 'CI maps every E2E project exactly once');
+  assert(JSON.stringify(mappedProjects) === JSON.stringify(expectedProjects), 'CI and Playwright project sets match');
+  assert(JSON.stringify(names.slice().sort()) === JSON.stringify(expectedProjects), 'every Playwright project runs in CI');
+  const projectEngines = Object.fromEntries(config.projects.map((project) => [project.name, project.use && project.use.defaultBrowserType]));
+  const tablet = config.projects.find((project) => project.name === 'tablet-ipad');
+  assert(tablet && tablet.use && tablet.use.isMobile && tablet.use.hasTouch && tablet.use.viewport && tablet.use.viewport.width === 656 && tablet.use.viewport.height === 944, 'tablet project uses the pinned iPad viewport and touch profile');
+  for (const { project, browser } of projects) {
+    assert(expectedBrowsers[project] === browser && projectEngines[project] === browser, `${project} installs its required ${expectedBrowsers[project] || 'declared'} engine`);
+  }
+  const install = ci.jobs.e2e.steps.find((step) => step.name === 'Install Playwright browsers');
+  assert(install && /playwright install --with-deps \$\{\{ matrix\.browser \}\}/.test(install.run), 'each matrix job installs only its required browser engine');
+});
+
+test('prefers-reduced-motion is the default but saved settings remain authoritative', () => {
+  const bootWithPreference = (settings, prefersReducedMotion) => {
+    const { dom: testDom, win: testWin } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
+    testWin.matchMedia = (query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' && prefersReducedMotion,
+      media: query,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const result = HARNESS.bootGame(testWin, BUNDLE, { desktop: true });
+    if (result.thrown) {
+      testDom.window.close();
+      throw result.thrown;
+    }
+    return { dom: testDom, win: testWin };
+  };
+
+  const systemDefault = bootWithPreference({}, true);
+  const savedOff = bootWithPreference({ reduceMotion: false }, true);
+  const savedOn = bootWithPreference({ reduceMotion: true }, false);
+  try {
+    assert(systemDefault.win.document.body.classList.contains('reduced-motion'), 'OS preference enables reduced effects when no setting is saved');
+    assert(!savedOff.win.document.body.classList.contains('reduced-motion'), 'explicit saved OFF overrides the OS preference');
+    assert(savedOn.win.document.body.classList.contains('reduced-motion'), 'explicit saved ON overrides the OS preference');
+  } finally {
+    systemDefault.dom.window.close();
+    savedOff.dom.window.close();
+    savedOn.dom.window.close();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -2012,6 +2063,48 @@ test('hostile run snapshots are rejected or restored coherently, never crashed',
       assert(false, `${name}: repair pass threw ${e.message}`);
     }
     g.dom.window.close();
+  }
+});
+
+test('restoring hostile quest data uses canonical content and safe DOM text', () => {
+  const uiStart = BUNDLE.gameScript.indexOf('function updateQuestUI(){');
+  const uiEnd = BUNDLE.gameScript.indexOf('function setQuestPanelOpen', uiStart);
+  assert(uiStart >= 0 && uiEnd > uiStart, 'quest renderer is present in the runtime bundle');
+  const questRenderer = BUNDLE.gameScript.slice(uiStart, uiEnd);
+  assert(!/\.innerHTML\b/.test(questRenderer) && /title\.textContent/.test(questRenderer), 'quest renderer inserts titles as text, never HTML');
+  const { dom: questDom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const snap = w.__npQA.buildRunSnapshot();
+    snap.questSystem = {
+      main: { id: 'kill_any', type: 'kill', target: 'any', total: 1, progress: 1, completed: true, main: true, title: '<img id="npQuestXss" src=x>', reward: { xp: 1e100, mats: { bolt: 1e100 } } },
+      side: [
+        { id: 'kill_skill', type: 'kill', target: 'skill', total: 1e100, progress: 1e100, completed: false, main: false, title: '<img id="npQuestXss" src=x onerror="window.__questXss=1">', reward: { xp: 1e100, mats: { bolt: 1e100, not_a_material: 9 } } },
+        { id: 'not-a-quest', type: 'html', target: '__proto__', total: 0, progress: 999, completed: false, main: false, title: '<svg onload="window.__questXss=1">', reward: null },
+        { id: 'kill_skill', type: 'kill', target: 'skill', total: 10, progress: 1, completed: false, main: false, title: '<svg onload="window.__questXss=1">', reward: { xp: 20, mats: { not_a_material: 9 } } },
+        null,
+      ],
+      completed: 1e100,
+      nextId: 'invalid',
+    };
+
+    assert(w.__npQA.restore(snap) === true, 'a valid run with hostile optional quest data still restores');
+    assert(!d.querySelector('#npQuestXss'), 'saved quest title is never parsed as HTML');
+    const titles = [...d.querySelectorAll('#questWidget .qTitle')].map((el) => el.textContent);
+    assert(titles.includes('ABILITY TAKEDOWN'), 'known quest id gets its canonical title');
+    const questText = d.getElementById('questWidget').textContent;
+    assert(questText.includes('SIDE · 10000/10000'), 'saved target and progress are clamped to finite bounds');
+    assert(!titles.some((title) => title.includes('<img') || title.includes('<svg')), 'untrusted quest title markup is discarded');
+    assert(d.querySelectorAll('#questWidget .questCard').length <= 3, 'quest list is bounded to one main and two side quests');
+    assert(Number.isFinite(w.__npQA.getQuest().mainTotal) && w.__npQA.getQuest().mainTotal > 0, 'replacement quest has a finite positive target');
+    assert(questText.includes('+1000000 XP') && questText.includes('+1000'), 'saved reward magnitudes are capped to finite bounds');
+    const restoredQuestState = w.__npQA.buildRunSnapshot().questSystem;
+    assert(restoredQuestState.completed === 10000 && restoredQuestState.nextId === 0, 'quest counters are bounded and invalid counters reset');
+    assert(restoredQuestState.side.length === 2 && !restoredQuestState.side.some((q) => q.id === 'not-a-quest'), 'unknown saved quest IDs are discarded and the side list is replenished');
+    assert(!Object.prototype.hasOwnProperty.call(restoredQuestState.side[0].reward.mats, 'not_a_material'), 'unknown reward material IDs are discarded');
+    assert(!/1e\+100/i.test(d.getElementById('questWidget').textContent), 'untrusted reward magnitudes are never rendered raw');
+  } finally {
+    questDom.window.close();
   }
 });
 

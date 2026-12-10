@@ -22,22 +22,76 @@ than that floor should be read as signal**.
 - Deterministic DOM-op counters are read once per target (no timing noise).
 - The JSON records the source commit, config, environment (CPU, cores, Node) and the SHA-256 of each target.
 
-## Frozen baseline
+## Current behavioural-gate baseline (frozen before this task)
+
+The old gate record named commit `e3d238a`, which is not present in this checkout's
+history and cannot be re-read to verify its source hash. It was therefore not used as
+the pre-change baseline. Before changing runtime code, the gate baseline was re-frozen
+from the exact current `HEAD` bundle:
 
 | Field | Value |
 |---|---|
-| Commit | `e3d238ae9ad64f90f75c88fa20f83ca47c724d6b` (`main`, PR #7) |
-| `index.html` SHA-256 | `4721b65b628b4ee1ed166b509d5c593754e6e766f45d3cd1d28a6074d5679a44` |
-| Config | 5 interleaved reps · menu 300 · combat 600 · cycles 15 · step 16 ms · Hard Classic |
+| Commit | `5fe4511c34f1d845b790c37e71d28b79c08b54b7` |
+| `index.html` SHA-256 | `913059a9d9e1cb16bdca1e2e65a35e257f017101b0c6640f71f4a4331d7b1889` |
+| Config | 15 independent timing runs · menu 300 · combat 600 · cycles 15 · step 16 ms · warmup 60 · Hard Classic · timing unseeded; exact DOM probe uses seed `20261210` |
 | Environment | Node v22.22.3 · Intel Xeon @ 2.60 GHz · 2 vCPU · 3.8 GB RAM · Linux 6.1 |
-| Record | `benchmarks/baseline.json` (median values; `best{}` holds the minima) |
+| Record | `benchmarks/baseline.json` (best of 15 lower-is-better values, as the gate compares minima) |
 
-The previous `baseline.json` had no commit or config and cited commits that are not in
-this branch's history, so it could not be verified and was replaced.
+| Metric | Frozen best value |
+|---|---:|
+| Boot (ms) | 455.965 |
+| Menu mean (ms) | 0.1458 |
+| Combat mean (ms) | 0.3483 |
+| Combat p95 (ms) | 0.6073 |
+| Cycle mean (ms) | 17.9209 |
+| Heap growth (MB) | 0.6267 |
+| DOM ops/frame (exact) | 4.0333 |
 
-## Result: frozen baseline vs. final candidate
+This is the latest valid pre-change baseline. The separate seeded A/B below records
+medians, best-of-run values and per-repetition samples; neither is substituted for the
+other.
 
-Candidate = this PR's `index.html` (Vietnamese string-table fixes; no hot-path code changed).
+## Current runtime comparison — saved-quest/UI and reduced-motion
+
+The A/A and A/B measurements were run on 2026-12-10 against the frozen parent bundle
+above, with identical configuration: 15 interleaved pairs, seed `20261210`, 300 menu
+frames, 600 Hard Classic combat frames, 15 start/stop cycles, 16 ms steps. Environment:
+Node v22.22.3, Intel Xeon @ 2.60 GHz, 2 vCPU, 3.8 GB RAM, Linux 6.1. Reconstruct the
+baseline input with `git show 5fe4511c34f1d845b790c37e71d28b79c08b54b7:index.html`.
+
+- A/A control: `benchmarks/aa-5fe4511-control.json`; both arms have SHA-256
+  `913059a9d9e1cb16bdca1e2e65a35e257f017101b0c6640f71f4a4331d7b1889`.
+  With identical code, heap growth still appeared to improve by 3.739 MB (12/15 pairs,
+  p=0.0352; 95% CI [−4.136, −0.369]). That is a demonstrated process-order/GC false
+  positive for this metric; discard heap-growth A/B results. Combat p95's CI excluded
+  zero but its sign test was not significant (p=0.1185), another reason to treat small
+  timing deltas conservatively.
+- A/B candidate: `benchmarks/ab-5fe4511-save-ux-candidate.json`; candidate
+  `index.html` SHA-256 `f77067ad2f8310b747684a5f3b104281695493b9081bcf5e59322db9bee66704`.
+
+| Metric (lower is better) | Baseline median | Candidate median | Δ median | Paired median diff (95% CI) | p (sign test) | Best baseline → candidate |
+|---|---:|---:|---:|---:|---:|---:|
+| Boot (ms) | 494.313 | 489.909 | −0.9% | +10.100 [−12.768, 34.933] | 0.6072 | 463.484 → 463.347 (slightly better) |
+| Menu mean (ms) | 0.173 | 0.169 | −2.5% | −0.008 [−0.016, 0.048] | 0.6072 | 0.153127 → 0.153975 (worse) |
+| Combat mean (ms) | 0.471 | 0.470 | −0.3% | +0.002 [−0.002, 0.031] | 1.0000 | 0.433227 → 0.445644 (worse) |
+| Combat p95 (ms) | 0.781 | 0.801 | +2.5% | +0.006 [−0.010, 0.065] | 0.3018 | 0.700909 → 0.729565 (worse) |
+| Combat p99 (ms) | 2.621 | 2.703 | +3.1% | +0.147 [−0.124, 0.279] | 0.3018 | 1.915171 → 2.466551 (worse) |
+| Run-start cycle mean (ms) | 20.041 | 18.010 | −10.1% | −2.356 [−3.190, −1.936] | 0.0010 | 18.134766 → 17.272379 (better) |
+| Heap growth (MB) | 7.782 | 3.920 | −49.6% | −4.163 [−4.839, −3.068] | 0.0010 | 7.314 → −6.686 (not trusted; see A/A) |
+
+Interpretation: the run-start/stop cycle proxy is the only runtime timing result
+supported by the paired test (14/15 pairs; p=0.001; seven-metric Bonferroni p=0.007).
+It measures jsdom run-start/stop work, not browser FPS. Although the heap A/B is
+nominally significant, the identical-code A/A control shows the same directional
+shift, so heap growth is order/GC-confounded and is not a candidate improvement. The
+combat p95/p99 medians and best-of-run values are adverse but statistically
+inconclusive. Other boot/menu/combat differences are also inconclusive. Exact DOM
+churn stayed unchanged at 4.033 ops/frame. The overall runtime result is therefore
+**not a general performance win**.
+
+## Historical v1.0 string-table comparison (e3d238a; not the current gate baseline)
+
+At the time of the earlier PR #7 comparison, its candidate contained Vietnamese string-table fixes and no hot-path code changes. The source commit is unavailable in this checkout, so this record is historical context only and is not the baseline or candidate comparison for the current branch.
 Record: `benchmarks/ab-e3d238a-vs-candidate.json`.
 
 | Metric | Baseline median | Candidate median | Δ median | Baseline best | Candidate best | Δ best |

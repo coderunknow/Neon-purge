@@ -158,7 +158,8 @@ function applyLang(){
 const WORLD=3200;
 let GFX=Number.isFinite(savedSettings.gfx)?savedSettings.gfx:2;
 let screenShakeEnabled=savedSettings.shake!==false;
-let reduceMotion=!!savedSettings.reduceMotion;
+function prefersReducedMotion(){try{return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(_){return false;}}
+let reduceMotion=typeof savedSettings.reduceMotion==='boolean'?savedSettings.reduceMotion:prefersReducedMotion();
 let colorIntensity=Number.isFinite(savedSettings.colorIntensity)?savedSettings.colorIntensity:1;
 let textScale=Number.isFinite(savedSettings.textScale)?savedSettings.textScale:1;
 const glowOn=()=>GFX>=1;

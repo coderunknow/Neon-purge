@@ -3850,7 +3850,8 @@ function applyLang(){
 const WORLD=3200;
 let GFX=Number.isFinite(savedSettings.gfx)?savedSettings.gfx:2;
 let screenShakeEnabled=savedSettings.shake!==false;
-let reduceMotion=!!savedSettings.reduceMotion;
+function prefersReducedMotion(){try{return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(_){return false;}}
+let reduceMotion=typeof savedSettings.reduceMotion==='boolean'?savedSettings.reduceMotion:prefersReducedMotion();
 let colorIntensity=Number.isFinite(savedSettings.colorIntensity)?savedSettings.colorIntensity:1;
 let textScale=Number.isFinite(savedSettings.textScale)?savedSettings.textScale:1;
 const glowOn=()=>GFX>=1;
@@ -4788,6 +4789,33 @@ function generateSideQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.m
 function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:false,title:questTitle(q.id),reward:questReward(q)};}
 function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
 function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main?25:12)*scale*(1+questSystem.completed*0.1));let mats={};if(scale>=1.5||questSystem.completed>=3){const tier=Math.random()<0.3?'rare':'common';if(tier==='rare'){const id=MAT_RARE[randi(0,MAT_RARE.length)];mats[id]=1;}else{const id=MAT_COMMON[randi(0,MAT_COMMON.length)];mats[id]=Math.max(1,Math.floor(scale*0.8));}}return{xp,mats};}
+const __NP_QUEST_RESTORE_LIMITS={completed:10000,nextId:1000000,total:10000,xp:1000000,material:1000};
+function __npRestoreQuestSystem(raw){
+  const source=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+  const completed=Number(source.completed),nextId=Number(source.nextId);
+  questSystem={main:null,side:[],completed:Number.isFinite(completed)?Math.max(0,Math.min(__NP_QUEST_RESTORE_LIMITS.completed,Math.floor(completed))):0,nextId:Number.isFinite(nextId)?Math.max(0,Math.min(__NP_QUEST_RESTORE_LIMITS.nextId,Math.floor(nextId))):0};
+  const cleanQuest=(saved,main)=>{
+    if(!saved||typeof saved!=='object'||Array.isArray(saved)||typeof saved.id!=='string'||!Object.prototype.hasOwnProperty.call(QUEST_POOL,saved.id))return null;
+    const def=QUEST_POOL[saved.id];if(!!def.main!==main)return null;
+    const requestedTotal=Number(saved.total),calculatedTotal=calcQuestCount(def);
+    const fallbackTotal=Number.isFinite(calculatedTotal)&&calculatedTotal>0?Math.floor(calculatedTotal):1;
+    const total=Math.max(1,Math.min(__NP_QUEST_RESTORE_LIMITS.total,Math.floor(Number.isFinite(requestedTotal)&&requestedTotal>0?requestedTotal:fallbackTotal)));
+    const requestedProgress=Number(saved.progress),progress=Number.isFinite(requestedProgress)?Math.max(0,Math.min(total,Math.floor(requestedProgress))):0;
+    const rewardRaw=saved.reward&&typeof saved.reward==='object'&&!Array.isArray(saved.reward)?saved.reward:{};
+    const rewardScale=questDiffScale(),safeScale=Number.isFinite(rewardScale)&&rewardScale>0?rewardScale:1;
+    const fallbackXpRaw=(def.main?25:12)*safeScale*(1+questSystem.completed*0.1);
+    const fallbackXp=Number.isFinite(fallbackXpRaw)?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.max(0,Math.floor(fallbackXpRaw))):__NP_QUEST_RESTORE_LIMITS.xp;
+    const requestedXp=Number(rewardRaw.xp),xp=Number.isFinite(requestedXp)&&requestedXp>=0?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.floor(requestedXp)):fallbackXp;
+    const sourceMats=rewardRaw.mats&&typeof rewardRaw.mats==='object'&&!Array.isArray(rewardRaw.mats)?rewardRaw.mats:{},mats={};
+    for(const id of Object.keys(MATERIALS||{})){const amount=Number(sourceMats[id]);if(Number.isFinite(amount)&&amount>0)mats[id]=Math.min(__NP_QUEST_RESTORE_LIMITS.material,Math.floor(amount));}
+    return{id:def.id,type:def.type,target:def.target,total,progress,completed:saved.completed===true,main,title:questTitle(def.id),reward:{xp,mats}};
+  };
+  questSystem.main=cleanQuest(source.main,true)||generateQuest();
+  const savedSide=Array.isArray(source.side)?source.side.slice(0,2):[];
+  questSystem.side=savedSide.map(q=>cleanQuest(q,false)).filter(Boolean);
+  while(questSystem.side.length<2){const side=generateSideQuest();if(!side)break;questSystem.side.push(side);}
+  return questSystem;
+}
 function trackQuestEvent(type,payload){if(!questSystem)return;const advance=(q)=>{if(!q||q.completed)return;if(q.type!==type)return;if(type==='kill'){if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;else if(q.target==='elite'&&payload.elite)q.progress++;else if(q.target==='miniboss'&&payload.miniboss)q.progress++;else if(q.target==='boss'&&payload.boss)q.progress++;else if(q.target==='skill'&&payload.skill)q.progress++;}else if(type==='dash'){if(q.target==='use'&&payload.use)q.progress++;if(q.target==='hit'&&payload.hit)q.progress++;}else if(type==='skill_use'&&q.target==='any'){q.progress+=payload.count||1;}else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;else if(type==='craft'&&q.target===payload.recipe)q.progress++;else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;checkQuestComplete(q);};if(questSystem.main)advance(questSystem.main);questSystem.side.forEach(advance);updateQuestUI();}
 const __npQuestTimers=new Set();
 function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
@@ -4803,7 +4831,25 @@ function __npReplaceCompletedQuest(q){
   if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}
   updateQuestUI();
 }
-function updateQuestUI(){const el=document.getElementById('questWidget');if(!el)return;el.innerHTML='';const items=[];if(questSystem.main)items.push(questSystem.main);items.push(...questSystem.side);for(const q of items){if(!q||q.completed)continue;const pct=Math.min(100,(q.progress/q.total)*100);const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');div.innerHTML='<div class="qTitle">'+q.title+'</div>'+(q.main?'MAIN':'SIDE')+' · '+q.progress+'/'+q.total+'<div class="qBarWrap"><div class="qBarFill" style="width:'+pct+'%"></div></div>';if(q.reward.xp>0||Object.keys(q.reward.mats).length){const rw=[];if(q.reward.xp>0)rw.push('+'+Math.round(q.reward.xp)+' XP');for(const[id,n] of Object.entries(q.reward.mats)){if(n>0)rw.push(TT(MATERIALS[id].name)+' +'+n);}div.innerHTML+='<div class="qReward">'+rw.join(' · ')+'</div>';}el.appendChild(div);}}
+function updateQuestUI(){
+  const el=document.getElementById('questWidget');if(!el)return;el.textContent='';
+  const items=[];if(questSystem.main)items.push(questSystem.main);if(Array.isArray(questSystem.side))items.push(...questSystem.side);
+  for(const q of items){
+    if(!q||q.completed)continue;
+    const rawTotal=Number(q.total),total=Number.isFinite(rawTotal)&&rawTotal>0?rawTotal:1;
+    const rawProgress=Number(q.progress),progress=Number.isFinite(rawProgress)?Math.max(0,Math.min(total,rawProgress)):0;
+    const pct=Math.max(0,Math.min(100,(progress/total)*100));
+    const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');
+    const title=document.createElement('div');title.className='qTitle';title.textContent=typeof q.title==='string'?q.title:'MISSION';div.appendChild(title);
+    div.appendChild(document.createTextNode((q.main?'MAIN':'SIDE')+' · '+progress+'/'+total));
+    const bar=document.createElement('div');bar.className='qBarWrap';const fill=document.createElement('div');fill.className='qBarFill';fill.style.width=pct+'%';bar.appendChild(fill);div.appendChild(bar);
+    const reward=q.reward&&typeof q.reward==='object'?q.reward:{},mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
+    const rw=[],xp=Number(reward.xp);if(Number.isFinite(xp)&&xp>0)rw.push('+'+Math.round(xp)+' XP');
+    for(const[id,n] of Object.entries(mats)){const amount=Number(n);if(Object.prototype.hasOwnProperty.call(MATERIALS,id)&&Number.isFinite(amount)&&amount>0)rw.push(TT(MATERIALS[id].name)+' +'+amount);}
+    if(rw.length){const rewardEl=document.createElement('div');rewardEl.className='qReward';rewardEl.textContent=rw.join(' · ');div.appendChild(rewardEl);}
+    el.appendChild(div);
+  }
+}
 function setQuestPanelOpen(open){const el=document.getElementById('questWidget'),btn=document.getElementById('questToggle');if(!el||!btn)return;el.classList.toggle('open',!!open);btn.textContent=open?'>':'<';btn.setAttribute('aria-expanded',open?'true':'false');}
 function initQuestSystem(){__npClearQuestTimers();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
 
@@ -9229,9 +9275,7 @@ function restoreRunSnapshot(snap){
   weather=typeof snap.weather==='string'?snap.weather:weather;eventType=typeof snap.eventType==='string'?snap.eventType:eventType;
   // Preserve quest progress exactly as saved (a completed main/side quest stays
   // completed across reload; nothing is regenerated or dropped here).
-  questSystem=clonePlainSmall(snap.questSystem,questSystem||{});
-  if(!questSystem||!questSystem.main)initQuestSystem();
-  else if(!Array.isArray(questSystem.side))questSystem.side=[];
+  questSystem=__npRestoreQuestSystem(snap.questSystem);
   // A quest can be saved in the 1200 ms window between "rewards granted" and
   // "replacement installed" (checkQuestComplete defers the swap on a timer that
   // does not survive the save). Restoring such a snapshot kept the quest marked
@@ -9246,6 +9290,7 @@ function restoreRunSnapshot(snap){
       for(const q of done)__npReplaceCompletedQuest(q);
     }
   }catch(_){}
+  updateQuestUI();
   // L-CRIT-2 FIX: restore stats counter FIRST so reapplyUpgradesFromCounter can read it.
   // Then call reapplyUpgradesFromCounter to rebuild all card-based stats (multishot,
   // pierce, critChance, lifesteal, thorns, momentum, etc.) that serializePlayerForSave

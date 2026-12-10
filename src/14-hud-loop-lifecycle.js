@@ -802,9 +802,7 @@ function restoreRunSnapshot(snap){
   weather=typeof snap.weather==='string'?snap.weather:weather;eventType=typeof snap.eventType==='string'?snap.eventType:eventType;
   // Preserve quest progress exactly as saved (a completed main/side quest stays
   // completed across reload; nothing is regenerated or dropped here).
-  questSystem=clonePlainSmall(snap.questSystem,questSystem||{});
-  if(!questSystem||!questSystem.main)initQuestSystem();
-  else if(!Array.isArray(questSystem.side))questSystem.side=[];
+  questSystem=__npRestoreQuestSystem(snap.questSystem);
   // A quest can be saved in the 1200 ms window between "rewards granted" and
   // "replacement installed" (checkQuestComplete defers the swap on a timer that
   // does not survive the save). Restoring such a snapshot kept the quest marked
@@ -819,6 +817,7 @@ function restoreRunSnapshot(snap){
       for(const q of done)__npReplaceCompletedQuest(q);
     }
   }catch(_){}
+  updateQuestUI();
   // L-CRIT-2 FIX: restore stats counter FIRST so reapplyUpgradesFromCounter can read it.
   // Then call reapplyUpgradesFromCounter to rebuild all card-based stats (multishot,
   // pierce, critChance, lifesteal, thorns, momentum, etc.) that serializePlayerForSave

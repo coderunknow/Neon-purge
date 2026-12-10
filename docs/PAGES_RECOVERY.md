@@ -2,12 +2,11 @@
 
 ## Overview
 
-**Current state (2026-12-09):** the repository owner keeps GitHub Pages
+**Current state (2026-12-10):** the repository owner keeps GitHub Pages
 **disabled**. Production is served by Vercel: the Vercel project `neon-purge` is
-linked to this repository with production branch `main`, and its production
-deployment is READY (checked through the Vercel API). Vercel also builds PR
-previews. Until Pages is enabled, the `Deploy to GitHub Pages` job on `main`
-fails its preflight by design.
+linked to this repository with production branch `main`, and Vercel also builds
+PR previews. Until Pages is enabled, the Pages workflow records a notice and
+skips its deploy job; the workflow remains green.
 
 **Which host serves production after Pages is re-enabled is an owner decision.**
 This repository does not set it. Whether Vercel production continues is not
@@ -29,8 +28,9 @@ mobile/tablet). See docs/TESTING.md for the current counts.
 2. CI succeeds → `pages.yml` triggers on `workflow_run`
 3. `pages.yml` re-verifies quality gates locally, builds `dist/`,
    uploads to Pages via `upload-pages-artifact` + `deploy-pages`
-4. Post-deployment smoke test validates HTTP 200 + asset loading on the
-   live Pages URL
+4. When Pages is enabled, the post-deployment smoke test validates HTTP 200 +
+   asset loading on the live Pages URL; when disabled, the deploy and smoke-test
+   jobs are skipped.
 
 ## Rollback Procedure
 
@@ -43,9 +43,10 @@ If a merged commit to `main` introduces a production-breaking issue:
    git revert <bad-commit-sha>
    git push origin main
    ```
-2. CI runs on the revert commit → if green, `pages.yml` auto-deploys
-   the reverted build to Pages.
-3. Verify the live site at the Pages URL.
+2. CI runs on the revert commit → if green and Pages is enabled, `pages.yml`
+   deploys the reverted build to Pages. If Pages remains disabled, that workflow
+   skips; Vercel rollback is managed separately by the owner.
+3. If Pages deployed, verify the live site at the Pages URL.
 
 ### Option B: Manual redeploy of a known-good commit
 
@@ -79,7 +80,7 @@ commit:
    This produces a fast-forward commit that GitHub accepts, and history is kept
    so the rollback can itself be reverted. Open it as a PR if `main` is
    protected, so CI gates it like any other change.
-3. CI runs → `pages.yml` deploys (it only deploys when CI is green).
+3. CI runs → `pages.yml` deploys only when CI is green and Pages is enabled. With Pages disabled, the workflow posts a notice and skips deployment.
 
 ### Option C: Manual workflow_dispatch
 
@@ -89,11 +90,11 @@ deploy), use the manual dispatch from the GitHub Actions tab:
 1. Go to: Actions → "Deploy to GitHub Pages" → "Run workflow"
 2. Select branch: `main`
 3. Click "Run workflow"
-4. `pages.yml` re-verifies quality gates and deploys
+4. If Pages is enabled, `pages.yml` re-verifies quality gates and deploys; otherwise it records the disabled state and skips.
 
 ## Verification After Deploy
 
-After any deployment, confirm:
+After any GitHub Pages deployment, confirm the Pages site below (these checks do not verify Vercel):
 
 ```bash
 # 1. Entry point responds
@@ -108,12 +109,11 @@ curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/.noje
 
 ## Settings to Confirm (One-Time, in GitHub Repo Settings)
 
-- **Settings → Pages → Build and deployment → Source**: `GitHub Actions`
+- **Optional: Settings → Pages → Build and deployment → Source**: `GitHub Actions`
 
-  This one is easy to miss and fails in a confusing way: if Pages is disabled,
-  `actions/deploy-pages` aborts with `Failed to create deployment (status: 404)
-  ... Ensure GitHub Pages has been enabled`, which looks like a workflow bug. It
-  is a repository setting. Confirm it from the CLI:
+  Enable this only if the owner chooses GitHub Pages as an additional or replacement
+  host. While it is disabled, the workflow posts a notice and skips deployment rather
+  than invoking `actions/deploy-pages`. Confirm the setting from the CLI:
 
   ```bash
   gh api repos/<owner>/<repo>/pages   # 404 => Pages is NOT enabled
@@ -128,7 +128,7 @@ curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/.noje
 | Symptom | Likely Cause | Action |
 |---------|-------------|--------|
 | `pages.yml` doesn't trigger | CI workflow not named "CI" | Check `.github/workflows/ci.yml` `name:` field |
-| **Deploy fails with `Failed to create deployment (status: 404)`** | **GitHub Pages is not enabled for the repository** | **Enable it: Settings → Pages → Source = `GitHub Actions`. This is a one-time repository setting; no code change can work around it. Verify with `gh api repos/<owner>/<repo>/pages` — a `404 Not Found` from that endpoint confirms Pages is off.** |
+| **Deploy step fails with `Failed to create deployment (status: 404)` after a positive preflight** | Pages was disabled or changed between preflight and deploy | Re-check Settings → Pages → Source = `GitHub Actions`, then re-run the workflow. A 404 seen by preflight is treated as the expected disabled state and skips the deploy. |
 | Deploy succeeds but site shows 404 | `.nojekyll` missing | Build writes `.nojekyll` to `dist/`; verify build step ran |
 | Deploy succeeds but assets 404 | Wrong base path | All asset references are relative; no base path needed |
 | Post-deployment smoke test fails | Pages propagation delay | Wait 1-2 minutes, re-run `workflow_dispatch` |
@@ -139,5 +139,5 @@ curl -s -o /dev/null -w "%{http_code}" https://<user>.github.io/Neon-purge/.noje
 - **Never** commit `dist/` to the repository (it is gitignored)
 - **Never** commit `index.zip` or build artifacts
 - **Never** deploy directly from a branch other than `main`
-- **Never** skip the post-deployment smoke test
+- **Never** skip the post-deployment smoke test for an enabled Pages deployment
 - **Never** create a GitHub Release tag before PR #4 merges (per user constraints)
