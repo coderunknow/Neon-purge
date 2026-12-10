@@ -87,28 +87,30 @@ stepMs 1000/60 · weather pinned to rain`). Census verified identical in both ar
 
 | Bucket | Baseline combat | Candidate combat | Δ | Baseline menu | Candidate menu | Δ |
 |---|---:|---:|---:|---:|---:|---:|
-| TOTAL | 1186.79 | 817.41 | **−31.1 %** | 507.88 | 336.76 | **−33.7 %** |
-| draw | 256.88 | 121.88 | **−52.6 %** | 157.08 | 60.25 | **−61.6 %** |
-| style | 356.87 | 219.49 | **−38.5 %** | 257.65 | 49.00 | **−81.0 %** |
+| TOTAL | 1186.79 | 817.41 | **−31.1 %** | 507.28 | 338.03 | **−33.4 %** |
+| draw | 256.88 | 121.88 | **−52.6 %** | 156.26 | 60.25 | **−61.4 %** |
+| style | 356.87 | 219.49 | **−38.5 %** | 256.02 | 49.00 | **−80.9 %** |
 | gradient | 4.006 | 0.006 | **−99.9 %** | 2.00 | 2.00 | 0 % |
-| path | 518.30 | 421.30 | −18.7 % | 85.00 | 217.51 | **+155.9 %** |
+| path | 518.30 | 421.30 | −18.7 % | 85.00 | 218.78 | **+157.4 %** |
 | transform | 19.21 | 23.21 | **+20.8 %** | 0.00 | 0.00 | n/a |
 | blit | 24.13 | 25.13 | **+4.1 %** | 0.00 | 0.00 | n/a |
 | canvasAllocs | 0.006 | 0.006 | 0 % | 0.00 | 0.00 | n/a |
 | state (save/restore) | 31.522 | 31.522 | 0 % | 8.00 | 8.00 | 0 % |
 
-Reproducibility of these counters, measured rather than assumed: two independent runs
-of the same bundle agreed to **0.000 on every combat bucket** and to **0.1–1.1 % on the
-menu buckets** (the menu sky advances on wall-clock elapsed time, so its
-repaint-on-every-3rd-frame phase is not pinned by the seed). The gate's per-bucket
-slack exists for that residual; it is not tolerance for sloppiness.
+Reproducibility of these counters, measured rather than assumed. Independent runs of one
+bundle agreed to **0.000 on every combat bucket**; the menu buckets drift. Four recordings
+of this branch's bundle gave menu TOTAL **336.73 / 336.80 / 337.33 / 338.03**, and two
+recordings of the *baseline* bundle gave **505.85 / 507.28** — the menu sky advances on
+wall-clock elapsed time, so its repaint-on-every-Nth-frame phase is not pinned by the
+seed. Read the menu delta as **−33.2 … −33.4 %** rather than as three significant figures;
+the gate's per-bucket slack exists for that residual and is not tolerance for sloppiness.
 
 Adverse buckets, explained rather than omitted:
 
-- **menu `path` +155.9 %** — batching the starfield turns one `fillStyle` +
+- **menu `path` +157.4 %** — batching the starfield turns one `fillStyle` +
   one `globalAlpha` + one `fillRect` per star into one `rect()` per star plus one
   `fill()` per non-empty bucket. Path accumulation is the cheapest class in the bucket
-  set and the menu total still falls 33.7 %.
+  set and the menu total still falls 33.4 %.
 - **combat `transform` +20.8 %, `blit` +4.1 %** — 4 and 1 extra ops/frame from the
   minimap bake's `save/restore` and its single blit, traded against 135 fewer draws.
 
@@ -120,7 +122,9 @@ then overwrote the same key with the phase string `"playing"`, and the gate skip
 non-numeric key. A regression of 20 extra state operations per menu frame passed. Fixed by
 moving the string to `combat.gameState`; the state bucket is now live, and the records were
 re-recorded from the same `43246bf` bundle with the same seed, so the other buckets are
-unchanged (combat total still 1186.789).
+unchanged (combat total still 1186.789). The menu columns moved slightly from the earlier
+draft of this section (baseline 509.73 → 507.28, candidate 336.76 → 338.03) purely because
+of that re-record and the drift above: same bundle, same seed, corrected metric names.
 
 The records now also carry `allocations` — how many pool objects were freshly constructed
 versus recycled during the measured run:
@@ -265,7 +269,7 @@ invariants are the claim.
 
 ## Verdict (this branch — render hot path)
 
-- Claimed: **fewer canvas operations per frame** — combat −31.1 %, menu −33.7 %
+- Claimed: **fewer canvas operations per frame** — combat −31.1 %, menu −33.4 %
   (exact counters, seeded, at identical DOM churn 4.03 ops/frame and an identical
   entity census: 4 enemies / 1 bullet / 36 walls in both arms).
 - Claimed: **menu frame time −23.1 %**, because the paired analysis supports it

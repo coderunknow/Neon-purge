@@ -17,7 +17,11 @@
  * Usage:
  *   node scripts/canvas-ops.js                # gate against benchmarks/canvas-baseline.json
  *   node scripts/canvas-ops.js --print        # measure and report, never fail
- *   node scripts/canvas-ops.js --update       # rewrite the committed baseline (must be HEAD-clean)
+ *   node scripts/canvas-ops.js --update       # RE-POINTS the CI budget at HEAD (must be HEAD-clean)
+ *                                             #   Careful: canvas-baseline.json IS the gate, so --update
+ *                                             #   makes "no regression" mean "no change since this commit".
+ *                                             #   The branch-vs-43246bf comparison belongs in
+ *                                             #   benchmarks/canvas-candidate.json via --target/--json.
  *   node scripts/canvas-ops.js --target f.html --json out.json
  *
  * Run: npm run test:canvas
@@ -173,7 +177,16 @@ function main() {
       console.error('\n--update refused: working-tree index.html differs from HEAD; commit first so the record is attributable.');
       return 1;
     }
-    fs.writeFileSync(BASELINE_PATH, JSON.stringify(recordOf(target, metrics, result.poolStats), null, 2) + '\n');
+    const record = recordOf(target, metrics, result.poolStats);
+    try {
+      const prev = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')).commit;
+      // canvas-baseline.json IS the gate. Re-pointing it at a new commit changes what
+      // "no regression" means, so say so out loud instead of doing it quietly.
+      if (prev && prev !== record.commit) {
+        console.log(`  NOTE: the gate reference moves ${String(prev).slice(0, 7)} -> ${String(record.commit).slice(0, 7)}; every budget is now relative to the new commit.`);
+      }
+    } catch (_) { /* no committed baseline yet */ }
+    fs.writeFileSync(BASELINE_PATH, JSON.stringify(record, null, 2) + '\n');
     console.log(`\nwrote ${path.relative(ROOT, BASELINE_PATH)} from ${path.relative(ROOT, target) || target} @ ${(args_commit || git(['rev-parse', 'HEAD'])).slice(0, 7)}`);
     return 0;
   }

@@ -83,7 +83,7 @@ together (`padStart` was one character narrower than the widest bucket name).
 
 ### Performance (canvas draw calls, measured with `npm run test:canvas`)
 Six render hot-path changes, each verified against the frozen `43246bf` bundle by
-exact draw-call counters (combat -31.1 %, menu -33.7 % per frame; see
+exact draw-call counters (combat -31.1 %, menu -33.4 % per frame; see
 `BENCHMARK.md`). None of them changes what is painted — the tests below assert the
 outputs stay equal.
 - **Border-wall gradients are cached** (`src/13-render.js`). Every framed wall
