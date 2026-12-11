@@ -26,6 +26,15 @@ visible browser and records screen/viewport, focus, device-pixel-ratio, and WebG
 renderer information when available, so a user can collect an on-screen timing run
 on a real desktop. No headed physical-desktop run is available from this sandbox.
 
+Report metadata compatibility: legacy v3 JSON uses `setupSeconds`, but the value is
+rounded wall-clock elapsed time from immediately after Chromium launches through
+capture and validation—not setup-only time. New v4 reports use `runElapsedSeconds` for
+that field. Paired timing statistics do not use either elapsed-time field. The combo
+probe timer is `max(120,000 ms live-capture timeout + 60,000 ms slack, configured
+combat-frame duration + 60,000 ms slack)`; with the documented 300-frame workload it
+starts at **180,000 ms**, because the live-timeout floor exceeds the approximately
+5-second virtual capture duration.
+
 The saved browser reports are all **headless Chromium 158.0.8127.0** in the shared
 sandbox (Intel Xeon @ 2.60 GHz, two logical cores). They must not be used to set a
 desktop FPS or frame-time target:
@@ -142,16 +151,69 @@ so their `callbackCpu` samples include that benchmark-only quality snapshot. Bot
 used the same wrapper; no differential bias is established, but these are not pure
 callback-duration samples. The harness now reads the end timestamp immediately after the
 game-loop callback and before the quality check; corrected current-head controls are
-reported separately below. Existing JSON remains unchanged as historical raw evidence.
+reported separately below. Historical raw samples and paired results are unchanged;
+legacy report metadata now marks the affected archives, and the stats CLI surfaces a
+warning before presenting callback percentiles.
 
-The opt-in `--combo-quest-probe` prepares a side quest requiring 3 and arms combo
-count 1 with a sample-sized timer immediately before the timed combat window, so every
-sampled active-combo frame should leave progress at `0/3`. It records and validates the
-actual count/timer and quest text at both capture boundaries; an expired or inactive
-probe is rejected. Controls (including the combo-state reader) are injected only inside
-the `__npQA` test API when absent, and the JSON records both raw source HTML and served
-bundle SHA-256 values. This is an isolated synthetic workload, not an estimate of normal
-combo frequency.
+The opt-in `--combo-quest-probe` exposes whether the probe controls are available during
+scene setup, then prepares a side quest requiring 3 and arms combo count 1 immediately
+before the timed combat window. Its timer is the maximum of the 180,000 ms floor (the
+120,000 ms live-capture timeout plus 60,000 ms slack) and the configured 60 Hz
+combat-frame duration plus 60,000 ms slack; with the documented 300-frame workload the
+180,000 ms floor applies. This keeps the quest active through capture rather than sizing
+the timer to the sample. Every sampled active-combo frame should leave progress at `0/3`.
+The actual count, remaining timer, and quest text are recorded and validated at both
+capture boundaries; an expired or inactive probe is rejected. Controls (including the
+combo-state reader) are injected only inside the `__npQA` test API when absent, and the
+JSON records raw source HTML and served-bundle SHA-256 values. This is an isolated
+synthetic workload, not an estimate of normal combo frequency. In legacy reports,
+`sceneSetup.comboQuestProbe.prepared` was prematurely set while only controls had been
+checked; read that historical flag as “controls available,” not as a prepared quest.
+Corrected report metadata uses `controlsAvailable` and records arming at the measurement
+boundary; `sceneBefore`/`sceneAfter` retain the actual probe validation.
+
+### Grid hot-path follow-up — `bb43d25` → `3976dc8` (15-pair Chromium)
+
+These archived runs compare the immediately preceding verified bundle with the occupied-
+cell clear/query-buffer grid changes. The raw A/A and A/B records are:
+
+- Live A/A: `benchmarks/chromium-live-aa-baseline-bb43d25-12enemy-fixedhp.json`
+- Live A/B: `benchmarks/chromium-live-ab-grid-bb43d25-3976dc8-12enemy-fixedhp.json`
+- Fixed A/A: `benchmarks/chromium-fixed-aa-baseline-bb43d25-12enemy-fixedhp.json`
+- Fixed A/B: `benchmarks/chromium-fixed-ab-grid-bb43d25-3976dc8-12enemy-fixedhp.json`
+
+Frozen baseline `bb43d25dc157ccb1f4cb19d4f406f63cbf10a012` has raw HTML SHA-256
+`9a5865838e885407572f586044020be60cfd3cd5cf1557cb30db4fcb01564aa0` and served-bundle
+SHA-256 `96a9b48ed1950c1951bcf394a9ab2016765325a8b35aa78705382c9b162f6271`. Candidate
+`3976dc874cc50245c90fab4736dae985ff259ba6` has raw HTML SHA-256
+`a1ae475e3e54987850ddf874d7c865d8562bf6f8fb618dcff7919aafd2567c09` and served-bundle
+SHA-256 `c9c43741df36bafa309de6196e3390028eeb6281b73bcab6a2236b0dd816eab4`.
+
+All four records used 15 interleaved fresh-process pairs; headless Chromium 158.0.8127.0;
+seed `20261210`; 1280×720/DPR 1; hard Classic, GFX 2, 60 FPS cap, reduced motion off,
+shake on, auto-fire off, rain, first boss; at least 12 normal enemies (13 total including
+the boss); combo-quest probe; 60 menu warmup + 180 measured frames; 1,000 ms combat
+warmup + 300 measured frames. Fixed mode measures callback CPU under virtual 60 Hz
+steps; live mode measures native rAF callback intervals and callback CPU. The player
+health override is common to both arms and is documented in report metadata.
+
+The live same-source A/A was not quiet: paired combat frame-interval mean shifted
++0.1114 ms (95% bootstrap CI +0.0552…+0.2231; 3/15 candidate wins; sign-test p=0.0352)
+and the `>17 ms` share shifted +0.6689 percentage points (CI +0.3344…+1.3378;
+p=0.0225). Because identical code produced nominally significant order/timing shifts,
+small live deltas are not attributable to the grid change. Live A/B combat interval mean
+delta was 0.0000 ms (95% CI −0.1117…+0.1672; 7/15 candidate wins; p=1.0000); native-rAF
+p95/p99 medians remained 33.3/33.4 ms in both arms. No reliable live improvement is
+established.
+
+Fixed A/B combat callback mean shifted −0.0193 ms (95% bootstrap CI −0.0283…−0.0037;
+11/15 candidate wins, sign-test p=0.1185); callback p95 shifted −0.1 ms (CI −0.2…+0.1;
+p=0.2668). The fixed A/A control is inconclusive, and the A/B sign test does not support
+a reliable effect despite the nominal bootstrap interval. Do not claim a grid speedup;
+these results are inconclusive. This follow-up is retained as evidence, not as a positive
+performance result. All 120 runs had zero uncaught page errors and zero local request
+failures; each had one console error for the network-isolated CrazyGames SDK script
+(`ERR_FAILED`). Fixed render counts and the active `0/3` quest probe were validated.
 
 ### Historical comparison: `53eb6e1` → `207ba36`
 
@@ -395,37 +457,45 @@ candidate A/A controls and 15-pair A/B records against the frozen `c87403d` bund
 - A/B: `benchmarks/chromium-fixed-ab-hud-cooldown-c87403d-881e538.json`,
   `benchmarks/chromium-live-ab-hud-cooldown-c87403d-881e538.json`
 
-Reproduce the same-source A/A controls and frozen-baseline A/B with the exact inputs and
-configuration (run A/A before A/B; the reports above are raw evidence):
+Collect fresh A/A controls and frozen-baseline A/B runs with the historical game HTML
+and workload configuration (run A/A before A/B). These commands create new captures and
+never overwrite the archived reports. They are not exact reruns of the old `881e538`
+records: that checkout attempted the 100,000,000 HP/maxHP floor before the enemy ramp and
+again after boss creation, but wrote `player.hp` before `player.maxHp`. The first HP write
+could therefore be clamped by the prior maximum; by the capture boundary, maxHP had been
+raised and HP was restored for the measured window. The current runner raises max HP
+first at both points. Both A/B arms share that current override; at a 100,000,000 maximum,
+a 25 HP loss can still round to 100.0% in the HUD, so this is a shared sensitivity
+limitation, not an A/B imbalance.
 
 ```bash
+npm ci
+npx playwright install chromium
+
 git show c87403dc89b12c497ba5ecaa4ec4c01faa09140e:index.html > /tmp/neon-purge-baseline-c87403d.html
 git show 881e5384784984dcbd1b914e872cc5739c3ee874:index.html > /tmp/neon-purge-candidate-881e538.html
 for mode in fixed live; do
-  NP_CHROMIUM_EXECUTABLE=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib \
-    node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
+  node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
     --ab /tmp/neon-purge-baseline-c87403d.html /tmp/neon-purge-baseline-c87403d.html \
     --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
     --scene-warmup-ms 1000 --seed 20261210 --gfx 2 \
     --baseline-commit c87403dc89b12c497ba5ecaa4ec4c01faa09140e \
     --candidate-commit c87403dc89b12c497ba5ecaa4ec4c01faa09140e \
-    --json "benchmarks/chromium-${mode}-aa-preopt-c87403d.json"
-  NP_CHROMIUM_EXECUTABLE=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib \
-    node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
+    --json "benchmarks/chromium-${mode}-aa-preopt-c87403d-current-runner.json"
+  node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
     --ab /tmp/neon-purge-candidate-881e538.html /tmp/neon-purge-candidate-881e538.html \
     --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
     --scene-warmup-ms 1000 --seed 20261210 --gfx 2 \
     --baseline-commit 881e5384784984dcbd1b914e872cc5739c3ee874 \
     --candidate-commit 881e5384784984dcbd1b914e872cc5739c3ee874 \
-    --json "benchmarks/chromium-${mode}-aa-hud-cooldown-881e538.json"
-  NP_CHROMIUM_EXECUTABLE=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib \
-    node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
+    --json "benchmarks/chromium-${mode}-aa-hud-cooldown-881e538-current-runner.json"
+  node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
     --ab /tmp/neon-purge-baseline-c87403d.html /tmp/neon-purge-candidate-881e538.html \
     --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
     --scene-warmup-ms 1000 --seed 20261210 --gfx 2 \
     --baseline-commit c87403dc89b12c497ba5ecaa4ec4c01faa09140e \
     --candidate-commit 881e5384784984dcbd1b914e872cc5739c3ee874 \
-    --json "benchmarks/chromium-${mode}-ab-hud-cooldown-c87403d-881e538.json"
+    --json "benchmarks/chromium-${mode}-ab-hud-cooldown-c87403d-881e538-current-runner.json"
 done
 ```
 

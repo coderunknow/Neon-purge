@@ -639,6 +639,7 @@ try {
       // Quality/auto-scaling state, so tests can assert the render path they are
       // measuring (glow and particle caps change the draw-call profile entirely).
       getQuality(){return {GFX:typeof GFX==='number'?GFX:-1,lowQuality:!!lowQuality,mobileLowPerf:!!mobileLowPerf,mobileMode:!!mobileMode,fpsCap:typeof fpsCap==='number'?fpsCap:0,displayFps:typeof displayFps==='number'?displayFps:0,dynParticleCap:typeof dynParticleCap==='number'?dynParticleCap:0};},
+      reloadProfileFromCrazyGamesDataForTest(){reloadProfileFromCrazyGamesData();},
       getState(){return state;},
       getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},

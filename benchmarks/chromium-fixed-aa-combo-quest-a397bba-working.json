@@ -104,7 +104,10 @@
     "secondary": "none; native rAF delivery is not sampled in fixed mode",
     "intervalThresholds": null,
     "pairedSignTieToleranceMs": 1e-9,
-    "methodology": "A fresh headless Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; prepares a side quest target of 3, then arms combo count 1 with a sample-sized timer at the measurement boundary and validates actual combo state and 0/3 UI before and after capture; interleaved A/B arm order; deterministic Math.random seed.",
+    "runElapsedTimeFieldDefinition": "Legacy per-run setupSeconds is rounded elapsed wall time from immediately after Chromium launch through capture and validation, not setup-only time.",
+    "comboProbeTimerMs": 180000,
+    "comboProbeTimerDefinition": "With 300 combat frames, the probe starts at 180000 ms: max(120000 ms live-capture timeout + 60000 ms slack, configured combat-frame duration + 60000 ms slack).",
+    "methodology": "A fresh headless Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; prepares a side quest target of 3, then arms combo count 1 with the 180000 ms probe timer at the measurement boundary (120000 ms live-capture timeout plus 60000 ms slack sets the floor; larger combat-frame captures scale with frame duration plus slack) and validates actual combo state and 0/3 UI before and after capture; interleaved A/B arm order; deterministic Math.random seed.",
     "limitations": "The game requestAnimationFrame loop is manually stepped; native rAF delivery intervals and display cadence are deliberately not measured. Canvas command submission is in the callback, but deferred paint, compositor, GPU execution, input latency, battery use, and physical-display FPS are not measured.",
     "displayMeasurementNote": "Fixed mode controls virtual timestamps and is not a desktop frame-pacing measurement.",
     "frameTimestampMeasures": null,
@@ -218,10 +221,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -909,10 +912,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -1600,10 +1603,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -2291,10 +2294,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -2982,10 +2985,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -3673,10 +3676,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -4364,10 +4367,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -5055,10 +5058,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -5746,10 +5749,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -6437,10 +6440,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -7128,10 +7131,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -7819,10 +7822,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -8510,10 +8513,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -9201,10 +9204,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -9892,10 +9895,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -10919,10 +10922,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -11610,10 +11613,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -12301,10 +12304,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -12992,10 +12995,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -13683,10 +13686,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -14374,10 +14377,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -15065,10 +15068,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -15756,10 +15759,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -16447,10 +16450,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -17138,10 +17141,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -17829,10 +17832,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -18520,10 +18523,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -19211,10 +19214,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -19902,10 +19905,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },
@@ -20593,10 +20596,10 @@
             "enemyRampMs": 0,
             "enemySpawnMethod": "natural fixed-step",
             "comboQuestProbe": {
-              "prepared": true,
-              "armedAt": "measurement boundary",
+              "controlsAvailable": true,
+              "prepareAndArmAt": "measurement boundary",
               "questTotal": 3,
-              "expectedQuestProgress": 0
+              "expectedProgressAfterArm": 0
             },
             "seed": 20261210
           },

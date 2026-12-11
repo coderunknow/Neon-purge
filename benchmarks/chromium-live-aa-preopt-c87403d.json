@@ -108,7 +108,10 @@
       "over33_3Ms": 33.333333333333336
     },
     "pairedSignTieToleranceMs": 1e-9,
-    "methodology": "A fresh headless Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; prepares a side quest target of 3, then arms combo count 1 with a sample-sized timer at the measurement boundary and validates actual combo state and 0/3 UI before and after capture; interleaved A/B arm order; deterministic Math.random seed.",
+    "runElapsedTimeFieldDefinition": "Legacy per-run setupSeconds is rounded elapsed wall time from immediately after Chromium launch through capture and validation, not setup-only time.",
+    "comboProbeTimerMs": 180000,
+    "comboProbeTimerDefinition": "With 300 combat frames, the probe starts at 180000 ms: max(120000 ms live-capture timeout + 60000 ms slack, configured combat-frame duration + 60000 ms slack).",
+    "methodology": "A fresh headless Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count; prepares a side quest target of 3, then arms combo count 1 with the 180000 ms probe timer at the measurement boundary (120000 ms live-capture timeout plus 60000 ms slack sets the floor; larger combat-frame captures scale with frame duration plus slack) and validates actual combo state and 0/3 UI before and after capture; interleaved A/B arm order; deterministic Math.random seed.",
     "limitations": "Native rAF callback intervals include headless-browser scheduling and software-renderer effects; they are not presented-frame/FPS telemetry and do not represent a physical display. Callback CPU includes JavaScript and canvas command submission; deferred paint, compositor/GPU execution after callback return, input latency, and battery use are not measured. This report is headless sandbox data, not a typical desktop baseline.",
     "displayMeasurementNote": "Headless Chromium only; use --headed on the target desktop for an on-screen timing run.",
     "frameTimestampMeasures": "game-loop callback intervals, not confirmed compositor-presented frames",

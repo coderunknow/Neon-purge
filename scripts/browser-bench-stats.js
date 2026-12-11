@@ -73,6 +73,10 @@ function analyze(report) {
   if (Number.isSafeInteger(report.config.repetitions) && report.config.repetitions !== baselineRuns.length) {
     throw new Error('configured repetition count does not match the paired run arrays');
   }
+  const measurementNotes = [];
+  if (report.measurement?.callbackCpuTimingIncludesAdaptiveQualitySnapshot === true) {
+    measurementNotes.push(report.measurement.callbackCpuTimingNote || 'Archived callbackCpu samples include the benchmark-only adaptive-quality snapshot; do not compare them directly with corrected callback-only captures.');
+  }
   const metrics = METRICS.map(([name, key, unit], index) => {
     const pairs = baselineRuns.map((baseline, pair) => {
       const baselineValue = readPath(baseline, key);
@@ -103,6 +107,7 @@ function analyze(report) {
     baseline: { commit: report.results.baseline.sourceCommit, sha256: report.results.baseline.sha256 },
     candidate: { commit: report.results.candidate.sourceCommit, sha256: report.results.candidate.sha256 },
     config: report.config,
+    measurementNotes,
     metrics,
   };
 }
@@ -124,6 +129,7 @@ function main(argv) {
   result.sourceFile = path.relative(process.cwd(), target);
   console.log(`paired browser A/B analysis — ${result.sourceFile}`);
   console.log(`  ${result.metrics[0].pairs} interleaved pairs; candidate − baseline; lower is better\n`);
+  for (const note of result.measurementNotes) console.log(`  NOTE: ${note}`);
   console.log('  metric                     baseline   candidate      paired Δ     bootstrap 95% CI         wins/n       p');
   for (const metric of result.metrics) {
     const ci = metric.bootstrap95CI;

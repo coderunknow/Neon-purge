@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Fixed
+- **SDK reduced-motion persistence**: apply a boolean CrazyGames motion setting after profile data loads, refresh the effective CSS/UI state, and mark it explicit so later saves retain the SDK choice. When the SDK has no saved boolean, preserve the local explicit choice or OS-derived default. Added SDK-reload and follow-up-save regressions.
+- **Reduced-motion CSS precedence**: drive animation/transition clamping from the effective `body.reduced-motion` class so a saved explicit OFF choice is not overridden by the OS media query.
+- **Benchmark methodology and archives**: distinguish legacy `setupSeconds` elapsed time from setup duration; document the 180,000 ms combo-probe timer floor, correct historical “prepared” metadata, mark callback samples that include adaptive-quality checks, and disclose the shared health override/HUD sensitivity. New replay commands use distinct output names and Playwright's installed Chromium.
+- **Grid hot-path audit**: archived 15-pair fixed/live A/A and A/B evidence is now documented without a speedup claim; same-source live shifts and inconclusive A/B signals remain explicit.
 - **Saved-quest restore safety**: run snapshots are untrusted; quest IDs, targets, titles, rewards, counters, and list sizes are rebuilt from the quest catalog and bounded before use. Quest UI now inserts text through `textContent`, so a crafted save cannot inject markup or break quest rendering with unknown material IDs. The hostile-snapshot regression fails against the pre-change bundle (a crafted `<img>` becomes a DOM node).
 - **Reduced-motion default**: when no motion preference is saved, initialize from `prefers-reduced-motion` and keep that default implicit during unrelated settings saves, so it follows later OS preference changes on reload. Only using the motion toggle persists an explicit ON/OFF choice. Regression coverage checks boot defaults, unrelated-save/reload behavior, and toggled ON/OFF choices that remain authoritative when the OS preference changes.
 - **Embedded lifecycle cleanup**: remove the `unload` listener, which host Permissions Policies can block and report as a console violation; `pagehide` still performs SDK cleanup. Boot regression verifies the permitted lifecycle hook remains and the blocked event is not registered.
@@ -83,7 +87,7 @@ together (`padStart` was one character narrower than the widest bucket name).
   flattening as a number (no key collisions) so the gate can enforce it; a snapshot restore
   that keeps the `runId` but rebuilds the arena invalidates the minimap bake; a DPR change at
   identical CSS size invalidates the menu background cache; a mid-frame `die()` zoom reset
-  invalidates the shared transform cache. The suite is now 101 checks, and each of the five
+  invalidates the shared transform cache. The suite is now 103 checks, and each of the five
   was confirmed to fail when its own fix is removed.
 
 ### Benchmarks
@@ -309,13 +313,13 @@ outputs stay equal.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 101 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
+- 103 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
   the pool integrity suite, 93 with the five review follow-ups listed above, and 95
   after the saved-quest restore and reduced-motion regression checks. Quest restore
   normalization and the live browser-statistics analyzer add two checks; paired
   browser-timing precision and quest-UI dirty-update coverage add two more; the
-  language-change quest-label regression adds one, and the benchmark HP-guard
-  regression adds one.
+  language-change quest-label regression adds one; the benchmark HP-guard regression
+  adds one; and SDK motion reload/save plus effective CSS precedence add two.
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

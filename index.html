@@ -1717,15 +1717,16 @@ body.mobile-mode #npSkillTooltip{bottom:calc(var(--safe-bottom) + 90px);font-siz
   /* Make sure pointer-click focus doesn't show the outline (only keyboard nav). */
   *:focus:not(:focus-visible) { outline: none; }
 
-  /* U-HIGH-1 FIX: WCAG 2.3.3 Animation from Interactions. Respect OS-level
-     prefers-reduced-motion by clamping animation/transition durations. */
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
-    }
+  /* The effective setting is resolved in JS: an explicit saved choice wins,
+     otherwise prefers-reduced-motion supplies the default. */
+  body.reduced-motion,
+  body.reduced-motion *,
+  body.reduced-motion *::before,
+  body.reduced-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 
   /* U-HIGH-2 PARTIAL FIX: on touch devices (no hover), neutralize :hover effects
@@ -9459,6 +9460,12 @@ function reloadProfileFromCrazyGamesData(){
   try{
     const newSettings=loadJSON(STORE.settings,savedSettings||{});
     if(newSettings&&typeof newSettings==='object'){
+      if(typeof newSettings.reduceMotion==='boolean'){
+        reduceMotion=newSettings.reduceMotion;
+        __npReduceMotionExplicit=true;
+        window.applySettingsVisuals&&window.applySettingsVisuals();
+        window.updateSettingsButtons&&window.updateSettingsButtons();
+      }
       if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
     }
     shopOwned=loadJSON(STORE.shop,shopOwned||{});
@@ -10824,6 +10831,7 @@ try {
       // Quality/auto-scaling state, so tests can assert the render path they are
       // measuring (glow and particle caps change the draw-call profile entirely).
       getQuality(){return {GFX:typeof GFX==='number'?GFX:-1,lowQuality:!!lowQuality,mobileLowPerf:!!mobileLowPerf,mobileMode:!!mobileMode,fpsCap:typeof fpsCap==='number'?fpsCap:0,displayFps:typeof displayFps==='number'?displayFps:0,dynParticleCap:typeof dynParticleCap==='number'?dynParticleCap:0};},
+      reloadProfileFromCrazyGamesDataForTest(){reloadProfileFromCrazyGamesData();},
       getState(){return state;},
       getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},

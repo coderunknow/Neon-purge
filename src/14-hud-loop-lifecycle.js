@@ -938,6 +938,12 @@ function reloadProfileFromCrazyGamesData(){
   try{
     const newSettings=loadJSON(STORE.settings,savedSettings||{});
     if(newSettings&&typeof newSettings==='object'){
+      if(typeof newSettings.reduceMotion==='boolean'){
+        reduceMotion=newSettings.reduceMotion;
+        __npReduceMotionExplicit=true;
+        window.applySettingsVisuals&&window.applySettingsVisuals();
+        window.updateSettingsButtons&&window.updateSettingsButtons();
+      }
       if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
     }
     shopOwned=loadJSON(STORE.shop,shopOwned||{});

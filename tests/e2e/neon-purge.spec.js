@@ -123,6 +123,30 @@ async function pressAndExpectPanel(page, shortcut, panelSel) {
 }
 
 test.describe('menu + boot', () => {
+  test('OS reduced-motion clamps CSS while a saved explicit OFF choice wins', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await expect(page.locator('body')).toHaveClass(/reduced-motion/);
+    const reducedTransitionSeconds = await page.locator('#startBtn').evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration));
+    expect(reducedTransitionSeconds).toBeLessThan(0.001);
+
+    // Use the real control to persist the explicit choice. Setting localStorage
+    // from the test and immediately reloading races the game's beforeunload save,
+    // which correctly writes the still-active in-memory preference over it.
+    await page.locator('#menuSettingsBtn').click();
+    await expect(page.locator('#settings')).toHaveClass(/show/);
+    await page.locator('#motionToggle').click();
+    await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('np_settings_v3')).reduceMotion)).toBe(false);
+
+    await page.reload();
+    await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
+    const normalTransitionSeconds = await page.locator('#startBtn').evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration));
+    expect(normalTransitionSeconds).toBeGreaterThan(0.001);
+    expect(errors).toEqual([]);
+  });
+
   test('loads the menu without uncaught errors', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/');

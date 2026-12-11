@@ -488,8 +488,8 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       const normalEnemiesBeforeBoss = qa.getCounts().enemies;
       qa.spawnBossNow(0);
       const player = qa.getPlayer();
-      player.hp = Math.max(player.hp, 100000000);
       player.maxHp = Math.max(player.maxHp, 100000000);
+      player.hp = Math.max(player.hp, player.maxHp);
       let comboQuestProbe = null;
       if (comboQuestProbeEnabled) {
         if (typeof qa.setComboQuestProbe !== 'function' || typeof qa.setComboState !== 'function' || typeof qa.getComboState !== 'function') {
@@ -629,7 +629,7 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       bootMs,
       browserVersion: browser.version(),
       userAgent: await page.evaluate(() => navigator.userAgent),
-      setupSeconds: Math.round((Date.now() - startedAt) / 1000),
+      runElapsedSeconds: Math.round((Date.now() - startedAt) / 1000),
       initialState,
       displayState,
       entrySetup,
@@ -804,8 +804,12 @@ async function main() {
     };
   }
   const launchArgs = safeJsonArray(process.env.NP_CHROMIUM_ARGS, ['--no-sandbox', '--disable-dev-shm-usage']);
+  const reportProbeTimerMs = args.comboQuestProbe ? comboProbeTimerMs(args.combatFrames) : null;
+  const comboProbeMethod = args.comboQuestProbe
+    ? ` prepares a side quest target of 3 and arms combo count 1 with a ${reportProbeTimerMs} ms timer at the measurement boundary (max of 120,000 ms live timeout + 60,000 ms slack and configured combat-frame duration + 60,000 ms slack), validating actual combo state and 0/3 UI before and after capture;`
+    : '';
   const report = {
-    schema: 'neon-purge-chromium-frame-bench-v3',
+    schema: 'neon-purge-chromium-frame-bench-v4',
     generatedAt: new Date().toISOString(),
     config: {
       mode: args.mode,
@@ -828,8 +832,22 @@ async function main() {
       boss: 'first catalogued variant',
       minimumNormalEnemiesBeforeBoss: args.enemyCount,
       enemySetup: args.mode === 'live' ? 'wait for natural in-game spawns' : 'natural spawns advanced by fixed 60 Hz steps',
-      comboQuestProbe: args.comboQuestProbe ? { active: true, comboCount: 1, sideQuestTotal: 3, sideQuestProgress: 0 } : null,
-      comboProbeInstrumentation: args.comboQuestProbe ? 'benchmark-only hooks in __npQA; raw sourceSha256 and served bundle sha256 are recorded separately' : null,
+      comboQuestProbe: args.comboQuestProbe ? {
+        active: true,
+        comboCount: 1,
+        sideQuestTotal: 3,
+        sideQuestProgress: 0,
+        timerMs: reportProbeTimerMs,
+        timerFormula: 'max(120000 ms live-capture timeout + 60000 ms slack, combatFrames * STEP_MS + 60000 ms slack)',
+      } : null,
+      comboProbeInstrumentation: args.comboQuestProbe ? 'benchmark-only hooks in __npQA; probe controls are detected during scene setup, then the quest/combo state is prepared and verified at both measurement boundaries; raw sourceSha256 and served bundle sha256 are recorded separately' : null,
+      playerHealthOverride: {
+        minimumHp: 100000000,
+        minimumMaxHp: 100000000,
+        appliedAt: ['before enemy ramp', 'after boss spawn'],
+        order: 'raise maxHp before setting hp',
+        limitation: 'The 100M health floor can hide small absolute losses in a percentage HUD; identical A/B overrides preserve comparative fairness but reduce HUD sensitivity.',
+      },
       menuWarmupFrames: 60,
       menuFrames: args.menuFrames,
       combatWarmupMs: args.sceneWarmupMs,
@@ -846,9 +864,15 @@ async function main() {
         : 'none; native rAF delivery is not sampled in fixed mode',
       intervalThresholds: args.mode === 'live' ? { over17Ms: 17, over33_3Ms: OVER_33_3_THRESHOLD_MS } : null,
       pairedSignTieToleranceMs: TIE_TOLERANCE,
+      callbackCpuTimingIncludesAdaptiveQualitySnapshot: false,
+      callbackCpuTimingDefinition: 'performance.now() duration ends immediately after the game-loop callback returns and before the benchmark-only adaptive-quality snapshot',
+      runElapsedTimeFieldDefinition: 'runElapsedSeconds is rounded wall-clock elapsed time from immediately after Chromium launch through capture and validation; it is not setup-only duration',
+      playerHealthOverrideNote: 'Both A/B arms use the same minimum HP/maxHP of 100,000,000. This protects the spawn-ramp workload but makes small absolute losses too small to resolve in the percentage HUD (for example, 25 HP can still display as 100.0%).',
+      comboProbeTimerMs: reportProbeTimerMs,
+      comboProbeTimerFormula: args.comboQuestProbe ? 'max(120000 ms live-capture timeout + 60000 ms slack, combatFrames * STEP_MS + 60000 ms slack)' : null,
       methodology: args.mode === 'live'
-        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' prepares a side quest target of 3, then arms combo count 1 with a sample-sized timer at the measurement boundary and validates actual combo state and 0/3 UI before and after capture;' : ''} interleaved A/B arm order; deterministic Math.random seed.`
-        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${args.comboQuestProbe ? ' prepares a side quest target of 3, then arms combo count 1 with a sample-sized timer at the measurement boundary and validates actual combo state and 0/3 UI before and after capture;' : ''} interleaved A/B arm order; deterministic Math.random seed.`,
+        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`
+        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`,
       limitations: args.mode === 'live'
         ? args.headless
           ? 'Native rAF callback intervals include headless-browser scheduling and software-renderer effects; they are not presented-frame/FPS telemetry and do not represent a physical display. Callback CPU includes JavaScript and canvas command submission; deferred paint, compositor/GPU execution after callback return, input latency, and battery use are not measured. This report is headless sandbox data, not a typical desktop baseline.'

@@ -1427,6 +1427,75 @@ test('prefers-reduced-motion is the default but saved settings remain authoritat
   }
 });
 
+test('reduced-motion CSS clamp follows the effective JavaScript setting', () => {
+  const start = HTML.indexOf('/* The effective setting is resolved in JS');
+  const end = HTML.indexOf('/* U-HIGH-2', start);
+  assert(start >= 0 && end > start, 'the reduced-motion CSS rule is present');
+  const rule = HTML.slice(start, end);
+  assert(/body\.reduced-motion/.test(rule), 'the CSS clamp is enabled by the effective reduced-motion class');
+  assert(/animation-duration:\s*0\.01ms\s*!important/.test(rule) && /transition-duration:\s*0\.01ms\s*!important/.test(rule), 'the effective setting still clamps animations and transitions');
+  assert(!/@media\s*\(\s*prefers-reduced-motion/.test(rule), 'the OS media query cannot override a saved explicit motion-OFF choice');
+});
+
+test('CrazyGames saved motion choice overrides the OS default and survives a later settings save', () => {
+  const bootWithPreference = (settings, prefersReducedMotion) => {
+    const { dom: testDom, win: testWin } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
+    testWin.matchMedia = (query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' && prefersReducedMotion,
+      media: query,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {},
+    });
+    const result = HARNESS.bootGame(testWin, BUNDLE, { desktop: true });
+    if (result.thrown) {
+      testDom.window.close();
+      throw result.thrown;
+    }
+    return { dom: testDom, win: testWin };
+  };
+  const attachSDKSettings = (win, settingsValue) => {
+    const items = new Map();
+    if (settingsValue !== undefined) items.set('np_settings_v3', JSON.stringify(settingsValue));
+    win.__PLATFORM__ = 'crazygames';
+    win.__cgSDKReady = true;
+    win.CrazyGames = { SDK: { data: {
+      getItem(key) { return items.has(key) ? items.get(key) : null; },
+      setItem(key, value) { items.set(key, value); },
+      removeItem(key) { items.delete(key); },
+    } } };
+    return items;
+  };
+
+  const sdkChoice = bootWithPreference({}, true);
+  const osDefault = bootWithPreference({}, true);
+  const explicitLocal = bootWithPreference({ reduceMotion: false }, true);
+  try {
+    assert(sdkChoice.win.document.body.classList.contains('reduced-motion'), 'the OS supplies the initial default before SDK settings load');
+    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false });
+    sdkChoice.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(!sdkChoice.win.document.body.classList.contains('reduced-motion'), 'SDK saved false overrides the OS reduced-motion preference');
+    assert(sdkChoice.win.document.getElementById('motionToggle').classList.contains('on'), 'the settings button reflects the SDK motion choice');
+    sdkChoice.win.saveSettings();
+    assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).reduceMotion === false, 'a later unrelated save preserves the applied SDK false choice');
+    assert(JSON.parse(sdkChoice.win.localStorage.getItem('np_settings_v3')).reduceMotion === false, 'the applied SDK choice is mirrored to local storage on save');
+
+    const osDefaultData = attachSDKSettings(osDefault.win, { lang: 'en' });
+    osDefault.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(osDefault.win.document.body.classList.contains('reduced-motion'), 'SDK settings without a boolean leave the OS-derived default unchanged');
+    osDefault.win.saveSettings();
+    assert(!Object.prototype.hasOwnProperty.call(JSON.parse(osDefaultData.get('np_settings_v3')), 'reduceMotion'), 'saving an OS-derived default does not turn it into an explicit SDK choice');
+
+    const explicitData = attachSDKSettings(explicitLocal.win, {});
+    explicitLocal.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(!explicitLocal.win.document.body.classList.contains('reduced-motion'), 'an existing explicit local choice remains when SDK data has no boolean');
+    explicitLocal.win.saveSettings();
+    assert(JSON.parse(explicitData.get('np_settings_v3')).reduceMotion === false, 'an existing explicit local choice remains persisted after SDK reload');
+  } finally {
+    sdkChoice.dom.window.close();
+    osDefault.dom.window.close();
+    explicitLocal.dom.window.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 50. CI workflow integrity: every npm script the workflows call must exist,
 //     and no workflow may reference a removed/renamed script.
@@ -2937,6 +3006,10 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
   const report = {
     generatedAt: '2026-12-10T00:00:00.000Z',
     config: { mode: 'live', repetitions: 3 },
+    measurement: {
+      callbackCpuTimingIncludesAdaptiveQualitySnapshot: true,
+      callbackCpuTimingNote: 'Archived callbackCpu includes the quality snapshot; do not compare directly with corrected captures.',
+    },
     results: {
       baseline: { sourceCommit: 'same', sha256: 'baseline', runs: [run(0), run(1), run(2)] },
       candidate: { sourceCommit: 'same', sha256: 'candidate', runs: [run(-1), run(1), run(1)] },
@@ -2946,6 +3019,7 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
   const mean = result.metrics.find((metric) => metric.key === 'menu.frameInterval.meanMs');
   const missedFrames = result.metrics.find((metric) => metric.key === 'combat.frameInterval.over17Pct');
   assert(result.metrics.length === 9, 'the report analyzes every live timing and over-threshold metric');
+  assert(result.measurementNotes.length === 1 && result.measurementNotes[0].includes('quality snapshot'), 'stats output carries archived callback-timing caveats into machine-readable analysis');
   assert(mean.unit === 'ms' && mean.medianPairedDifference === -1, 'timestamp changes are analyzed in milliseconds');
   assert(mean.candidateWins === 2 && mean.ties === 1 && mean.twoSidedSignTestP === 0.5, 'sign test excludes ties and preserves the paired directions');
   assert(missedFrames.unit === '%' && missedFrames.medianPairedDifference === -1, 'over-threshold changes remain percentage-point differences, not milliseconds');
@@ -2977,6 +3051,13 @@ test('browser benchmark pairing tolerates representation noise without overflowi
   const sceneSetupEnd = browserBenchSource.indexOf('if (sceneSetup.state !==', sceneSetupStart);
   const sceneSetupSource = browserBenchSource.slice(sceneSetupStart, sceneSetupEnd);
   assert(sceneSetupSource.includes('controlsAvailable: true') && sceneSetupSource.includes('prepareAndArmAt:') && !sceneSetupSource.includes('prepared: true'), 'setup metadata distinguishes available probe controls from later preparation/arming');
+  assert(browserBenchSource.includes("schema: 'neon-purge-chromium-frame-bench-v4'") && browserBenchSource.includes('runElapsedSeconds: Math.round'), 'new browser reports use the v4 elapsed-run field instead of the misleading setupSeconds label');
+  assert(!browserBenchSource.includes('setupSeconds: Math.round') && !browserBenchSource.includes('sample-sized timer'), 'new reports do not emit the legacy elapsed-time field name or imply a frame-sized timer');
+  const bossSetupStart = browserBenchSource.indexOf('const normalEnemiesBeforeBoss');
+  const bossSetupEnd = browserBenchSource.indexOf('let comboQuestProbe', bossSetupStart);
+  const bossSetupSource = browserBenchSource.slice(bossSetupStart, bossSetupEnd);
+  assert(bossSetupSource.indexOf('player.maxHp = Math.max') >= 0 && bossSetupSource.indexOf('player.maxHp = Math.max') < bossSetupSource.indexOf('player.hp = Math.max'), 'post-boss HP restoration raises maxHp before hp');
+  assert(browserBenchSource.includes('playerHealthOverrideNote:') && browserBenchSource.includes('comboProbeTimerFormula:'), 'new reports disclose the shared health override and exact timer formula');
   assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
   assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
   const balanced = Array.from({ length: 1024 }, (_, index) => index < 512 ? -1 : 1);
@@ -3035,7 +3116,7 @@ test('browser benchmark pairing tolerates representation noise without overflowi
   const instrumentedTarget = installComboQuestProbeHooks(legacyTarget);
   assert(['tickCombo(dt){', 'getComboState(){', 'setComboState(count,timer){', 'setComboQuestProbe(total){'].every((marker) => instrumentedTarget.includes(marker)), 'the probe installs only the required QA controls into a legacy target');
   assert(installComboQuestProbeHooks(instrumentedTarget) === instrumentedTarget, 'instrumentation is idempotent for a target that already exposes the controls');
-  assert(comboProbeTimerMs(300) >= LIVE_CAPTURE_TIMEOUT_MS + 60000, 'the probe timer outlasts the live capture timeout plus slack');
+  assert(comboProbeTimerMs(300) === LIVE_CAPTURE_TIMEOUT_MS + 60000, 'the documented 300-frame probe uses the 180-second live-timeout floor plus slack');
   assert(comboProbeTimerMs(12000) >= 12000 * STEP_MS + 60000, 'fixed-mode probe timer covers the requested virtual capture duration');
   for (const flag of ['--menu-frames', '--combat-frames']) {
     let rejected = false;
