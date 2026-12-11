@@ -88,8 +88,8 @@ together (`padStart` was one character narrower than the widest bucket name).
   flattening as a number (no key collisions) so the gate can enforce it; a snapshot restore
   that keeps the `runId` but rebuilds the arena invalidates the minimap bake; a DPR change at
   identical CSS size invalidates the menu background cache; a mid-frame `die()` zoom reset
-  invalidates the shared transform cache. The suite is now 104 checks, and each of the five
-  was confirmed to fail when its own fix is removed.
+  invalidates the shared transform cache. Each of these five checks was confirmed to fail
+  when its own fix is removed.
 
 ### Benchmarks
 - `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports **median** for every metric and **best-of-run** (minimum) for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn are median-only. Results JSON records the source commit, config, environment and target SHA-256.
@@ -314,7 +314,7 @@ outputs stay equal.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 104 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
+- One hundred four unit checks total at that historical point: 81 before the canvas draw-call budget and pool guards, 88 with
   the pool integrity suite, 93 with the five review follow-ups listed above, and 95
   after the saved-quest restore and reduced-motion regression checks. Quest restore
   normalization and the live browser-statistics analyzer add two checks; paired

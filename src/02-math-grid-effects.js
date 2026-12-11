@@ -165,5 +165,5 @@ function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.n
   currentDPS=dpsWindow.reduce((s,d)=>s+(Number.isFinite(d.d)?d.d:0),0)/3;return currentDPS;}
 
 /* ===== OFFSCREEN ENEMY INDICATORS ===== */
-let offscreenArrows=[];
+const offscreenArrows=[];let __npOffscreenArrowCount=0;
 

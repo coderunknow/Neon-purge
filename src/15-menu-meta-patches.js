@@ -361,34 +361,57 @@ function updateStasisCore(dt){
 
 
 
+// Only the four nearest active parasites and twelve nearest pull targets are
+// needed. Reused parallel buffers preserve the stable distance-tie order of the
+// old full sorts while avoiding per-frame arrays/tuples and O(n log n) sorting.
+const __npParasiticActive=[],__npParasiticActiveD2=[];
+const __npParasiticNearby=[],__npParasiticTargets=[],__npParasiticTargetD2=[];
+const __NP_PARASITIC_ACTIVE_LIMIT=4,__NP_PARASITIC_TARGET_LIMIT=12;
 function updateParasiticMagnet(dt){
-  if(!enemies||!enemies.length) return;
-  const active=[];
+  if(!player||!enemies||!enemies.length) return;
+  let activeCount=0;
   for(let i=enemies.length-1;i>=0;i--){
     const e=enemies[i];
-    if(e&&e.parasiticT>0) active.push(e);
+    if(!e||!(e.parasiticT>0))continue;
+    const d2=dist2(e.x,e.y,player.x,player.y);
+    if(activeCount===__NP_PARASITIC_ACTIVE_LIMIT&&d2>=__npParasiticActiveD2[activeCount-1])continue;
+    let pos=activeCount;
+    if(activeCount<__NP_PARASITIC_ACTIVE_LIMIT)activeCount++;
+    else pos=__NP_PARASITIC_ACTIVE_LIMIT-1;
+    while(pos>0&&d2<__npParasiticActiveD2[pos-1]){
+      __npParasiticActive[pos]=__npParasiticActive[pos-1];
+      __npParasiticActiveD2[pos]=__npParasiticActiveD2[pos-1];
+      pos--;
+    }
+    __npParasiticActive[pos]=e;__npParasiticActiveD2[pos]=d2;
   }
-  if(!active.length) return;
-  active.sort((a,b)=>dist2(a.x,a.y,player.x,player.y)-dist2(b.x,b.y,player.x,player.y));
-  const maxActive=Math.min(4,active.length);
-  for(let idx=0;idx<maxActive;idx++){
-    const e=active[idx];
+  for(let idx=0;idx<activeCount;idx++){
+    const e=__npParasiticActive[idx];
     e.parasiticT-=dt*16.67;
     e.parasiticPulse=(e.parasiticPulse||0)+dt*0.18;
     e.spin=(e.spin||0)+dt*0.12;
     e.wob=(e.wob||0)+dt*0.04;
-    const nearby=typeof gridQuery==='function'?gridQuery(e.x,e.y,220):(enemies||[]);
-    const targets=[];
+    const usesGrid=typeof gridQuery==='function';
+    const nearby=usesGrid?gridQuery(e.x,e.y,220,__npParasiticNearby):(enemies||[]);
+    let targetCount=0;
     for(const o of nearby){
       if(!o||o===e||o.dead||o.hp<=0||(o.dive&&o.under)) continue;
       const d2=dist2(e.x,e.y,o.x,o.y);
-      if(d2<220*220) targets.push([o,d2]);
+      if(d2>=220*220)continue;
+      if(targetCount===__NP_PARASITIC_TARGET_LIMIT&&d2>=__npParasiticTargetD2[targetCount-1])continue;
+      let pos=targetCount;
+      if(targetCount<__NP_PARASITIC_TARGET_LIMIT)targetCount++;
+      else pos=__NP_PARASITIC_TARGET_LIMIT-1;
+      while(pos>0&&d2<__npParasiticTargetD2[pos-1]){
+        __npParasiticTargets[pos]=__npParasiticTargets[pos-1];
+        __npParasiticTargetD2[pos]=__npParasiticTargetD2[pos-1];
+        pos--;
+      }
+      __npParasiticTargets[pos]=o;__npParasiticTargetD2[pos]=d2;
     }
-    targets.sort((a,b)=>a[1]-b[1]);
-    const limit=Math.min(12,targets.length);
-    for(let ti=0;ti<limit;ti++){
-      const o=targets[ti][0];
-      const d2=targets[ti][1];
+    if(usesGrid)nearby.length=0;
+    for(let ti=0;ti<targetCount;ti++){
+      const o=__npParasiticTargets[ti],d2=__npParasiticTargetD2[ti];
       const d=Math.sqrt(Math.max(d2,1));
       const dx=e.x-o.x,dy=e.y-o.y;
       const level=e.parasiticLevel||1;
@@ -402,6 +425,7 @@ function updateParasiticMagnet(dt){
       const km=Math.hypot(o.kx||0,o.ky||0);
       if(km>maxK){o.kx=o.kx/km*maxK;o.ky=o.ky/km*maxK;}
     }
+    for(let ti=0;ti<__NP_PARASITIC_TARGET_LIMIT;ti++)__npParasiticTargets[ti]=null;
 
     if(e.parasiticPulse>1){e.parasiticPulse=0;}
     if(e.parasiticT<=0){
@@ -414,6 +438,7 @@ function updateParasiticMagnet(dt){
     e.x+=Math.cos(e.spin)*0.04*dt+n*0.008;
     e.y+=Math.sin(e.spin)*0.04*dt-n*0.008;
   }
+  for(let idx=0;idx<__NP_PARASITIC_ACTIVE_LIMIT;idx++)__npParasiticActive[idx]=null;
 }
 
 function updatePassiveBoosts(dt){
@@ -441,18 +466,18 @@ function updatePassiveBoosts(dt){
   }
 }
 function applyOverdriveTempBoost(){
-  if(!player || !player._overdriveActive) return null;
+  if(!player || !player._overdriveActive) return 0;
   const boost=1+0.2*Math.max(1,player.overdriveLevel);
   player.speed*=boost;
   player.gunRate/=boost;
   player.swordRate/=boost;
   player.rocketRate/=boost;
   player.railRate/=boost;
-  return {boost};
+  return boost;
 }
 function restoreOverdriveTempBoost(backup){
   if(!backup || !player) return;
-  const b=backup.boost;
+  const b=backup;
   if(!Number.isFinite(b) || b<=0) return;
   player.speed/=b;
   player.gunRate*=b;

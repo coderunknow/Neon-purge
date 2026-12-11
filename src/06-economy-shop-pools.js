@@ -7,6 +7,7 @@ const MATERIALS={
   crystal:{id:'crystal',name:'Crystal',icon:'\u{1F48E}',rarity:'rare'},  /* gem */
   chip:{id:'chip',name:'Chip',icon:'\u{1F9E9}',rarity:'rare'}            /* puzzle piece */
 };
+const __npMaterialIds=Object.keys(MATERIALS);
 function matIcon(id,size=14){const m=MATERIALS[id];if(!m)return'?';return m.icon;}
 const MAT_COMMON=['bolt','screw','feather'],MAT_RARE=['crystal','chip'];
 const CRAFT_RECIPES=[
@@ -15,7 +16,7 @@ const CRAFT_RECIPES=[
   {id:'rapid',icon:'🔵',name:'Rapid Turret',cost:{bolt:2,screw:1},desc:'Fast low-damage shots at nearby enemies.'},
   {id:'mine',icon:'💣',name:'Mine',cost:{bolt:1,feather:1},desc:'Explodes when enemies enter 60px trigger radius.'}
 ];
-function ensureMaterials(){if(!player)return null;if(!player.materials)player.materials={bolt:0,screw:0,feather:0,crystal:0,chip:0};for(const id of Object.keys(MATERIALS))if(!Number.isFinite(player.materials[id]))player.materials[id]=0;return player.materials;}
+function ensureMaterials(){if(!player)return null;if(!player.materials)player.materials={bolt:0,screw:0,feather:0,crystal:0,chip:0};for(let i=0;i<__npMaterialIds.length;i++){const id=__npMaterialIds[i];if(!Number.isFinite(player.materials[id]))player.materials[id]=0;}return player.materials;}
 function matCostText(cost){return Object.entries(cost).map(([id,n])=>n+' '+TT(MATERIALS[id].name)).join(' + ');}
 function hasMaterials(cost){const m=ensureMaterials()||{};return Object.entries(cost).every(([id,n])=>(m[id]||0)>=n);}
 function spendMaterials(cost){if(!hasMaterials(cost))return false;const m=ensureMaterials();for(const [id,n] of Object.entries(cost))m[id]-=n;return true;}
@@ -40,7 +41,8 @@ craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(
 function closeCraftPanel(){(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');resetInput();state=craftReturnState==='playing'?'playing':craftReturnState;if(state==='playing')resumeGame();else if(state==='paused'){(document.getElementById('pause')||__npNullEl).classList.add('show');syncMobileUI();}last=performance.now();syncMobileUI();}
 function craftRecipe(id){const r=CRAFT_RECIPES.find(x=>x.id===id);if(!r||!player)return;trackQuestEvent('craft',{recipe:r.id});if((turrets||[]).length>=5){floatText(player.x,player.y-32,'MAX 5','#ffd000',false);return;}if(!spendMaterials(r.cost)){SFX.nomana();floatText(player.x,player.y-32,'NO MATERIALS','#ffd000',false);renderCraftPanel();return;}
   const eng=engineerEff(),thp=Math.round((120+player.maxHp*0.6)*eng);turrets.push({type:id,x:player.x,y:player.y,hp:thp,maxHp:thp,cd:0,angle:player.angle,pulse:rand(0,TAU),target:null,healTick:0,eng});burst(player.x,player.y,'#ffd000',18,6,32);SFX.shop();window.closeCraftPanel();}
-function nearestTurretTarget(t,range){let best=null,bd=range*range;const nearby=typeof gridQuery==='function'?gridQuery(t.x,t.y,range):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
+const __npTurretTargetNeighbors=[];
+function nearestTurretTarget(t,range){let best=null,bd=range*range;const usesGrid=typeof gridQuery==='function';const nearby=usesGrid?gridQuery(t.x,t.y,range,__npTurretTargetNeighbors):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}if(usesGrid)nearby.length=0;return best;}
 function updateTurrets(dt){if(!turrets)return;for(let i=turrets.length-1;i>=0;i--){const t=turrets[i],eng=clamp(t.eng||engineerEff(),0.5,STAT_LIMITS.engineer);t.pulse+=dt*0.1;if(t.hp<=0){burst(t.x,t.y,'#ff2b2b',12,5,22);turrets.splice(i,1);continue;}t.cd-=dt*16.67;t.healTick=(t.healTick||0)-dt*16.67;
     if(t.type==='heal'){if(t.healTick<=0){t.healTick=1000;if(dist2(t.x,t.y,player.x,player.y)<200*200&&player.hp<player.maxHp){const heal=5*eng;player.hp=Math.min(player.maxHp,player.hp+heal);floatText(player.x,player.y-32,'+'+Math.round(heal)+' HP','#16c98a',false);}}}
     else if(t.type==='laser'){const e=nearestTurretTarget(t,500);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0){t.cd=5000;const a=t.angle;tracers.push({x1:t.x,y1:t.y,a,len:Math.sqrt(dist2(t.x,t.y,e.x,e.y)),life:220,maxLife:220,col:'rgba(255,50,80,.9)',width:5});sparkLine(t.x,t.y,e.x,e.y,'#ff2b2b',10);hurtEnemy(e,player.dmg*3*eng,cos(a)*7,sin(a)*7,false,'turret');if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}SFX.rail();}}

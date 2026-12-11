@@ -90,7 +90,7 @@ for(let i=0;i<5;i++)__npSkillBtnState[i]={ready:null,nomana:null};
 const __npDashBtnState={ready:null,nomana:null};
 // Last written values, so updateHUD can skip redundant DOM/style writes.
 const __npHudLast={
-  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, wcdText:null,
+  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, matLang:null, matValues:[], wcdText:null,
   hpW:null, shieldW:null, mpW:null, xpW:null, comboKey:null,
   skillCdTransform:[], skillCdText:[], plasmaResonance:null, plasmaColor:null,
 };
@@ -171,7 +171,16 @@ function updateHUD(){try{
   if(lvlText!==__npHudLast.lvlText){_hud.lvl.textContent=lvlText;__npHudLast.lvlText=lvlText;}
   const goldText='GOLD '+gold;
   if(goldText!==__npHudLast.goldText){_hud.goldEl.textContent=goldText;__npHudLast.goldText=goldText;}
-  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);const matText=shown.length?shown.join('  '):'';if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}}
+  if(_hud.matEl){
+    const m=ensureMaterials();let changed=__npHudLast.matLang!==currentLang;
+    for(let i=0;i<__npMaterialIds.length;i++){const value=m[__npMaterialIds[i]]||0;if(__npHudLast.matValues[i]!==value)changed=true;}
+    if(changed){
+      let matText='',hasMat=false;
+      for(let i=0;i<__npMaterialIds.length;i++){const id=__npMaterialIds[i],value=m[id]||0;if(value>0){if(hasMat)matText+='  ';matText+=TT(MATERIALS[id].name)+' '+value;hasMat=true;}__npHudLast.matValues[i]=value;}
+      if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}
+      __npHudLast.matLang=currentLang;
+    }
+  }
   // Weapon cooldown display
   if(_hud.wcdEl){
     let wcdText;
@@ -257,19 +266,20 @@ function updateUpgradeList(){const el=document.getElementById('upgradeList');if(
     const maxed=u.maxLevel&&v>=u.maxLevel;
     const tag=document.createElement('div');tag.className='upTag';tag.textContent=u.nm+(maxed?' MAX':' x'+v);tag.style.borderColor=u.col+'44';tag.style.color=u.col;el.appendChild(tag);});}
 
-function updateOffscreenArrows(){offscreenArrows=[];if(!player)return;
-  const margin=60;let count=0;
+function updateOffscreenArrows(){__npOffscreenArrowCount=0;if(!player)return;
+  const margin=60;
   for(const e of enemies){if(e.dive&&e.under)continue;if(e.type==='skeleton')continue;
     const sx=w2sx(e.x),sy=w2sy(e.y);
     if(sx<-20||sx>VW+20||sy<-20||sy>VH+20){
-      if(++count>5)break; // limit arrows to save CPU
+      if(__npOffscreenArrowCount>=5)break; // limit arrows to save CPU
       const a=atan2(e.y-player.y,e.x-player.x);
       const edgeX=clamp(sx,margin,VW-margin),edgeY=clamp(sy,margin,VH-margin);
       let col='#ff2b2b';if(e.type==='boss')col=e.col||'#ff7b00';else if(e.type==='miniboss')col='#ff5500';else if(e.elite)col='#ffd000';
-      offscreenArrows.push({x:edgeX,y:edgeY,a,col,big:e.type==='boss'||e.type==='miniboss'});}}}
+      let ar=offscreenArrows[__npOffscreenArrowCount];if(!ar){ar={};offscreenArrows[__npOffscreenArrowCount]=ar;}
+      ar.x=edgeX;ar.y=edgeY;ar.a=a;ar.col=col;ar.big=e.type==='boss'||e.type==='miniboss';__npOffscreenArrowCount++;}}}
 
-function drawOffscreenArrows(){if(offscreenArrows.length===0)return;
-  for(const ar of offscreenArrows){ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
+function drawOffscreenArrows(){if(__npOffscreenArrowCount===0)return;
+  for(let i=0;i<__npOffscreenArrowCount;i++){const ar=offscreenArrows[i];ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
     const sz=ar.big?12:7;ctx.fillStyle=ar.col;ctx.globalAlpha=0.5+sin(gameTime*0.005)*0.2;
     ctx.beginPath();ctx.moveTo(sz,0);ctx.lineTo(-sz*0.6,-sz*0.6);ctx.lineTo(-sz*0.3,0);ctx.lineTo(-sz*0.6,sz*0.6);ctx.closePath();ctx.fill();
     ctx.globalAlpha=1;ctx.restore();}}
@@ -614,15 +624,16 @@ let __npDismantleHintAcc=0;
 let __npSavedSnapshotCache=null;
 
 function clamp01(v){return v<0?0:v>1?1:v;}
+function __npHexColorToRgb(hex){
+  if(hex.length===4){const n=parseInt(hex.slice(1),16);return (((n>>8)&15)*17<<16)|(((n>>4)&15)*17<<8)|((n&15)*17);}
+  return parseInt(hex.slice(1,7),16);
+}
 function lerpColor(a,b,t){
-  if (a.length === 4) a = '#' + a[1] + a[1] + a[2] + a[2] + a[3] + a[3];
-  if (b.length === 4) b = '#' + b[1] + b[1] + b[2] + b[2] + b[3] + b[3];
-  const pa=a.match(/\w\w/g).map(x=>parseInt(x,16));
-  const pb=b.match(/\w\w/g).map(x=>parseInt(x,16));
-  const r=Math.round(pa[0]+(pb[0]-pa[0])*t);
-  const g=Math.round(pa[1]+(pb[1]-pa[1])*t);
-  const bl=Math.round(pa[2]+(pb[2]-pa[2])*t);
-  return '#'+[r,g,bl].map(v=>v.toString(16).padStart(2,'0')).join('');
+  const pa=__npHexColorToRgb(a),pb=__npHexColorToRgb(b);
+  const r=Math.round(((pa>>16)&255)+(((pb>>16)&255)-((pa>>16)&255))*t);
+  const g=Math.round(((pa>>8)&255)+(((pb>>8)&255)-((pa>>8)&255))*t);
+  const bl=Math.round((pa&255)-((pa&255)-(pb&255))*t);
+  return '#'+(0x1000000+(r<<16)+(g<<8)+bl).toString(16).slice(1);
 }
 /* ==========================================================
    COMPACT RUN SAVE — CrazyGames-safe

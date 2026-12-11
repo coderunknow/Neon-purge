@@ -661,6 +661,10 @@ try {
       getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
       gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
       gridQueryInto(x,y,r,out){return gridQuery(x,y,r,out);},
+      nearestEnemyForTest(x,y,exclude,radius){return nearestEnemy(x,y,exclude,radius);},
+      spawnEnemyForTest(type,x,y){const e=spawnAt(type,x,y);if(e){e.spawnT=0;rebuildEnemyGrid();}return e;},
+      tickParasiticMagnetForTest(dt){if(typeof updateParasiticMagnet==='function')updateParasiticMagnet(dt);},
+      offscreenArrowsForTest(){updateOffscreenArrows();return offscreenArrows.slice(0,__npOffscreenArrowCount);},
       // Test/bench hook: kill the player through the real damage path so the
       // death screen can be exercised without simulating combat.
       finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},

@@ -8,9 +8,104 @@ are **not** browser FPS, paint, GPU, input-latency or battery numbers. A separat
 Playwright/Chromium harness is documented below; its current reports were collected
 headless in the shared sandbox and are not a physical-desktop baseline.
 
-Hot-path CPU is noisy on the shared 2-vCPU sandbox. An A/A control (below) shows
-that identical code can move by up to ±12 % between runs, so small proxy timing
-differences are not a trustworthy signal.
+Hot-path CPU is noisy on the shared 2-vCPU sandbox. Small proxy timing differences
+are not a trustworthy signal; use the fresh whole-runtime A/A and preregistered
+workload-specific gate below rather than the historical ±12% summary.
+
+## Fresh whole-runtime A/A and preregistered gate
+
+Recorded **before any runtime source edits** for the whole-runtime audit. The frozen
+pre-change source is commit `8a4d859ba747398d512febc94ceef2fd2260caa1`; the raw
+`index.html` SHA-256 is
+`9aac0d4283dbaf0b9507d774b16bb6165f3179e999d217e92b5c17ee97fa96e8`. The extracted
+frozen file and working bundle match that hash, and `node scripts/assemble.js --check`
+confirmed all 17 `src/00-*.js` through `src/16-*.js` modules were in sync. The frozen
+copy used for Node runs is `/tmp/neon-purge-runtime-baseline-8a4d859.html`.
+
+| Same-tip control | Workload and result |
+|---|---|
+| Node/jsdom | 15 interleaved identical-bundle pairs; seed `20261210`; 300 menu frames, 600 combat frames, 15 cycles, 60 warmup frames; hard Classic. Combat-mean medians were 0.333/0.323 ms. The run-level combat-p99 comparison nevertheless produced a nominal `p=0.0352` on identical input. Treat this as a false-positive/noise warning, not as an optimization or a gate. |
+| Chromium fixed | 15 interleaved pairs, fresh headless Chromium 158.0.8127.0/context per run; seed `20261210`; 1280×720, DPR 1, hard Classic, GFX 2, rain, first boss variant, 12 normal enemies before the boss, 60 menu warmup + 180 measured menu frames, 1000 ms combat warmup + 300 fixed-step combat callbacks; combo quest probe active at both capture boundaries. Each arm used the same source hash and harness-served bundle hash (`51aedc252e525c62d175f953ccb7a2d7447d7a6c18740548a22cb3d762f8bc4b`). |
+| Chromium live | Same browser, seed, scene and pair count as fixed mode; native rAF, 180 menu and 300 combat callbacks. Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms. Combat rAF-mean paired median was −0.056 ms (95% paired-bootstrap CI −0.279…+0.056 ms); this does not establish a live-cadence improvement. |
+
+**Performance primary (fixed Chromium workload):** for each run, take the arithmetic
+mean of the 300 measured combat game-loop callback CPU durations. Pair the 15 runs by
+the harness's interleaved pair order and compute candidate-minus-immediately-preceding-
+baseline differences. Call a performance improvement only when the 95% paired
+bootstrap CI for the median difference is wholly below 0 ms; otherwise the result is
+inconclusive. The same-bundle A/A median paired difference was −0.0020 ms (95% CI
+−0.0363…+0.0260 ms; 8/15 negative, 7/15 positive; sign-test `p=1.0000`). The two
+separate arm medians were 0.4697 and 0.4680 ms. This is a workload-specific callback
+CPU measure, **not** delivered FPS, GPU, battery, or a general speedup claim.
+
+**Tail-regression bound (same fixed Chromium combat capture):** compute each run's
+combat callback p99 from the same 300 samples, then compare paired p99s using the
+median paired difference and its 95% percentile-bootstrap CI. The non-inferiority
+limit is an upper CI endpoint of **+0.8 ms**: this is the 95% upper endpoint measured
+from the 15-pair same-bundle A/A p99 differences (A/A paired median −0.2 ms, CI
+−0.4…+0.8 ms; individual pair differences ranged −0.8…+2.3 ms). A candidate is
+within this tail bound only when its 95% CI upper endpoint is at most +0.8 ms. This
+empirical allowance is limited by 15 pairs and Chromium's 0.1 ms timer quantization;
+it is a regression guard, not proof that smaller tail changes are harmless. Keep the
+live-rAF report as a separate cadence diagnostic and do not substitute its discrete
+33.3/33.4 ms p99 for the fixed callback-tail gate.
+
+The paired bootstrap uses 100,000 resamples of the 15 paired differences, the median
+as the statistic, percentile 2.5%/97.5% endpoints, and the existing xorshift32
+benchmark PRNG with seed `20261210` for the primary and `20261212` for p99. Negative
+differences mean the candidate is faster. Apply the same configuration and analysis
+to each candidate against the latest valid immediately preceding baseline; never
+reuse an older or incomparable result. A/A noise does not waive correctness gates,
+and a correctness fix need not show a speedup. Do not claim an overall runtime
+speedup from this one workload.
+
+The A/A browser runs reported one console error per run:
+`Failed to load resource: net::ERR_FAILED` for the external CrazyGames SDK script
+(`https://sdk.crazygames.com/crazygames-sdk-v3.js`), which is outside the sandbox's
+network allowlist. Both modes had zero uncaught page errors and zero local request
+failures. Continue to report these categories separately; do not silently count the
+blocked remote script as a page exception.
+
+## Candidate A/B — frozen whole-runtime baseline `8a4d859`
+
+The candidate working tree was compared against the frozen `8a4d859` bundle before
+any candidate commit. Candidate raw `index.html` SHA-256 was
+`78578b0a4affe961b16a855b916bec5db6d2982f46df73a29b6db87b99a6e61d`; the served
+fixed/live benchmark bundle (with benchmark-only combo-probe hooks) was
+`e3944c6f2ea5e1deb53e08c4bf22831bc826873d9f8e361beae40317cee92b1c`. The baseline
+raw and served hashes are recorded in the A/A section above. Reports are:
+
+- Node/jsdom proxy A/B: `benchmarks/runtime-ab-8a4d859-candidate.json`
+- Fixed Chromium A/B: `benchmarks/chromium-fixed-ab-runtime-8a4d859-candidate.json`
+- Live Chromium A/B: `benchmarks/chromium-live-ab-runtime-8a4d859-candidate.json`
+- Live paired summary: `benchmarks/chromium-live-ab-runtime-8a4d859-candidate-stats.json`
+
+The Node/jsdom run used 15 fresh-child pairs, seed `20261210`, 300 menu frames,
+600 combat frames and 15 cycles. Median combat mean was 0.311 ms baseline vs
+0.304 ms candidate; combat p99 was 1.360 vs 1.419 ms. This is a secondary logic/DOM
+proxy, not browser timing; the same-tip Node A/A produced a nominal p99 result on
+identical code, so these values are not used to pass the Chromium gate.
+
+The fixed Chromium run used the exact 15-pair workload above. Re-analysis of the raw
+300-sample run means with 100,000 paired bootstrap resamples and the preregistered
+seed `20261210` gives median paired candidate-minus-baseline delta **−0.0043 ms**
+(95% CI **−0.0260…+0.0203 ms**; 8 lower, 7 higher; sign-test `p=1.0000`). Per-run
+arm medians were 0.4677 ms baseline and 0.4733 ms candidate. The interval includes
+zero: the primary fixed-combat performance result is **inconclusive**, so no combat
+callback improvement is established. For the same 300 samples' per-run combat p99,
+100,000 resamples with seed `20261212` give a paired median **+0.1 ms**
+(95% CI **−0.2…+0.7 ms**; 6 lower, 9 higher; `p=0.6072`). Its upper endpoint is
+within the preregistered **+0.8 ms** tail-regression bound. This establishes only
+that this candidate is within that limited tail allowance for this fixed workload;
+it is not a general runtime speedup claim.
+
+Live Chromium remains a separate cadence diagnostic. Both arms had combat rAF p95/p99
+medians of 33.3/33.4 ms. The paired combat rAF-mean delta was +0.0559 ms
+(95% CI −0.0559…+0.2224 ms); the `>17 ms` share delta was +0.6689 percentage points
+(CI −0.3344…+1.3378). Callback p99 medians were 2.5/2.8 ms, while the paired median
+delta was −0.1 ms (CI −0.5…+0.8). These mixed, inconclusive signals do not establish
+a live-cadence improvement. Both browser modes had zero uncaught page errors and zero
+local request failures; each arm logged 15 blocked-CrazyGames-SDK console errors.
 
 ## Chromium rAF measurements — headless sandbox only, not a desktop baseline
 

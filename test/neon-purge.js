@@ -1175,6 +1175,74 @@ test('spatial grid indexes every live enemy exactly once', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 43b. Nearest-target scans run against the previous frame's grid. An enemy can
+//     be killed earlier in the current frame while its grid node is still linked;
+//     homing and bounce targeting must skip that stale dead entity.
+// ---------------------------------------------------------------------------
+test('nearestEnemy skips dead enemies still linked in the previous grid', () => {
+  const {win: w, doc: d} = bootDesktop();
+  desktopStartRun(w, d);
+  const qa = w.__npQA;
+  const player = qa.getPlayer();
+  const near = qa.spawnEnemyForTest('grunt', player.x + 40, player.y);
+  const next = qa.spawnEnemyForTest('grunt', player.x + 120, player.y);
+  assert(near && next, 'test enemies are spawned');
+  assert(qa.nearestEnemyForTest(player.x, player.y, null, 250) === near, 'nearest live target is selected');
+
+  // Simulate a bullet kill after the last grid rebuild but before targeting runs.
+  near.dead = true;
+  near.hp = 0;
+  assert(qa.nearestEnemyForTest(player.x, player.y, null, 250) === next,
+    'a stale linked node for a killed enemy is not selected');
+});
+
+test('parasitic magnet keeps only the nearest four active enemies and twelve targets', () => {
+  const activeHarness = bootDesktop();
+  desktopStartRun(activeHarness.win, activeHarness.doc);
+  const qa = activeHarness.win.__npQA;
+  const p = qa.getPlayer();
+  const active = [];
+  for (let i = 0; i < 6; i++) {
+    const e = qa.spawnEnemyForTest('grunt', p.x + 40 + i * 20, p.y);
+    e.parasiticT = 1000; e.parasiticLevel = 1; e.kx = 0; e.ky = 0;
+    active.push(e);
+  }
+  qa.tickParasiticMagnetForTest(1);
+  for (let i = 0; i < 4; i++) assert(Math.abs(active[i].parasiticT - 983.33) < 1e-8, `near active enemy ${i} ticks`);
+  for (let i = 4; i < 6; i++) assert(active[i].parasiticT === 1000, `far active enemy ${i} remains outside the four-target cap`);
+
+  const targetHarness = bootDesktop();
+  desktopStartRun(targetHarness.win, targetHarness.doc);
+  const targetQa = targetHarness.win.__npQA;
+  const tp = targetQa.getPlayer();
+  const host = targetQa.spawnEnemyForTest('grunt', tp.x, tp.y);
+  host.parasiticT = 1000; host.parasiticLevel = 1; host.kx = 0; host.ky = 0;
+  const targets = [];
+  for (let i = 0; i < 14; i++) {
+    const o = targetQa.spawnEnemyForTest('grunt', tp.x + 20 + i * 10, tp.y);
+    o.kx = 0; o.ky = 0; targets.push(o);
+  }
+  targetQa.tickParasiticMagnetForTest(1);
+  for (let i = 0; i < 12; i++) assert(targets[i].kx < 0, `nearest pull target ${i} is pulled`);
+  for (let i = 12; i < 14; i++) assert(targets[i].kx === 0, `target ${i} is outside the twelve-target cap`);
+});
+
+test('offscreen arrow records are reused without changing the visible list', () => {
+  const {win: w, doc: d} = bootDesktop();
+  desktopStartRun(w, d);
+  const qa = w.__npQA;
+  const p = qa.getPlayer();
+  qa.spawnEnemyForTest('grunt', p.x + 800, p.y);
+  const first = qa.offscreenArrowsForTest();
+  assert(first.length > 0 && first.length <= 5, 'offscreen enemies produce at most five arrows');
+  const record = first[0];
+  const next = qa.offscreenArrowsForTest();
+  assert(next.length === first.length, 'stable offscreen scene keeps the same arrow count');
+  assert(next[0] === record, 'the arrow record is reused across updates');
+  assert(Number.isFinite(record.x) && Number.isFinite(record.y) && Number.isFinite(record.a), 'reused record retains valid draw fields');
+});
+
+// ---------------------------------------------------------------------------
 // 44. gridQuery radius semantics — entities inside the radius are always found,
 //     including queries whose radius reaches past the world edge.
 // ---------------------------------------------------------------------------

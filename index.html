@@ -3692,7 +3692,7 @@ function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.n
   currentDPS=dpsWindow.reduce((s,d)=>s+(Number.isFinite(d.d)?d.d:0),0)/3;return currentDPS;}
 
 /* ===== OFFSCREEN ENEMY INDICATORS ===== */
-let offscreenArrows=[];
+const offscreenArrows=[];let __npOffscreenArrowCount=0;
 
 const STORE={settings:'np_settings_v3',shop:'np_shopOwned_v3',gold:'np_gold_v3',highscore:'np_highscore',achieve:'np_achieve'};
 function __cgGetDataModule(){
@@ -4443,6 +4443,7 @@ const MATERIALS={
   crystal:{id:'crystal',name:'Crystal',icon:'\u{1F48E}',rarity:'rare'},  /* gem */
   chip:{id:'chip',name:'Chip',icon:'\u{1F9E9}',rarity:'rare'}            /* puzzle piece */
 };
+const __npMaterialIds=Object.keys(MATERIALS);
 function matIcon(id,size=14){const m=MATERIALS[id];if(!m)return'?';return m.icon;}
 const MAT_COMMON=['bolt','screw','feather'],MAT_RARE=['crystal','chip'];
 const CRAFT_RECIPES=[
@@ -4451,7 +4452,7 @@ const CRAFT_RECIPES=[
   {id:'rapid',icon:'🔵',name:'Rapid Turret',cost:{bolt:2,screw:1},desc:'Fast low-damage shots at nearby enemies.'},
   {id:'mine',icon:'💣',name:'Mine',cost:{bolt:1,feather:1},desc:'Explodes when enemies enter 60px trigger radius.'}
 ];
-function ensureMaterials(){if(!player)return null;if(!player.materials)player.materials={bolt:0,screw:0,feather:0,crystal:0,chip:0};for(const id of Object.keys(MATERIALS))if(!Number.isFinite(player.materials[id]))player.materials[id]=0;return player.materials;}
+function ensureMaterials(){if(!player)return null;if(!player.materials)player.materials={bolt:0,screw:0,feather:0,crystal:0,chip:0};for(let i=0;i<__npMaterialIds.length;i++){const id=__npMaterialIds[i];if(!Number.isFinite(player.materials[id]))player.materials[id]=0;}return player.materials;}
 function matCostText(cost){return Object.entries(cost).map(([id,n])=>n+' '+TT(MATERIALS[id].name)).join(' + ');}
 function hasMaterials(cost){const m=ensureMaterials()||{};return Object.entries(cost).every(([id,n])=>(m[id]||0)>=n);}
 function spendMaterials(cost){if(!hasMaterials(cost))return false;const m=ensureMaterials();for(const [id,n] of Object.entries(cost))m[id]-=n;return true;}
@@ -4476,7 +4477,8 @@ craftReturnState=state==='playing'?'playing':state;state='paused';resetInput();(
 function closeCraftPanel(){(document.getElementById('craftPanel')||__npNullEl).classList.remove('show');resetInput();state=craftReturnState==='playing'?'playing':craftReturnState;if(state==='playing')resumeGame();else if(state==='paused'){(document.getElementById('pause')||__npNullEl).classList.add('show');syncMobileUI();}last=performance.now();syncMobileUI();}
 function craftRecipe(id){const r=CRAFT_RECIPES.find(x=>x.id===id);if(!r||!player)return;trackQuestEvent('craft',{recipe:r.id});if((turrets||[]).length>=5){floatText(player.x,player.y-32,'MAX 5','#ffd000',false);return;}if(!spendMaterials(r.cost)){SFX.nomana();floatText(player.x,player.y-32,'NO MATERIALS','#ffd000',false);renderCraftPanel();return;}
   const eng=engineerEff(),thp=Math.round((120+player.maxHp*0.6)*eng);turrets.push({type:id,x:player.x,y:player.y,hp:thp,maxHp:thp,cd:0,angle:player.angle,pulse:rand(0,TAU),target:null,healTick:0,eng});burst(player.x,player.y,'#ffd000',18,6,32);SFX.shop();window.closeCraftPanel();}
-function nearestTurretTarget(t,range){let best=null,bd=range*range;const nearby=typeof gridQuery==='function'?gridQuery(t.x,t.y,range):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
+const __npTurretTargetNeighbors=[];
+function nearestTurretTarget(t,range){let best=null,bd=range*range;const usesGrid=typeof gridQuery==='function';const nearby=usesGrid?gridQuery(t.x,t.y,range,__npTurretTargetNeighbors):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}if(usesGrid)nearby.length=0;return best;}
 function updateTurrets(dt){if(!turrets)return;for(let i=turrets.length-1;i>=0;i--){const t=turrets[i],eng=clamp(t.eng||engineerEff(),0.5,STAT_LIMITS.engineer);t.pulse+=dt*0.1;if(t.hp<=0){burst(t.x,t.y,'#ff2b2b',12,5,22);turrets.splice(i,1);continue;}t.cd-=dt*16.67;t.healTick=(t.healTick||0)-dt*16.67;
     if(t.type==='heal'){if(t.healTick<=0){t.healTick=1000;if(dist2(t.x,t.y,player.x,player.y)<200*200&&player.hp<player.maxHp){const heal=5*eng;player.hp=Math.min(player.maxHp,player.hp+heal);floatText(player.x,player.y-32,'+'+Math.round(heal)+' HP','#16c98a',false);}}}
     else if(t.type==='laser'){const e=nearestTurretTarget(t,500);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0){t.cd=5000;const a=t.angle;tracers.push({x1:t.x,y1:t.y,a,len:Math.sqrt(dist2(t.x,t.y,e.x,e.y)),life:220,maxLife:220,col:'rgba(255,50,80,.9)',width:5});sparkLine(t.x,t.y,e.x,e.y,'#ff2b2b',10);hurtEnemy(e,player.dmg*3*eng,cos(a)*7,sin(a)*7,false,'turret');if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}SFX.rail();}}
@@ -6754,9 +6756,11 @@ function doReroll(){
   floatText(player.x,player.y-30,'REROLLED · GOLD -'+cost,'#ffd000',false);
 }
 const NEAREST_ENEMY_RADIUS=1200;
-// Enemy separation consumes each query synchronously and never nests another
-// gridQuery; reuse this output array to avoid one allocation per enemy/frame.
+// Enemy separation and nearest-target scans consume each query synchronously and
+// never nest another query of the same kind; reuse their output arrays instead of
+// allocating one candidate list per enemy/projectile/frame.
 const __npEnemySeparationNeighbors=[];
+const __npNearestEnemyNeighbors=[];
 function startSmoothPushOut(){
   const r=player.r;let insideWall=null;
   for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h){insideWall=w;break;}}
@@ -6775,7 +6779,7 @@ function startSmoothPushOut(){
   burst(player.x,player.y,'#1fb6c9',10,4,18);ring(player.x,player.y,'#1fb6c9',6,28,12);
 }
 function playerInWall(){for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h)return true;}return false;}
-function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius);for(const e of nearby){if(e.dive&&e.under)continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
+function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius,__npNearestEnemyNeighbors);for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}nearby.length=0;return best;}
 // Same test as vis(), kept as the entity-shaped wrapper callers use. It used to
 // re-derive cam/zoom/VW/VH on every call — up to six divisions per call and
 // ~40 calls per frame in a crowded wave — while vis() reads the per-frame
@@ -8626,7 +8630,7 @@ for(let i=0;i<5;i++)__npSkillBtnState[i]={ready:null,nomana:null};
 const __npDashBtnState={ready:null,nomana:null};
 // Last written values, so updateHUD can skip redundant DOM/style writes.
 const __npHudLast={
-  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, wcdText:null,
+  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, matLang:null, matValues:[], wcdText:null,
   hpW:null, shieldW:null, mpW:null, xpW:null, comboKey:null,
   skillCdTransform:[], skillCdText:[], plasmaResonance:null, plasmaColor:null,
 };
@@ -8707,7 +8711,16 @@ function updateHUD(){try{
   if(lvlText!==__npHudLast.lvlText){_hud.lvl.textContent=lvlText;__npHudLast.lvlText=lvlText;}
   const goldText='GOLD '+gold;
   if(goldText!==__npHudLast.goldText){_hud.goldEl.textContent=goldText;__npHudLast.goldText=goldText;}
-  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);const matText=shown.length?shown.join('  '):'';if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}}
+  if(_hud.matEl){
+    const m=ensureMaterials();let changed=__npHudLast.matLang!==currentLang;
+    for(let i=0;i<__npMaterialIds.length;i++){const value=m[__npMaterialIds[i]]||0;if(__npHudLast.matValues[i]!==value)changed=true;}
+    if(changed){
+      let matText='',hasMat=false;
+      for(let i=0;i<__npMaterialIds.length;i++){const id=__npMaterialIds[i],value=m[id]||0;if(value>0){if(hasMat)matText+='  ';matText+=TT(MATERIALS[id].name)+' '+value;hasMat=true;}__npHudLast.matValues[i]=value;}
+      if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}
+      __npHudLast.matLang=currentLang;
+    }
+  }
   // Weapon cooldown display
   if(_hud.wcdEl){
     let wcdText;
@@ -8793,19 +8806,20 @@ function updateUpgradeList(){const el=document.getElementById('upgradeList');if(
     const maxed=u.maxLevel&&v>=u.maxLevel;
     const tag=document.createElement('div');tag.className='upTag';tag.textContent=u.nm+(maxed?' MAX':' x'+v);tag.style.borderColor=u.col+'44';tag.style.color=u.col;el.appendChild(tag);});}
 
-function updateOffscreenArrows(){offscreenArrows=[];if(!player)return;
-  const margin=60;let count=0;
+function updateOffscreenArrows(){__npOffscreenArrowCount=0;if(!player)return;
+  const margin=60;
   for(const e of enemies){if(e.dive&&e.under)continue;if(e.type==='skeleton')continue;
     const sx=w2sx(e.x),sy=w2sy(e.y);
     if(sx<-20||sx>VW+20||sy<-20||sy>VH+20){
-      if(++count>5)break; // limit arrows to save CPU
+      if(__npOffscreenArrowCount>=5)break; // limit arrows to save CPU
       const a=atan2(e.y-player.y,e.x-player.x);
       const edgeX=clamp(sx,margin,VW-margin),edgeY=clamp(sy,margin,VH-margin);
       let col='#ff2b2b';if(e.type==='boss')col=e.col||'#ff7b00';else if(e.type==='miniboss')col='#ff5500';else if(e.elite)col='#ffd000';
-      offscreenArrows.push({x:edgeX,y:edgeY,a,col,big:e.type==='boss'||e.type==='miniboss'});}}}
+      let ar=offscreenArrows[__npOffscreenArrowCount];if(!ar){ar={};offscreenArrows[__npOffscreenArrowCount]=ar;}
+      ar.x=edgeX;ar.y=edgeY;ar.a=a;ar.col=col;ar.big=e.type==='boss'||e.type==='miniboss';__npOffscreenArrowCount++;}}}
 
-function drawOffscreenArrows(){if(offscreenArrows.length===0)return;
-  for(const ar of offscreenArrows){ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
+function drawOffscreenArrows(){if(__npOffscreenArrowCount===0)return;
+  for(let i=0;i<__npOffscreenArrowCount;i++){const ar=offscreenArrows[i];ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
     const sz=ar.big?12:7;ctx.fillStyle=ar.col;ctx.globalAlpha=0.5+sin(gameTime*0.005)*0.2;
     ctx.beginPath();ctx.moveTo(sz,0);ctx.lineTo(-sz*0.6,-sz*0.6);ctx.lineTo(-sz*0.3,0);ctx.lineTo(-sz*0.6,sz*0.6);ctx.closePath();ctx.fill();
     ctx.globalAlpha=1;ctx.restore();}}
@@ -9150,15 +9164,16 @@ let __npDismantleHintAcc=0;
 let __npSavedSnapshotCache=null;
 
 function clamp01(v){return v<0?0:v>1?1:v;}
+function __npHexColorToRgb(hex){
+  if(hex.length===4){const n=parseInt(hex.slice(1),16);return (((n>>8)&15)*17<<16)|(((n>>4)&15)*17<<8)|((n&15)*17);}
+  return parseInt(hex.slice(1,7),16);
+}
 function lerpColor(a,b,t){
-  if (a.length === 4) a = '#' + a[1] + a[1] + a[2] + a[2] + a[3] + a[3];
-  if (b.length === 4) b = '#' + b[1] + b[1] + b[2] + b[2] + b[3] + b[3];
-  const pa=a.match(/\w\w/g).map(x=>parseInt(x,16));
-  const pb=b.match(/\w\w/g).map(x=>parseInt(x,16));
-  const r=Math.round(pa[0]+(pb[0]-pa[0])*t);
-  const g=Math.round(pa[1]+(pb[1]-pa[1])*t);
-  const bl=Math.round(pa[2]+(pb[2]-pa[2])*t);
-  return '#'+[r,g,bl].map(v=>v.toString(16).padStart(2,'0')).join('');
+  const pa=__npHexColorToRgb(a),pb=__npHexColorToRgb(b);
+  const r=Math.round(((pa>>16)&255)+(((pb>>16)&255)-((pa>>16)&255))*t);
+  const g=Math.round(((pa>>8)&255)+(((pb>>8)&255)-((pa>>8)&255))*t);
+  const bl=Math.round((pa&255)-((pa&255)-(pb&255))*t);
+  return '#'+(0x1000000+(r<<16)+(g<<8)+bl).toString(16).slice(1);
 }
 /* ==========================================================
    COMPACT RUN SAVE — CrazyGames-safe
@@ -9966,34 +9981,57 @@ function updateStasisCore(dt){
 
 
 
+// Only the four nearest active parasites and twelve nearest pull targets are
+// needed. Reused parallel buffers preserve the stable distance-tie order of the
+// old full sorts while avoiding per-frame arrays/tuples and O(n log n) sorting.
+const __npParasiticActive=[],__npParasiticActiveD2=[];
+const __npParasiticNearby=[],__npParasiticTargets=[],__npParasiticTargetD2=[];
+const __NP_PARASITIC_ACTIVE_LIMIT=4,__NP_PARASITIC_TARGET_LIMIT=12;
 function updateParasiticMagnet(dt){
-  if(!enemies||!enemies.length) return;
-  const active=[];
+  if(!player||!enemies||!enemies.length) return;
+  let activeCount=0;
   for(let i=enemies.length-1;i>=0;i--){
     const e=enemies[i];
-    if(e&&e.parasiticT>0) active.push(e);
+    if(!e||!(e.parasiticT>0))continue;
+    const d2=dist2(e.x,e.y,player.x,player.y);
+    if(activeCount===__NP_PARASITIC_ACTIVE_LIMIT&&d2>=__npParasiticActiveD2[activeCount-1])continue;
+    let pos=activeCount;
+    if(activeCount<__NP_PARASITIC_ACTIVE_LIMIT)activeCount++;
+    else pos=__NP_PARASITIC_ACTIVE_LIMIT-1;
+    while(pos>0&&d2<__npParasiticActiveD2[pos-1]){
+      __npParasiticActive[pos]=__npParasiticActive[pos-1];
+      __npParasiticActiveD2[pos]=__npParasiticActiveD2[pos-1];
+      pos--;
+    }
+    __npParasiticActive[pos]=e;__npParasiticActiveD2[pos]=d2;
   }
-  if(!active.length) return;
-  active.sort((a,b)=>dist2(a.x,a.y,player.x,player.y)-dist2(b.x,b.y,player.x,player.y));
-  const maxActive=Math.min(4,active.length);
-  for(let idx=0;idx<maxActive;idx++){
-    const e=active[idx];
+  for(let idx=0;idx<activeCount;idx++){
+    const e=__npParasiticActive[idx];
     e.parasiticT-=dt*16.67;
     e.parasiticPulse=(e.parasiticPulse||0)+dt*0.18;
     e.spin=(e.spin||0)+dt*0.12;
     e.wob=(e.wob||0)+dt*0.04;
-    const nearby=typeof gridQuery==='function'?gridQuery(e.x,e.y,220):(enemies||[]);
-    const targets=[];
+    const usesGrid=typeof gridQuery==='function';
+    const nearby=usesGrid?gridQuery(e.x,e.y,220,__npParasiticNearby):(enemies||[]);
+    let targetCount=0;
     for(const o of nearby){
       if(!o||o===e||o.dead||o.hp<=0||(o.dive&&o.under)) continue;
       const d2=dist2(e.x,e.y,o.x,o.y);
-      if(d2<220*220) targets.push([o,d2]);
+      if(d2>=220*220)continue;
+      if(targetCount===__NP_PARASITIC_TARGET_LIMIT&&d2>=__npParasiticTargetD2[targetCount-1])continue;
+      let pos=targetCount;
+      if(targetCount<__NP_PARASITIC_TARGET_LIMIT)targetCount++;
+      else pos=__NP_PARASITIC_TARGET_LIMIT-1;
+      while(pos>0&&d2<__npParasiticTargetD2[pos-1]){
+        __npParasiticTargets[pos]=__npParasiticTargets[pos-1];
+        __npParasiticTargetD2[pos]=__npParasiticTargetD2[pos-1];
+        pos--;
+      }
+      __npParasiticTargets[pos]=o;__npParasiticTargetD2[pos]=d2;
     }
-    targets.sort((a,b)=>a[1]-b[1]);
-    const limit=Math.min(12,targets.length);
-    for(let ti=0;ti<limit;ti++){
-      const o=targets[ti][0];
-      const d2=targets[ti][1];
+    if(usesGrid)nearby.length=0;
+    for(let ti=0;ti<targetCount;ti++){
+      const o=__npParasiticTargets[ti],d2=__npParasiticTargetD2[ti];
       const d=Math.sqrt(Math.max(d2,1));
       const dx=e.x-o.x,dy=e.y-o.y;
       const level=e.parasiticLevel||1;
@@ -10007,6 +10045,7 @@ function updateParasiticMagnet(dt){
       const km=Math.hypot(o.kx||0,o.ky||0);
       if(km>maxK){o.kx=o.kx/km*maxK;o.ky=o.ky/km*maxK;}
     }
+    for(let ti=0;ti<__NP_PARASITIC_TARGET_LIMIT;ti++)__npParasiticTargets[ti]=null;
 
     if(e.parasiticPulse>1){e.parasiticPulse=0;}
     if(e.parasiticT<=0){
@@ -10019,6 +10058,7 @@ function updateParasiticMagnet(dt){
     e.x+=Math.cos(e.spin)*0.04*dt+n*0.008;
     e.y+=Math.sin(e.spin)*0.04*dt-n*0.008;
   }
+  for(let idx=0;idx<__NP_PARASITIC_ACTIVE_LIMIT;idx++)__npParasiticActive[idx]=null;
 }
 
 function updatePassiveBoosts(dt){
@@ -10046,18 +10086,18 @@ function updatePassiveBoosts(dt){
   }
 }
 function applyOverdriveTempBoost(){
-  if(!player || !player._overdriveActive) return null;
+  if(!player || !player._overdriveActive) return 0;
   const boost=1+0.2*Math.max(1,player.overdriveLevel);
   player.speed*=boost;
   player.gunRate/=boost;
   player.swordRate/=boost;
   player.rocketRate/=boost;
   player.railRate/=boost;
-  return {boost};
+  return boost;
 }
 function restoreOverdriveTempBoost(backup){
   if(!backup || !player) return;
-  const b=backup.boost;
+  const b=backup;
   if(!Number.isFinite(b) || b<=0) return;
   player.speed/=b;
   player.gunRate*=b;
@@ -10867,6 +10907,10 @@ try {
       getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
       gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
       gridQueryInto(x,y,r,out){return gridQuery(x,y,r,out);},
+      nearestEnemyForTest(x,y,exclude,radius){return nearestEnemy(x,y,exclude,radius);},
+      spawnEnemyForTest(type,x,y){const e=spawnAt(type,x,y);if(e){e.spawnT=0;rebuildEnemyGrid();}return e;},
+      tickParasiticMagnetForTest(dt){if(typeof updateParasiticMagnet==='function')updateParasiticMagnet(dt);},
+      offscreenArrowsForTest(){updateOffscreenArrows();return offscreenArrows.slice(0,__npOffscreenArrowCount);},
       // Test/bench hook: kill the player through the real damage path so the
       // death screen can be exercised without simulating combat.
       finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},
