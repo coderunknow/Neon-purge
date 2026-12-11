@@ -162,8 +162,9 @@ before the timed combat window. Its timer is the maximum of the 180,000 ms floor
 combat-frame duration plus 60,000 ms slack; with the documented 300-frame workload the
 180,000 ms floor applies. This keeps the quest active through capture rather than sizing
 the timer to the sample. Every sampled active-combo frame should leave progress at `0/3`.
-The actual count, remaining timer, and quest text are recorded and validated at both
-capture boundaries; an expired or inactive probe is rejected. Controls (including the
+The actual combo count and remaining timer are recorded; the quest-card title and
+`0/3` progress text are validated at both capture boundaries but stored only as booleans,
+not as raw text. An expired or inactive probe is rejected. Controls (including the
 combo-state reader) are injected only inside the `__npQA` test API when absent, and the
 JSON records raw source HTML and served-bundle SHA-256 values. This is an isolated
 synthetic workload, not an estimate of normal combo frequency. In legacy reports,
@@ -194,8 +195,12 @@ seed `20261210`; 1280×720/DPR 1; hard Classic, GFX 2, 60 FPS cap, reduced motio
 shake on, auto-fire off, rain, first boss; at least 12 normal enemies (13 total including
 the boss); combo-quest probe; 60 menu warmup + 180 measured frames; 1,000 ms combat
 warmup + 300 measured frames. Fixed mode measures callback CPU under virtual 60 Hz
-steps; live mode measures native rAF callback intervals and callback CPU. The player
-health override is common to both arms and is documented in report metadata.
+steps; live mode measures native rAF callback intervals and callback CPU. The historical
+harness applied a 100,000,000 HP/maxHP floor in both arms (including before the enemy
+ramp), but none of the four archived grid JSON files records it. This provenance is
+recovered from the harness source, not the report metadata. The shared floor protects
+setup comparability but makes small absolute HP losses difficult to see in the percentage
+HUD.
 
 The live same-source A/A was not quiet: paired combat frame-interval mean shifted
 +0.1114 ms (95% bootstrap CI +0.0552…+0.2231; 3/15 candidate wins; sign-test p=0.0352)
@@ -230,28 +235,34 @@ SHA-256 `904f9df869e97cc078217d1171bfeae56f30857f97d5d8c89cdc75613937d489`. The 
 is `504b128070e4983714e9810e8b87563a5cdc3d93`, raw `index.html` SHA-256
 `9aac0d4283dbaf0b9507d774b16bb6165f3179e999d217e92b5c17ee97fa96e8`, served bundle
 SHA-256 `51aedc252e525c62d175f953ccb7a2d7447d7a6c18740548a22cb3d762f8bc4b`.
-The six reports are:
+The corrected six-report set is:
 
-- Pre-change A/A controls: `chromium-fixed-aa-audit-sahara-8bbba4d.json`,
-  `chromium-live-aa-audit-sahara-8bbba4d.json`.
-- A/B: `chromium-fixed-ab-audit-sahara-8bbba4d-504b128.json`,
-  `chromium-live-ab-audit-sahara-8bbba4d-504b128.json`.
+- Pre-change A/A controls: `chromium-fixed-aa-audit-sahara-weather-8bbba4d.json`,
+  `chromium-live-aa-audit-sahara-weather-8bbba4d.json`.
+- A/B: `chromium-fixed-ab-audit-sahara-weather-8bbba4d-504b128.json`,
+  `chromium-live-ab-audit-sahara-weather-8bbba4d-504b128.json`.
 - Candidate same-source A/A controls:
-  `chromium-fixed-aa-audit-sahara-504b128.json`,
-  `chromium-live-aa-audit-sahara-504b128.json`.
+  `chromium-fixed-aa-audit-sahara-weather-504b128.json`,
+  `chromium-live-aa-audit-sahara-weather-504b128.json`.
+
+The earlier same-named reports without `-weather-` retain their raw measurements, but
+misreported Sahara as rain. They are superseded for claims and baseline values below;
+the corrected reports validate and record sandstorm at scene setup and both capture
+boundaries.
 
 All used 15 interleaved fresh-Chromium pairs; seed `20261210`; 1280×720/DPR 1;
 normal Adventure on Sahara; GFX 2; 60 FPS; reduced motion off; shake on; auto-fire off;
-rain; first boss after at least 12 normal enemies (13 total); the active combo-quest
-probe at 1/3 with zero progress; 60 menu warmup + 180 measured frames; and 1,000 ms
+sandstorm (pinned by the Sahara map); first boss after at least 12 normal enemies
+(13 total); active combo-quest probe at 1/3 with zero progress; 60 menu warmup + 180
+measured frames; and 1,000 ms
 combat warmup + 300 measured frames. Both arms use the same 100M player health override.
 Fixed mode uses virtual 60 Hz timestamps and measures callback CPU; live mode uses native
 rAF and records callback CPU as secondary data. Environment: Node `v22.22.3`, headless
 Chromium `158.0.8127.0`, Intel Xeon @ 2.60 GHz, 2 logical cores, Linux `6.1.158+ x64`;
-SwiftShader/headless sandbox behavior only. The A/B arms recorded zero uncaught page
+SwiftShader/headless sandbox behavior only. All 180 runs recorded zero uncaught page
 errors and zero local request failures; each had one expected network-isolated
-CrazyGames SDK `ERR_FAILED` console message. Fixed render counts and the active `0/3`
-probe passed validation.
+CrazyGames SDK `ERR_FAILED` console message. Fixed render counts, actual sandstorm at all
+three reported boundaries, and the active `0/3` probe passed validation.
 
 #### Best verified pre-change values
 
@@ -262,24 +273,24 @@ not thresholds and must not be compared to candidate medians.
 
 | Mode | Phase / metric | Best baseline run | Baseline median |
 |---|---|---:|---:|
-| Fixed | Menu callback mean | 0.063889 ms | 0.068333 ms |
+| Fixed | Menu callback mean | 0.062778 ms | 0.068333 ms |
 | Fixed | Menu callback p95 | 0.100000 ms | 0.200000 ms |
 | Fixed | Menu callback p99 | 0.300000 ms | 0.400000 ms |
-| Fixed | Combat callback mean | 0.944333 ms | 1.052000 ms |
-| Fixed | Combat callback p95 | 1.200000 ms | 1.500000 ms |
-| Fixed | Combat callback p99 | 1.900000 ms | 4.900000 ms |
-| Live | Menu callback mean | 0.133889 ms | 0.189444 ms |
+| Fixed | Combat callback mean | 0.991667 ms | 1.064333 ms |
+| Fixed | Combat callback p95 | 1.400000 ms | 1.500000 ms |
+| Fixed | Combat callback p99 | 3.100000 ms | 5.500000 ms |
+| Live | Menu callback mean | 0.131111 ms | 0.194444 ms |
 | Live | Menu callback p95 | 0.300000 ms | 0.400000 ms |
 | Live | Menu callback p99 | 0.300000 ms | 0.500000 ms |
 | Live | Menu rAF interval mean | 16.665363 ms | 16.665922 ms |
 | Live | Menu rAF interval p95 / p99 | 16.700000 / 16.800000 ms | 16.800000 / 16.800000 ms |
 | Live | Menu intervals >17 / >33.3 ms | 0 / 0 % | 0 / 0 % |
-| Live | Combat callback mean | 1.095000 ms | 1.189000 ms |
-| Live | Combat callback p95 | 1.800000 ms | 2.100000 ms |
-| Live | Combat callback p99 | 2.700000 ms | 4.300000 ms |
-| Live | Combat rAF interval mean | 19.508361 ms | 19.954515 ms |
-| Live | Combat rAF interval p95 / p99 | 33.400000 / 33.400000 ms | 33.400000 / 33.400000 ms |
-| Live | Combat intervals >17 / >33.3 ms | 16.387960 / 6.020067 % | 19.063545 / 7.357860 % |
+| Live | Combat callback mean | 1.049000 ms | 1.142667 ms |
+| Live | Combat callback p95 | 1.700000 ms | 1.900000 ms |
+| Live | Combat callback p99 | 3.400000 ms | 4.800000 ms |
+| Live | Combat rAF interval mean | 18.561204 ms | 19.341472 ms |
+| Live | Combat rAF interval p95 / p99 | 33.300000 / 33.400000 ms | 33.400000 / 33.400000 ms |
+| Live | Combat intervals >17 / >33.3 ms | 11.371237 / 3.010033 % | 15.719064 / 5.351171 % |
 
 The separate `benchmarks/jsdom-audit-baseline-8bbba4d.json` is the same frozen commit,
 but it measures Hard Classic in jsdom, not Adventure/Sahara, so it is not comparable
@@ -290,28 +301,30 @@ minimum is GC-sensitive, not an improvement or a target.
 
 #### Comparison and gate outcome
 
-Fixed A/B callback mean improved by `−0.3240 ms` (paired 95% bootstrap CI
-`−0.3767…−0.2550`; 15/15 wins; sign-test `p=0.000061`); p95 improved by `−0.3000 ms`
-(CI `−0.6000…−0.2000`; 15/15 wins; `p=0.000061`). The p99 difference was not
-significant (`0.0000 ms`; CI `−1.2000…+0.8000`; `p=1.0000`). The post-change fixed A/A
-was quiet for mean (`−0.0060 ms`, CI `−0.0173…+0.0107`, `p=0.6072`) and p95
-(approximately zero, CI `−0.1000…+0.1000`, `p=1.0000`). The pre-change Sahara fixed A/A
-was also inconclusive (mean `+0.0157 ms`, CI `−0.0033…+0.0780`, `p=0.1185`). This is
-strong evidence of lower **fixed-step Sahara callback cost** in this sandbox workload;
-mean and p95 are related summaries of the same callback samples, not independent
-replications.
+Fixed A/B combat callback mean changed by `−0.2870 ms` (paired 95% bootstrap CI
+`−0.3297…−0.2757`; 15/15 wins; sign-test `p=0.000061`); p95 changed by `−0.2000 ms`
+(CI `−0.4000…−0.1000`; 12/15 wins, 2 ties; `p=0.0034`). The p99 delta was
+`−0.5000 ms` but inconclusive (CI `−2.0000…+0.4000`; `p=0.3018`). The candidate fixed
+A/A was quiet for mean (`+0.0023 ms`, CI `−0.0280…+0.0513`, `p=1.0000`) and p95
+(`0.0000 ms`, CI `0.0000…+0.1000`, `p=0.7266`). However, the frozen pre-change fixed
+A/A itself shifted combat callback mean `+0.0253 ms` (CI `+0.0030…+0.0923`, 3/15 wins,
+`p=0.0352`) despite identical source. This nominal same-source signal is a concrete
+order/timing-noise warning. The fixed A/B supports a workload-specific callback-cost
+reduction, but it is not an independent replication and does not override the task's
+missing primary-metric preregistration.
 
-For live A/B, the harness's primary native-rAF interval mean was `−0.2789 ms` (CI
-`−0.4458…−0.1114`), but the paired sign test was not significant (`11/15` wins,
-`p=0.1185`). The frame-pacing tails showed no observed worsening: combat rAF p95/p99
-medians stayed `33.4/33.4 ms`; the `>17 ms` share changed `−1.3378` percentage points
-(CI `−3.0100…+1.3378`, `p=0.1185`), and the `>33.3 ms` share changed `−1.0033` points
-(CI `−2.0067…+1.6722`, `p=0.5811`). These intervals do not establish a live cadence
-gain or prove equivalence. The live callback p95 secondary metric improved in A/B
-(`−0.3000 ms`, CI `−0.5000…−0.2000`, `14/15` wins, `p=0.0001`), but candidate same-source
-A/A also produced a nominally significant `−0.2000 ms` callback-p95 shift (CI
-`−0.3000…−0.1000`, `p=0.0225`). That A/A result demonstrates order/timing sensitivity;
-do not attribute the live callback-tail A/B result to the code change.
+For live A/B, the harness's primary native-rAF interval mean changed `−0.0552 ms` (CI
+`−1.1712…+0.4458`; 8/15 wins; `p=1.0000`), with no significant result. Combat rAF p95
+and p99 medians remained `33.4/33.4 ms`; the paired p95 delta was `0.0000 ms` (CI
+`0.0000…0.0000`, `p=1.0000`) and p99 delta was `0.0000 ms` (CI `0.0000…+16.6000`,
+`p=1.0000`). The `>17 ms` share changed `−1.0033` percentage points (CI
+`−6.6890…+2.3411`, `p=0.7905`); `>33.3 ms` changed `−1.0033` points (CI
+`−2.6756…+2.3411`, `p=1.0000`). No tail worsening was observed in the paired medians,
+but the wide intervals do not prove equivalence or exclude a material tail change.
+The secondary live callback p95 changed `−0.3000 ms` (CI `−0.4000…−0.2000`; 14/15 wins,
+1 tie; `p=0.0001`); the pre-change and candidate same-source live A/A controls had
+callback-p95 deltas of `0.0000 ms` (`p=0.3438` and `p=0.7744`, respectively). This is a
+callback-cost signal, not a frame-pacing improvement.
 
 **Sequencing limitation:** no task-specific primary metric or numerical boundary for a
 “material” frame-pacing-tail regression was written down before this optimization. The
@@ -328,14 +341,15 @@ sources (set `NP_CHROMIUM_EXECUTABLE` to the local Chromium 158 executable):
 
 ```bash
 git show 8bbba4ddf5e0d9f5ef182061707af9a853b80463:index.html > /tmp/neon-purge-sahara-baseline.html
+git show 504b128070e4983714e9810e8b87563a5cdc3d93:index.html > /tmp/neon-purge-sahara-candidate.html
 for mode in fixed live; do
-  node scripts/browser-bench.js --mode "$mode" --ab \
-    /tmp/neon-purge-sahara-baseline.html index.html --adventure-map sahara \
+  NP_CHROMIUM_EXECUTABLE=/path/to/chromium node scripts/browser-bench.js --mode "$mode" --ab \
+    /tmp/neon-purge-sahara-baseline.html /tmp/neon-purge-sahara-candidate.html --adventure-map sahara \
     --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 12 \
     --scene-warmup-ms 1000 --combo-quest-probe --seed 20261210 \
     --baseline-commit 8bbba4ddf5e0d9f5ef182061707af9a853b80463 \
     --candidate-commit 504b128070e4983714e9810e8b87563a5cdc3d93 \
-    --json "benchmarks/chromium-${mode}-ab-audit-sahara-8bbba4d-504b128.json"
+    --json "benchmarks/chromium-${mode}-ab-audit-sahara-verified-weather-replay.json"
 done
 ```
 

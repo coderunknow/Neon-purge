@@ -3076,9 +3076,14 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
 test('browser benchmark pairing tolerates representation noise without overflowing sign tests', () => {
   const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
   const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
-  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, expectedWeatherForMap, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const browserBenchSource = require('node:fs').readFileSync(require.resolve('../scripts/browser-bench'), 'utf8');
   const saharaArgs = parseArgs(['node', 'browser-bench.js', '--adventure-map', 'sahara']);
   assert(saharaArgs.adventureMap === 'sahara', 'the browser harness can benchmark Adventure Sahara explicitly');
+  assert(expectedWeatherForMap('sahara') === 'sandstorm', 'Sahara benchmarks request the map-pinned sandstorm weather');
+  assert(expectedWeatherForMap('mutated') === 'rain' && expectedWeatherForMap(null) === 'rain', 'other benchmark workloads retain the pinned rain weather');
+  assert((browserBenchSource.match(/weather: qa\.getWeather\(\)/g) || []).length === 3, 'actual weather is captured at scene setup and both measurement boundaries');
+  assert(browserBenchSource.includes('sceneBefore.weather !== expectedWeather || sceneAfter.weather !== expectedWeather'), 'the benchmark rejects weather drift across the sample');
   let invalidAdventureMapRejected = false;
   try { parseArgs(['node', 'browser-bench.js', '--adventure-map', 'unknown']); } catch (error) { invalidAdventureMapRejected = /--adventure-map must be mutated or sahara/.test(error.message); }
   assert(invalidAdventureMapRejected, 'the browser harness rejects unsupported Adventure maps before launching Chromium');
@@ -3094,7 +3099,6 @@ test('browser benchmark pairing tolerates representation noise without overflowi
   const qualityAt = liveWrapper.indexOf('getQuality().lowQuality');
   const sampleAt = liveWrapper.indexOf('loopCpuMs.push(callbackDurationMs)');
   assert(startedAt >= 0 && startedAt < callbackAt && callbackAt < endedAt && endedAt < durationAt && durationAt < qualityAt && qualityAt < sampleAt, 'live callback timing ends before the out-of-callback quality snapshot');
-  const browserBenchSource = require('node:fs').readFileSync(require.resolve('../scripts/browser-bench'), 'utf8');
   const sceneSetupStart = browserBenchSource.indexOf('const sceneSetup = await page.evaluate');
   const sceneSetupEnd = browserBenchSource.indexOf('if (sceneSetup.state !==', sceneSetupStart);
   const sceneSetupSource = browserBenchSource.slice(sceneSetupStart, sceneSetupEnd);

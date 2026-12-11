@@ -62,6 +62,10 @@ function comboProbeTimerMs(combatFrames) {
   );
 }
 
+function expectedWeatherForMap(map) {
+  return map === 'sahara' ? 'sandstorm' : 'rain';
+}
+
 function positiveInt(value, flag) {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 1) throw new Error(`${flag} must be a positive safe integer`);
@@ -380,6 +384,7 @@ async function startServer(targets, suppliedBundles = null) {
 }
 
 async function measureOne(bundleIndex, label, args, baseURL) {
+  const expectedWeather = expectedWeatherForMap(args.adventureMap);
   const launchArgs = safeJsonArray(process.env.NP_CHROMIUM_ARGS, ['--no-sandbox', '--disable-dev-shm-usage']);
   const launchOptions = { headless: args.headless, args: launchArgs, timeout: 30000 };
   if (process.env.NP_CHROMIUM_EXECUTABLE) launchOptions.executablePath = process.env.NP_CHROMIUM_EXECUTABLE;
@@ -488,7 +493,7 @@ async function measureOne(bundleIndex, label, args, baseURL) {
     await page.evaluate(`(() => {
       const qa = window.__npQA;
       (${prepareInvulnerablePlayer.toString()})(qa);
-      qa.setWeather('rain');
+      qa.setWeather(${JSON.stringify(expectedWeather)});
     })()`);
     let enemyRampFrames = null, enemyRampMs = 0, enemySpawnMethod = args.mode === 'live' ? 'natural in-game spawn' : 'natural fixed-step';
     if (args.mode === 'live') {
@@ -514,6 +519,7 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       }
       return {
         state: qa.getState(),
+        weather: qa.getWeather(),
         counts: qa.getCounts(),
         quality: qa.getQuality(),
         bossActive: qa.getBossActive(),
@@ -527,6 +533,7 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       };
     }, { enemyCount: args.enemyCount, seed: args.seed, enemyRampFrames, enemyRampMs, enemySpawnMethod, comboQuestProbeEnabled: args.comboQuestProbe });
     if (sceneSetup.state !== 'playing' || !sceneSetup.bossActive) throw new Error(`combat scene did not remain playable with a boss: ${JSON.stringify(sceneSetup)}`);
+    if (sceneSetup.weather !== expectedWeather) throw new Error(`unexpected combat weather at scene setup: expected ${expectedWeather}, got ${sceneSetup.weather}`);
     if (sceneSetup.normalEnemiesBeforeBoss < args.enemyCount) throw new Error('normal-enemy workload did not reach the requested count');
     if (sceneSetup.quality.GFX !== args.gfx || sceneSetup.quality.mobileLowPerf || (args.mode === 'fixed' && sceneSetup.quality.lowQuality)) throw new Error(`quality settings changed during workload: ${JSON.stringify(sceneSetup.quality)}`);
 
@@ -561,7 +568,7 @@ async function measureOne(bundleIndex, label, args, baseURL) {
           throw new Error(`combo-quest probe did not arm cleanly: ${JSON.stringify(comboQuestProbe)}`);
         }
       }
-      return { state: qa.getState(), counts: qa.getCounts(), quality: qa.getQuality(), comboQuestProbe };
+      return { state: qa.getState(), weather: qa.getWeather(), counts: qa.getCounts(), quality: qa.getQuality(), comboQuestProbe };
     }, { comboQuestProbeEnabled: args.comboQuestProbe, timerMs: probeTimerMs });
     const combat = args.mode === 'live'
       ? await page.evaluate((frames) => window.__npBrowserPerf.measure(frames), args.combatFrames)
@@ -582,6 +589,7 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       });
       return {
         state: qa.getState(),
+        weather: qa.getWeather(),
         counts: qa.getCounts(),
         quality: qa.getQuality(),
         comboQuestProbe: comboQuestProbeEnabled ? {
@@ -625,6 +633,9 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       throw new Error(`fixed-mode render workload mismatch: expected ${args.menuFrames} menu and ${args.combatFrames} combat renders, got ${menu.renderCount} and ${combat.renderCount}`);
     }
     if (pageErrors.length) throw new Error(`uncaught browser page errors: ${pageErrors.join('; ')}`);
+    if (sceneBefore.weather !== expectedWeather || sceneAfter.weather !== expectedWeather) {
+      throw new Error(`combat weather changed or did not match the requested workload: expected ${expectedWeather}, got ${sceneBefore.weather} before and ${sceneAfter.weather} after capture`);
+    }
     if (sceneAfter.state !== 'playing' || sceneAfter.quality.mobileLowPerf || (args.mode === 'fixed' && sceneAfter.quality.lowQuality)) throw new Error(`combat workload became invalid: ${JSON.stringify(sceneAfter)}`);
     if (args.mode === 'live' && combat.lowQualityActivatedDuringCapture) throw new Error('adaptive low-quality mode activated during the timed combat window');
     if (args.mode === 'live' && (sceneBefore.quality.lowQuality || sceneAfter.quality.lowQuality)) throw new Error('adaptive low-quality mode was active at a timed combat endpoint');
@@ -820,6 +831,7 @@ async function main() {
   }
   const launchArgs = safeJsonArray(process.env.NP_CHROMIUM_ARGS, ['--no-sandbox', '--disable-dev-shm-usage']);
   const workloadLabel = args.adventureMap ? `normal Adventure (${args.adventureMap})` : 'hard Classic';
+  const workloadWeather = expectedWeatherForMap(args.adventureMap);
   const reportProbeTimerMs = args.comboQuestProbe ? comboProbeTimerMs(args.combatFrames) : null;
   const comboProbeMethod = args.comboQuestProbe
     ? ` prepares a side quest target of 3 and arms combo count 1 with a ${reportProbeTimerMs} ms timer at the measurement boundary (max of 120,000 ms live timeout + 60,000 ms slack and configured combat-frame duration + 60,000 ms slack), validating actual combo state and 0/3 UI before and after capture;`
@@ -845,7 +857,7 @@ async function main() {
       fpsCap: 60,
       over33_3ThresholdMs: OVER_33_3_THRESHOLD_MS,
       pairedSignTieToleranceMs: TIE_TOLERANCE,
-      weather: 'rain',
+      weather: workloadWeather,
       boss: 'first catalogued variant',
       minimumNormalEnemiesBeforeBoss: args.enemyCount,
       enemySetup: args.mode === 'live' ? 'wait for natural in-game spawns' : 'natural spawns advanced by fixed 60 Hz steps',
@@ -888,8 +900,8 @@ async function main() {
       comboProbeTimerMs: reportProbeTimerMs,
       comboProbeTimerFormula: args.comboQuestProbe ? 'max(120000 ms live-capture timeout + 60000 ms slack, combatFrames * STEP_MS + 60000 ms slack)' : null,
       methodology: args.mode === 'live'
-        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; ${workloadLabel} combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`
-        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; ${workloadLabel} combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`,
+        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; ${workloadLabel} combat with ${workloadWeather} weather, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} actual weather is captured at scene setup and both measurement boundaries; interleaved A/B arm order; deterministic Math.random seed.`
+        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; ${workloadLabel} combat with ${workloadWeather} weather, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} actual weather is captured at scene setup and both measurement boundaries; interleaved A/B arm order; deterministic Math.random seed.`,
       limitations: args.mode === 'live'
         ? args.headless
           ? 'Native rAF callback intervals include headless-browser scheduling and software-renderer effects; they are not presented-frame/FPS telemetry and do not represent a physical display. Callback CPU includes JavaScript and canvas command submission; deferred paint, compositor/GPU execution after callback return, input latency, and battery use are not measured. This report is headless sandbox data, not a typical desktop baseline.'
@@ -945,4 +957,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS };
+module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, expectedWeatherForMap, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS };
