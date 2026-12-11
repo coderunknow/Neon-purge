@@ -11,13 +11,16 @@ const sin=Math.sin,cos=Math.cos,sqrt=Math.sqrt,abs=Math.abs,min=Math.min,max=Mat
 const CELL=192;
 const GRID_W=Math.ceil(3200/CELL)+1;
 const spatialGrid=new Array(GRID_W*GRID_W);
-function clearGrid(){for(let i=0;i<spatialGrid.length;i++)spatialGrid[i]=null;}
+const __npOccupiedGridCells=[];
+// Only occupied cells can hold chains. Clear the previous rebuild's touched
+// cells instead of writing null into the full 324-cell grid on every frame.
+function clearGrid(){for(let i=0;i<__npOccupiedGridCells.length;i++)spatialGrid[__npOccupiedGridCells[i]]=null;__npOccupiedGridCells.length=0;}
 function gridKey(x,y){const gx=clamp((x/CELL)|0,0,GRID_W-1),gy=clamp((y/CELL)|0,0,GRID_W-1);return gy*GRID_W+gx;}
-function gridInsert(e){const k=gridKey(e.x,e.y);e._gnext=spatialGrid[k];spatialGrid[k]=e;}
-function gridQuery(x,y,r){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
+function gridInsert(e){const k=gridKey(e.x,e.y);if(spatialGrid[k]==null)__npOccupiedGridCells.push(k);e._gnext=spatialGrid[k];spatialGrid[k]=e;}
+function gridQuery(x,y,r,out){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
   x0=Math.max(0,x0);x1=Math.min(GRID_W-1,x1);y0=Math.max(0,y0);y1=Math.min(GRID_W-1,y1);
-  const result=[];
+  const result=out||[];result.length=0;
   for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){let e=spatialGrid[gy*GRID_W+gx];while(e){result.push(e);e=e._gnext;}}return result;}
 function gridForEach(x,y,r,fn){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
@@ -162,5 +165,5 @@ function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.n
   currentDPS=dpsWindow.reduce((s,d)=>s+(Number.isFinite(d.d)?d.d:0),0)/3;return currentDPS;}
 
 /* ===== OFFSCREEN ENEMY INDICATORS ===== */
-let offscreenArrows=[];
+const offscreenArrows=[];let __npOffscreenArrowCount=0;
 

@@ -1,4 +1,9 @@
 const NEAREST_ENEMY_RADIUS=1200;
+// Enemy separation and nearest-target scans consume each query synchronously and
+// never nest another query of the same kind; reuse their output arrays instead of
+// allocating one candidate list per enemy/projectile/frame.
+const __npEnemySeparationNeighbors=[];
+const __npNearestEnemyNeighbors=[];
 function startSmoothPushOut(){
   const r=player.r;let insideWall=null;
   for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h){insideWall=w;break;}}
@@ -17,7 +22,7 @@ function startSmoothPushOut(){
   burst(player.x,player.y,'#1fb6c9',10,4,18);ring(player.x,player.y,'#1fb6c9',6,28,12);
 }
 function playerInWall(){for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h)return true;}return false;}
-function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius);for(const e of nearby){if(e.dive&&e.under)continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}return best;}
+function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius,__npNearestEnemyNeighbors);for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}nearby.length=0;return best;}
 // Same test as vis(), kept as the entity-shaped wrapper callers use. It used to
 // re-derive cam/zoom/VW/VH on every call — up to six divisions per call and
 // ~40 calls per frame in a crowded wave — while vis() reads the per-frame
@@ -445,7 +450,7 @@ function update(dt){
     // Giảm hệ số đẩy khi enemy đã áp sát player để tránh hiệu ứng "xoay vòng tròn"
     // quanh player do nhiều enemy cùng đẩy lẫn nhau.
     if(!(e.dive&&e.under)&&e.type!=='boss'&&isOnScreen(e,240)){
-      const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR);
+      const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR,__npEnemySeparationNeighbors);
       const nearPlayer=dToP<(e.r+player.r+40);
       const sepMul=nearPlayer?0.12:0.3;
       for(const o of neighbors){if(o===e||o.dive&&o.under||o.type==='boss')continue;

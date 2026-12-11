@@ -66,6 +66,9 @@ const __npStreakEl=document.getElementById('streak');
 // The caches are resolved lazily on first use (the HUD nodes exist at boot) and
 // survive the whole session; the markup is static so this cannot go stale.
 // ---------------------------------------------------------------------------
+// Fixed labels shared by desktop/mobile cooldown UI; updateHUD is hot and must
+// not allocate a new five-item array every animation frame.
+const __npSkillKeys=Object.freeze(['E','R','F','G','T']);
 const __npHudCdLayers=[];
 const __npHudKeyLayers=[];
 const __npMobileCdLayers=[];
@@ -87,8 +90,9 @@ for(let i=0;i<5;i++)__npSkillBtnState[i]={ready:null,nomana:null};
 const __npDashBtnState={ready:null,nomana:null};
 // Last written values, so updateHUD can skip redundant DOM/style writes.
 const __npHudLast={
-  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, wcdText:null,
+  scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, matLang:null, matValues:[], wcdText:null,
   hpW:null, shieldW:null, mpW:null, xpW:null, comboKey:null,
+  skillCdTransform:[], skillCdText:[], plasmaResonance:null, plasmaColor:null,
 };
 let _prevScore=0,_prevHpLow=false;
 function updateHUD(){try{
@@ -167,7 +171,16 @@ function updateHUD(){try{
   if(lvlText!==__npHudLast.lvlText){_hud.lvl.textContent=lvlText;__npHudLast.lvlText=lvlText;}
   const goldText='GOLD '+gold;
   if(goldText!==__npHudLast.goldText){_hud.goldEl.textContent=goldText;__npHudLast.goldText=goldText;}
-  if(_hud.matEl){const m=ensureMaterials();const shown=Object.keys(MATERIALS).filter(id=>(m[id]||0)>0).map(id=>TT(MATERIALS[id].name)+' '+m[id]);const matText=shown.length?shown.join('  '):'';if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}}
+  if(_hud.matEl){
+    const m=ensureMaterials();let changed=__npHudLast.matLang!==currentLang;
+    for(let i=0;i<__npMaterialIds.length;i++){const value=m[__npMaterialIds[i]]||0;if(__npHudLast.matValues[i]!==value)changed=true;}
+    if(changed){
+      let matText='',hasMat=false;
+      for(let i=0;i<__npMaterialIds.length;i++){const id=__npMaterialIds[i],value=m[id]||0;if(value>0){if(hasMat)matText+='  ';matText+=TT(MATERIALS[id].name)+' '+value;hasMat=true;}__npHudLast.matValues[i]=value;}
+      if(matText!==__npHudLast.matText){_hud.matEl.textContent=matText;__npHudLast.matText=matText;}
+      __npHudLast.matLang=currentLang;
+    }
+  }
   // Weapon cooldown display
   if(_hud.wcdEl){
     let wcdText;
@@ -192,13 +205,19 @@ function updateHUD(){try{
     if(__npSkillBtnState[i].ready!==isReady){el.classList.toggle('ready',isReady);__npSkillBtnState[i].ready=isReady;}
     if(__npSkillBtnState[i].nomana!==noMana){el.classList.toggle('nomana',noMana);__npSkillBtnState[i].nomana=noMana;}
     const cdLayer=__npHudCdLayers[i];
-    if(cdLayer)cdLayer.style.transform=isReady?'scaleY(0)':`scaleY(${ratio})`;
+    const cdTransform=isReady?'scaleY(0)':`scaleY(${ratio})`;
+    // Ready skills stay at scaleY(0) across frames. Avoid forcing a style
+    // invalidation for that unchanged overlay; the cached value is safe because
+    // these HUD nodes are static and this loop is their sole writer.
+    if(cdLayer&&__npHudLast.skillCdTransform[i]!==cdTransform){cdLayer.style.transform=cdTransform;__npHudLast.skillCdTransform[i]=cdTransform;}
     const cdEl=__npHudKeyLayers[i];
-    if(cdEl)cdEl.textContent=ready?(hasMana?['E','R','F','G','T'][i]:'NO MANA'):(sk.t/1000).toFixed(1)+'s';
+    const cdText=ready?(hasMana?__npSkillKeys[i]:'NO MANA'):(sk.t/1000).toFixed(1)+'s';
+    // Cooldown text is rounded to tenths, so it changes far less often than the
+    // frame rate. Keep the exact visible label while skipping redundant writes.
+    if(cdEl&&__npHudLast.skillCdText[i]!==cdText){cdEl.textContent=cdText;__npHudLast.skillCdText[i]=cdText;}
   }
 
   if (mobileMode) {
-    const skillKeys=['E','R','F','G','T'];
     for (let i = 0; i < player.skills.length; i++) {
       const sk = player.skills[i];
       if (!sk) continue;
@@ -218,7 +237,7 @@ function updateHUD(){try{
           __npSkillBtnState[i]
         );
         const letter = __npMobileLetterLayers[i];
-        if (letter && letter.textContent !== skillKeys[i]) letter.textContent = skillKeys[i];
+        if (letter && letter.textContent !== __npSkillKeys[i]) letter.textContent = __npSkillKeys[i];
       }
     }
     const mDashBtn = __npMobileDashBtn;
@@ -229,7 +248,14 @@ function updateHUD(){try{
       updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, 'NO MANA', __npMobileDashCdLayer, __npDashBtnState);
     }
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
-  if(_hud.sk[4]){const rc=plasmaColor(plasmaResonance());_hud.sk[4].style.color=rc.css;_hud.sk[4].style.borderColor=rc.css;}
+  if(_hud.sk[4]){
+    const resonance=plasmaResonance();
+    if(resonance!==__npHudLast.plasmaResonance){
+      const css=plasmaColor(resonance).css;
+      if(css!==__npHudLast.plasmaColor){_hud.sk[4].style.color=css;_hud.sk[4].style.borderColor=css;__npHudLast.plasmaColor=css;}
+      __npHudLast.plasmaResonance=resonance;
+    }
+  }
   updateComboUI();
 }catch(_){try{__npClearVignette();}catch(__){}}
 }
@@ -240,19 +266,20 @@ function updateUpgradeList(){const el=document.getElementById('upgradeList');if(
     const maxed=u.maxLevel&&v>=u.maxLevel;
     const tag=document.createElement('div');tag.className='upTag';tag.textContent=u.nm+(maxed?' MAX':' x'+v);tag.style.borderColor=u.col+'44';tag.style.color=u.col;el.appendChild(tag);});}
 
-function updateOffscreenArrows(){offscreenArrows=[];if(!player)return;
-  const margin=60;let count=0;
+function updateOffscreenArrows(){__npOffscreenArrowCount=0;if(!player)return;
+  const margin=60;
   for(const e of enemies){if(e.dive&&e.under)continue;if(e.type==='skeleton')continue;
     const sx=w2sx(e.x),sy=w2sy(e.y);
     if(sx<-20||sx>VW+20||sy<-20||sy>VH+20){
-      if(++count>5)break; // limit arrows to save CPU
+      if(__npOffscreenArrowCount>=5)break; // limit arrows to save CPU
       const a=atan2(e.y-player.y,e.x-player.x);
       const edgeX=clamp(sx,margin,VW-margin),edgeY=clamp(sy,margin,VH-margin);
       let col='#ff2b2b';if(e.type==='boss')col=e.col||'#ff7b00';else if(e.type==='miniboss')col='#ff5500';else if(e.elite)col='#ffd000';
-      offscreenArrows.push({x:edgeX,y:edgeY,a,col,big:e.type==='boss'||e.type==='miniboss'});}}}
+      let ar=offscreenArrows[__npOffscreenArrowCount];if(!ar){ar={};offscreenArrows[__npOffscreenArrowCount]=ar;}
+      ar.x=edgeX;ar.y=edgeY;ar.a=a;ar.col=col;ar.big=e.type==='boss'||e.type==='miniboss';__npOffscreenArrowCount++;}}}
 
-function drawOffscreenArrows(){if(offscreenArrows.length===0)return;
-  for(const ar of offscreenArrows){ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
+function drawOffscreenArrows(){if(__npOffscreenArrowCount===0)return;
+  for(let i=0;i<__npOffscreenArrowCount;i++){const ar=offscreenArrows[i];ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
     const sz=ar.big?12:7;ctx.fillStyle=ar.col;ctx.globalAlpha=0.5+sin(gameTime*0.005)*0.2;
     ctx.beginPath();ctx.moveTo(sz,0);ctx.lineTo(-sz*0.6,-sz*0.6);ctx.lineTo(-sz*0.3,0);ctx.lineTo(-sz*0.6,sz*0.6);ctx.closePath();ctx.fill();
     ctx.globalAlpha=1;ctx.restore();}}
@@ -597,15 +624,16 @@ let __npDismantleHintAcc=0;
 let __npSavedSnapshotCache=null;
 
 function clamp01(v){return v<0?0:v>1?1:v;}
+function __npHexColorToRgb(hex){
+  if(hex.length===4){const n=parseInt(hex.slice(1),16);return (((n>>8)&15)*17<<16)|(((n>>4)&15)*17<<8)|((n&15)*17);}
+  return parseInt(hex.slice(1,7),16);
+}
 function lerpColor(a,b,t){
-  if (a.length === 4) a = '#' + a[1] + a[1] + a[2] + a[2] + a[3] + a[3];
-  if (b.length === 4) b = '#' + b[1] + b[1] + b[2] + b[2] + b[3] + b[3];
-  const pa=a.match(/\w\w/g).map(x=>parseInt(x,16));
-  const pb=b.match(/\w\w/g).map(x=>parseInt(x,16));
-  const r=Math.round(pa[0]+(pb[0]-pa[0])*t);
-  const g=Math.round(pa[1]+(pb[1]-pa[1])*t);
-  const bl=Math.round(pa[2]+(pb[2]-pa[2])*t);
-  return '#'+[r,g,bl].map(v=>v.toString(16).padStart(2,'0')).join('');
+  const pa=__npHexColorToRgb(a),pb=__npHexColorToRgb(b);
+  const r=Math.round(((pa>>16)&255)+(((pb>>16)&255)-((pa>>16)&255))*t);
+  const g=Math.round(((pa>>8)&255)+(((pb>>8)&255)-((pa>>8)&255))*t);
+  const bl=Math.round((pa&255)-((pa&255)-(pb&255))*t);
+  return '#'+(0x1000000+(r<<16)+(g<<8)+bl).toString(16).slice(1);
 }
 /* ==========================================================
    COMPACT RUN SAVE — CrazyGames-safe
@@ -802,9 +830,7 @@ function restoreRunSnapshot(snap){
   weather=typeof snap.weather==='string'?snap.weather:weather;eventType=typeof snap.eventType==='string'?snap.eventType:eventType;
   // Preserve quest progress exactly as saved (a completed main/side quest stays
   // completed across reload; nothing is regenerated or dropped here).
-  questSystem=clonePlainSmall(snap.questSystem,questSystem||{});
-  if(!questSystem||!questSystem.main)initQuestSystem();
-  else if(!Array.isArray(questSystem.side))questSystem.side=[];
+  questSystem=__npRestoreQuestSystem(snap.questSystem);
   // A quest can be saved in the 1200 ms window between "rewards granted" and
   // "replacement installed" (checkQuestComplete defers the swap on a timer that
   // does not survive the save). Restoring such a snapshot kept the quest marked
@@ -819,6 +845,7 @@ function restoreRunSnapshot(snap){
       for(const q of done)__npReplaceCompletedQuest(q);
     }
   }catch(_){}
+  updateQuestUI();
   // L-CRIT-2 FIX: restore stats counter FIRST so reapplyUpgradesFromCounter can read it.
   // Then call reapplyUpgradesFromCounter to rebuild all card-based stats (multishot,
   // pierce, critChance, lifesteal, thorns, momentum, etc.) that serializePlayerForSave
@@ -922,6 +949,12 @@ function reloadProfileFromCrazyGamesData(){
   try{
     const newSettings=loadJSON(STORE.settings,savedSettings||{});
     if(newSettings&&typeof newSettings==='object'){
+      if(typeof newSettings.reduceMotion==='boolean'){
+        reduceMotion=newSettings.reduceMotion;
+        __npReduceMotionExplicit=true;
+        window.applySettingsVisuals&&window.applySettingsVisuals();
+        window.updateSettingsButtons&&window.updateSettingsButtons();
+      }
       if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
     }
     shopOwned=loadJSON(STORE.shop,shopOwned||{});

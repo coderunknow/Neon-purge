@@ -19,7 +19,7 @@ could not be verified is listed under **Blockers** instead of being claimed.
 |---|------|---------|----------|--------|
 | 1 | Runtime (i18n) | `LANG.vi` declared **twice** in `src/03`; the second block silently shadowed the first, so `SCORE`, `KILLS`, `GOLD_EARNED` showed in English in the Vietnamese session summary. | AST scan: `vi` tables 65 + 64 keys; 3 keys only in the shadowed block. | **Fixed.** Merged into one table; resolved values for all other keys unchanged (compared before/after). Guards: `no object literal in src/ shadows a key`, `en/vi key parity`, `summary labels translated`. |
 | 2 | Runtime (i18n) | Shop shows English `MAXED` and `tap/click to upgrade` in Vietnamese; cost label used a raw `GOLD`. | Static scan of every literal `L()`/`TT()` key against its table: 2 misses. | **Fixed** (strings added to `VI_TEXT`, cost label through `TT`). Guard: `every literal L()/TT() string resolves in its own table`. |
-| 3 | CI/CD | **GitHub Pages is not enabled** for the repository. `gh api repos/coderunknow/Neon-purge/pages` → 404. The `Deploy to GitHub Pages` run on `main` (48291153811) fails at the deploy step. | API 404; PAGES_RECOVERY.md documents this exact failure. | **Blocker (repo setting, owner action).** A preflight now fails with an explicit annotation instead of a bare deploy 404. |
+| 3 | CI/CD | **Historical state:** GitHub Pages was not enabled; `gh api repos/coderunknow/Neon-purge/pages` returned 404 and a `main` deploy run failed at the deploy step. | API 404; run 48291153811. | **Resolved later:** current `pages.yml` treats the disabled state as a notice plus skipped deployment; see finding 17. |
 | 4 | CI/CD | **WebKit E2E failed** on the PR #7 CI run (job 148256035251): `HUD panels open once per tap` (Tab→`#statPanel` never got `show`) and `saves a run … CONTINUE` (no return to `playing`). The same commit's `main` push run passed WebKit. | Check-run annotations (job logs are on a blob host the sandbox cannot reach). | **Not root-caused.** Browsers cannot run in this sandbox (CDN blocked). Mitigation: failures now report state, panel/pause classes, input-ready and ad-lock flags. See hazards below. |
 | 5 | Game logic (hazard) | Panel openers and B/K/Tab are **silently refused** in `levelup` and `dead` (`__npCanOpenGameplayPanel`). An unattended Hard Classic run reached `dead` after **10.3 s** of game time (jsdom probe, no input). The E2E tests idle in a live run between steps. | jsdom probe (script not committed); source of `__npCanOpenGameplayPanel`. | **Documented; not changed.** Changing gameplay gating is a product decision. The E2E tests now expose the state when this happens. |
 | 6 | CI/CD | `playwright.config.js` uses `retries: 2` in CI. A test that passes on retry is green. The CI reporter (`--reporter=line,github`) prints it as flaky in the job log, but its trace is kept only for the first retry and artifacts upload only on `failure()`, so a passing retry leaves no uploaded trace. | `ci.yml` reporter and upload conditions; `playwright.config.js` `trace: 'on-first-retry'`. | **Open.** Kept (it is the only current mitigation for #4). Recommend uploading retry traces or tracking flaky tests. |
@@ -40,7 +40,7 @@ could not be verified is listed under **Blockers** instead of being claimed.
 | 14 | Benchmarks | `bench-gate.js` **enforces** the PR4 comparison: it fails when a DOM-counter reduction misses its threshold, or when combat mean exceeds 1.5× the PR4 value. The PR4 record was measured at commit `3f240fc` with an older harness (3 processes, not interleaved), so those comparisons are cross-commit and not an A/B of this branch. | `benchmarks/pr4-baseline.json`; `scripts/bench-gate.js` `failures++` on those checks. | **Enforced; gate passes.** The timing checks against PR4 carry that harness caveat. Not used as evidence for a speed claim. |
 | 15 | E2E | Touch-path panel waits used raw `expect`/`waitForFunction` with no bound and no diagnostic. | Review (CodeRabbit). | **Fixed.** Bounded 10 s waits with diagnostics for desktop and touch. Runs in CI only (CDN blocked here). |
 | 16 | Tooling | `scripts/lint.js` doc-count pattern missed the qualified form "77 unit checks", so a stale CHANGELOG count passed lint. | Mutation: `77 unit checks` in `[Unreleased]` → lint CLEAN before the fix. | **Fixed.** Pattern accepts `unit`/`smoke` qualifiers. Mutation now fails with `documents "77 checks"`. |
-| 17 | CI/CD | **Owner decision: Pages stays off.** The repository owner chose to keep GitHub Pages disabled and deploy through Vercel. `pages.yml` therefore fails on each green `main` CI run with the explicit preflight annotation. | Owner answer (PR #8 thread). Vercel project `neon-purge` is linked to this repo; production deploys from `main`. | **Open, accepted by owner.** Options for the owner: disable `pages.yml`, or enable Pages later. Not changed without instruction. |
+| 17 | CI/CD | **Owner decision: Pages stays off.** At this point in the audit, `pages.yml` still failed on each green `main` CI run. | Owner answer (PR #8 thread). | **Resolved later in this audit:** the disabled case now emits a notice and skips the deploy job, keeping the workflow green; production remains on Vercel. |
 | 18 | Tooling | ESLint `no-func-assign` on the assembled script: 6 hits in this run (`resetInput`, `renderBG`, `fireGun`, `killEnemy`, `die`, `update`). An earlier note said 7. | Inspected each site in the assembled file. Each one is a wrapper patch: `resetInput = wrappedResetInput`, `die = function(){ __npOriginalDie.apply(...) }`, and similar. Function declarations are mutable bindings, so this is valid and intentional. | **Not a bug.** Lint suppression left out on purpose; the pattern is the game's patch layer. |
 | 19 | CI/CD | WebKit E2E `HUD panels open once per tap` failed on `dedf5cd` (run 48324509023, check 148376202736) with "Test timeout of 30000ms exceeded" and `diagnose()` = "(page evaluate failed)". The CI command overrode the 60 s config ceiling with `--timeout=30000`, added in e3d238a. `startClassicRun()` can itself wait up to 30 s for input readiness, so on a slow WebKit run the test deadline expired before the bounded 10 s waits could report. | Check-run annotations; `git log -S--timeout=30000 -- .github/workflows/ci.yml` → e3d238a. | **Fixed (CI command).** Removed the override; the config's 60 s ceiling applies. Root cause of the lost diagnostics. Underlying WebKit slowness is not fixed, and the same test passed on the two preceding commits. |
 | 20 | CI/CD | Push-triggered CI run 48326233327 failed the Chromium job in `Install Playwright browsers` after 2 s; the PR run for the same commit passed the same step in 46 s. Test steps did not run. | Job step timings via `gh api actions/runs/<id>/jobs` (log archive unreachable from the sandbox). | **Fixed.** Install retried up to 3 times (`ci.yml`); test steps are not retried by this change. Root cause of the download failure not known. |
@@ -105,9 +105,224 @@ shared transform cache stale, and a DPR change cleared the cached menu backgroun
 invalidating it. Each has a check (71–75) and each check was seen to fail with its own fix
 removed. Details in `CHANGELOG.md`.
 
+## 3d. Current pass — saved-run safety, accessibility default, and E2E matrix (2026-12-10)
+
+Baseline for this pass is the exact pre-change branch tip `5fe4511c34f1d845b790c37e71d28b79c08b54b7`, with `index.html` SHA-256 `913059a9d9e1cb16bdca1e2e65a35e257f017101b0c6640f71f4a4331d7b1889`. The seeded 15-pair A/A and A/B results and limitations are in `BENCHMARK.md` and the corresponding JSON records.
+
+| Area | Verified finding | Change / evidence |
+|---|---|---|
+| Saved-run security | `restoreRunSnapshot()` accepted saved quest fields, and `updateQuestUI()` concatenated `q.title` into `innerHTML`. A crafted saved title created an `<img>` node in `#questWidget` in the jsdom probe; event-handler execution was not established. | Restore now reconstructs quests from `QUEST_POOL`, canonicalizes title/type/target, caps progress/rewards/counters/list size, drops unknown IDs/materials, and the UI uses text nodes. The hostile-save test covers markup, out-of-range numbers, invalid IDs/counters, and bounds; it fails against the frozen pre-change bundle. |
+| Accessibility | JavaScript reduced-motion setting defaulted to false despite CSS honoring the OS preference; unrelated setting saves could also persist the OS-derived value as if the player had chosen it. | `prefers-reduced-motion` seeds the default only when storage has no explicit boolean. Unrelated saves keep it implicit; only the motion toggle stores a user choice. Regression coverage checks boot precedence, unrelated-save/reload with a changed OS preference, and explicit ON/OFF toggle persistence against the opposite OS preference. |
+| E2E matrix | `devices['iPad Air']` was undefined in the installed Playwright version, so the tablet project had no device preset and fell back to default desktop configuration. | Switched to the available `iPad (gen 11)` preset. Unit coverage checks the six project names, actual device-engine metadata, CI matrix coverage, and matching per-job install command. The six-job matrix now configures 6 engine installs instead of 18. |
+| Runtime performance | 15-pair seeded A/B against the frozen parent found the run-start cycle proxy improved (median −10.1%; paired median −2.356 ms, 95% CI [−3.190, −1.936], sign-test p=0.001). Other menu/combat timings were inconclusive; the apparent heap reduction also occurs in the identical-source A/A control and is discarded as order/GC noise. | See complete medians, bests, A/A noise control, and adverse values in `BENCHMARK.md`; this is jsdom timing, not browser FPS. |
+| Measurement reproducibility | The DOM-churn probe was documented as deterministic but its window used the platform PRNG. Identical source produced 4.03 ops/frame once and 4.46 on a later gate run, making a supposedly exact counter fail its 5% budget. | DOM and canvas probes now seed the PRNG (`20261210`) by default; `test:perf` repeats and compares exact counts, the benchmark gate checks repeatability, and the seed is recorded in benchmark metadata. The frozen pre-change source also measured exactly 4.03 ops/frame twice, confirming the baseline value. |
+
+At the end of the initial 3d pass, `npm run ci` passed and `npm run audit` found 0 vulnerabilities; its Playwright matrix had not yet been run locally because browser executables were missing. The subsequent continuation below records the refreshed local Chromium check and full-suite results. The broad audit remains limited to verified defects and evidence-backed improvements rather than an unspecified product feature or desktop performance target.
+
+## 3e. Continuation — accessibility persistence, benchmark precision, lifecycle policy (2026-12-10)
+
+Before any new browser timing run, froze the immediately preceding valid replay in
+`BENCHMARK.md`: pre-edit branch tip `4e8a6e0133a9a4c0d7e5cdcca2d4ee4e8d2a1413`, exact
+`index.html` SHA-256 `154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff`,
+full fixed/live configuration, environment, and median plus best observed values. The
+stored `207ba36` reports used a byte-identical HTML input; the older `53eb6e1` comparator
+is not the new baseline.
+
+| Area | Verified finding | Change / evidence |
+|---|---|---|
+| Accessibility persistence | An OS-derived reduced-motion value was being saved during unrelated settings changes, making it stale if the OS preference changed before the next load. | Keep the default implicit unless the player uses the motion toggle; regression covers unrelated-save/reload and explicit ON/OFF. The regression fails against the frozen pre-fix bundle; current local suite passes. |
+| Benchmark timestamp precision | The prior fixed-step probe preserved only 6,000/12,000 renders at origins `1e10`, `1e12` and `1e15` because its `1e-7 ms` guard was lost to timestamp quantization. | Per-frame guard includes `Number.EPSILON * max(1, abs(timestamp))`; reject origins that would require >17 ms. Regression preserves 12,000/12,000 through `1e15` and tests the rejection boundary. This is benchmark-clock hardening, not a game-speed claim. |
+| Embedded lifecycle | Existing Chromium reports recorded `Permissions policy violation: unload is not allowed in this document`; SDK cleanup was registered on both `pagehide` and the blocked `unload` event. | Keep cleanup on `pagehide`, remove the blocked `unload` hook, and verify registration at boot. This eliminates a known host-policy console warning without dropping the lifecycle event supported in the embedded target. |
+
+The benchmark A/A finding is also documented: the prior fixed A/A menu callback-mean
+paired shift was +0.0117 ms, larger than its matching A/B shift (+0.0039 ms), so that
+smaller menu delta is not attributed to code. The new 15-pair fixed/live replay finds no detectable performance change: fixed combat
+mean −0.0263 ms (95% CI −0.0683…+0.0257; p=1.0000); live native-rAF p95/p99 medians
+remain 33.3/33.4 ms. Adverse live marginal shifts were combat interval mean
+18.115→18.171 ms, `>17 ms` share 8.696→9.030%, and callback p99 1.9→2.0 ms. The paired
+`>17 ms` difference points the other way (−0.334 percentage points; 95% CI
+−3.0100…+3.3445; p=0.7905); it is the median of paired deltas, not the difference of
+arm medians. The fresh live A/A also has broad interval/tail variation. See
+`BENCHMARK.md` for all reports, exact hashes, bootstrap intervals, and A/A analysis; no
+speed claim is supported.
+
+Local verification after the continuation changes: `npm run ci` passed (lint, browser
+benchmark syntax, source sync, smoke 9/9, unit 100/100, DOM/canvas gates, benchmark gate,
+production build and version); `npm run audit` found 0 vulnerabilities. Using the
+restored Chromium `158.0.8127.0` executable with video/trace disabled, local Chromium E2E
+passed 8/9 under the strict non-CI budget; only the existing real-browser timing test
+failed (151/240 frames over 16.67 ms). Re-running with the CI-relative threshold passed
+9/9 (149/240 over 16.67 ms). Treat these as shared-sandbox headless results, not desktop
+performance evidence. On commit `809f3babd61d980a55592c5bd3e9b86f5a4bc18d`, both
+push and pull-request CI runs passed the full six-project matrix (Chromium, Firefox,
+WebKit, mobile Chrome, mobile Safari, and iPad/tablet; 9/9 each): runs `48679518328`
+and `48679530547`. The refreshed CodeRabbit check is still pending. GitHub currently
+reports `mergeable=true` with `mergeStateStatus=UNSTABLE`; post-merge deployment has not
+run. No merge is authorized yet.
+
+## 3f. Repository-wide audit baseline (2026-12-11 UTC)
+
+Frozen before new implementation work at exact branch commit
+`f53d55df1f62ee9a6d131ae2c27bfbfff0bf4497`. The benchmark input is the committed
+`index.html` (raw SHA-256 `d28b8dc8a75698dc88bb0b32104e0186fcfccb812d099f4ff083365c89c78ba1`;
+served bundle SHA-256 `b2ad1c82e53edb4bba1a86a5a533ca0a9a8f969ead8ec52abb7a9ce61324395d`).
+The 15-pair fixed and live same-bundle controls, exact configuration, environment,
+binary checksum and per-metric best/median observations are in `BENCHMARK.md` and
+`benchmarks/chromium-{fixed,live}-aa-baseline-f53d55d.json`. Future performance A/Bs
+must compare to this frozen HTML under that same workload; the earlier `4e8a6e0`→
+`7e908e9` comparison is prior context, not a substitute. No runtime source was changed
+before this freeze.
+
+Baseline diagnostics: `npm ci` and `npm run audit` completed with 0 reported
+vulnerabilities. The local `npm run ci` reached the unit suite but one of 100 checks
+failed: `a rebuilt arena invalidates the minimap bake even under the same runId`
+expected at least 3 same-count random arena rebuilds in 24 attempts and observed 2.
+The test boot does not seed its `Math.random`, while wall generation uses it; this is a
+sampling-dependent test threshold, not evidence that `restoreRunSnapshot()` returned
+false or that the cache-key assertions failed. The failure is recorded as a test
+reliability defect to fix and regress. GitHub CI had passed on `f53d55d`; the reproduced
+local failure means current verification is not green until the test is hardened.
+
+The current evidence does not identify a trustworthy large runtime win: fixed/live
+A/A variation is quantified in `BENCHMARK.md`; the live baseline's combat callback mean
+is 0.6453 ms and rAF p95/p99 medians are 33.3/33.4 ms in this headless SwiftShader
+sandbox. Those rAF intervals are not presented-frame telemetry. Any optimization must
+preserve the saved-run, quest, mobile-input, rendering, lifecycle and accessibility
+regressions and show a candidate-minus-frozen-baseline result; no speed claim is
+pre-authorized.
+
+## 3g. Continuation — deterministic regression and benchmark validity (2026-12-11 UTC)
+
+The current-head failure in 3f was a real test-reliability defect, not a minimap runtime
+failure. The prior test required three random same-wall-count layouts in 24 restores but
+observed only two. It now feeds each restore a distinct deterministic PRNG stream whose
+wall coordinates stay outside the generator's central exclusion circle; this guarantees
+all 35 obstacles are retained while producing varied geometry. Assertions still require
+the same restored `runId`, equal wall count, different geometry, a changed cache key, and
+one `arenaVersion` increment. The original `Math.random` is restored in `finally`.
+
+Review of the browser benchmark found that the live callback duration was read after a
+`getQuality()` snapshot. The capture now reads its end timestamp immediately after the
+game-loop callback and then performs the quality check. A regression inspects the emitted
+live-init script order. The scene-setup JSON also now records that probe controls are
+available and that preparation/arming is planned for the measurement boundary, rather
+than claiming the quest is already prepared. Existing archived reports are not rewritten:
+the old live `callbackCpu` values include that same quality-snapshot work in both arms,
+with no demonstrated differential bias; `BENCHMARK.md` labels this limitation and
+separates the historical `53eb6e1`→`207ba36` replay from the newer comparisons.
+
+No runtime optimization was made in this continuation. The frozen fixed/live A/A controls
+show only run-to-run variation and do not establish a candidate performance gain; the
+existing DOM-churn and canvas-op gates remain exact-work proxies, not presented FPS. Keep
+all performance claims bounded by the corrected, same-harness evidence below.
+
+Local verification after the test and harness edits: ten consecutive complete unit-suite
+runs passed at 100/100 each; `npm run ci` passed (lint, browser-benchmark syntax, source
+sync, smoke 9/9, unit 100/100, DOM-churn, canvas-op, benchmark gate, build and version),
+`npm run audit` found zero vulnerabilities, and local Chromium E2E passed 9/9. The E2E
+used the available temporary Chromium 158 executable with Playwright video disabled
+because the sandbox lacks ffmpeg; it covers only the Chromium project locally. At this
+local-only checkpoint, the six-project GitHub matrix and fresh CodeRabbit review had not
+yet run on the pushed head; their later status is recorded in §3h below.
+
+The corrected 15-pair fixed/live A/A reports are now saved under
+`benchmarks/chromium-{fixed,live}-aa-baseline-f53d55d-corrected.json`. They use the same
+frozen game HTML at measurement commit `928fc7a42009fe50df19c540ad15bb16b808be68`, whose
+`index.html` SHA-256 matches the original `f53d55d` freeze. A malformed source-commit
+argument was caught during report validation; the final `sourceCommit` fields were
+reconciled to the verified checkout SHA after confirming the frozen input and current
+`index.html` bytes match. Raw samples were not modified. In the corrected A/A controls,
+fixed menu/combat callback-mean paired shifts are −0.0050/+0.0020 ms; live combat interval
+mean is +0.0559 ms (95% CI −0.1666…+0.2227), `>33.3 ms` share −0.6689 percentage points
+(CI −1.3378…0), and callback p99 +0.100 ms (CI −0.100…+0.400). All intervals include zero;
+these controls establish no runtime gain. Exact best/median per-metric values and complete
+configuration are in `BENCHMARK.md`.
+
+## 3h. Post-push validation and review status (2026-12-11 UTC)
+
+At PR head `3b911b9cbf633d4f43054cae21096bcef83acb41`, the corrected reports and audit
+updates were pushed without changing runtime source. Local `npm run ci` passed all gates;
+`npm run audit` found zero vulnerabilities. GitHub Actions passed on both the push run
+`48722526171` and pull-request run `48722531919`: lint/smoke/unit and performance/build
+checks passed, and all six Playwright projects (Chromium, Firefox, WebKit, mobile Chrome,
+mobile Safari, and iPad) passed. Vercel passed and reported no unresolved preview feedback;
+Supabase preview was skipped because this branch has no Supabase preview.
+
+A fresh `@coderabbitai review` request was posted at
+https://github.com/coderunknow/Neon-purge/pull/10#issuecomment-7611250797, but the resulting
+CodeRabbit check was **skipped** with “manual review required for this OSS repository.”
+The latest generated review therefore remains on `928fc7a`; its request to provide the
+corrected controls is answered by the reports and results above. The review was not
+refreshed automatically. After checks settled, PR #10 was open and GitHub reported it
+mergeable with merge state `CLEAN`; no merge was performed. Keep it open pending the
+manual review required by the review service and the mission criteria.
+
+## 3i. HUD hot-path follow-up — `c87403d` → `881e538` (2026-12-11 UTC)
+
+Before changing runtime code, froze `c87403dc89b12c497ba5ecaa4ec4c01faa09140e` and its
+raw `index.html` hash in `BENCHMARK.md`; fixed and live same-source A/A controls are
+`benchmarks/chromium-{fixed,live}-aa-preopt-c87403d.json`. The immediately preceding
+bundle was used for the exact 15-pair A/B; candidate is `881e5384784984dcbd1b914e872cc5739c3ee874`.
+Full hashes, workload, A/A noise, best values, confidence intervals and adverse signals
+are in `BENCHMARK.md`; six raw JSON reports preserve every run.
+
+The targeted audit confirmed that desktop `updateHUD()` forced each skill cooldown
+layer's `.cd` `style.transform` and `.kb` `textContent` every frame, even while the skill
+was ready and the displayed key was unchanged; it also rewrote Plasma Storm's color and
+border on every frame. The mobile path already had value guards. Added a shared immutable
+key list, cached the last desktop label/transform, and update resonance tint only on a
+resonance change. The regression primes caches, tracks nested cooldown text/style and
+Plasma style setters, asserts no repeated writes while stable, and verifies that entering
+a cooldown and changing kill resonance still updates the UI. Small `__npQA` helpers expose
+only controlled HUD test inputs/refresh; no gameplay path uses them.
+
+The DOM probe was missing nested cooldown nodes, so it now tracks each existing descendant
+under the selected HUD roots and deduplicates overlapping subtrees. At 180 fixed-seed
+combat frames and identical expanded instrumentation, the frozen baseline is 14.03
+operations/frame (13.03 style/text writes, above the 12-write guard); candidate is 2.03
+operations/frame (1.03 writes), an exact-counter reduction of 85.5% total and 92.1%
+style/text writes. This establishes less DOM work, not a pixel-paint or display-FPS gain.
+
+The fixed-mode 15-pair A/B supports a narrow callback-CPU improvement: combat mean
+−0.0333 ms (95% CI −0.0383…−0.0170; 15/15 pairs favor candidate; sign-test p=0.0001),
+with marginal medians 0.3003→0.2623 ms and best single samples 0.2857→0.2490 ms. The
+candidate same-source fixed A/A shift is −0.0060 ms (CI −0.0147…+0.0007), smaller than
+the A/B effect. Fixed p95/p99 were not significant. Live rAF p95/p99 medians were
+33.3/33.4 ms before and 33.2/33.4 after, but paired p95/p99 and interval-mean results
+were inconclusive; no cadence or presented-FPS claim is made. Live callback p95 had a
+small nominal A/B shift (−0.100 ms, CI −0.200…−0.100, p=0.0063), within same-source A/A
+noise; callback p99 moved adversely by +0.100 ms (CI −0.100…+0.500), also inconclusive.
+That adverse p99 and all wide rAF intervals are retained in `BENCHMARK.md`. Every run had
+zero uncaught page errors and one expected network-isolated CrazyGames SDK `ERR_FAILED`
+console message.
+
+Verification on candidate commit `881e538`: `npm run ci` passed (lint, syntax, source
+sync, smoke 9/9, unit tests 100/100, DOM churn, canvas ops, behavioural benchmark gate,
+build/version); `npm run audit` found 0 vulnerabilities. `test:perf` reports 2.03 total
+ops/frame and 1.03 style/text writes; `test:canvas` passes (combat total 817.411
+ops/frame, within the existing baseline budget). The stock local `npm run e2e` could not
+launch its six Playwright projects because the sandbox lacks the pinned browser
+executables. A temporary local Chromium 158 override ran 16 of 18 selected Chromium and
+mobile-Chrome checks successfully; the two frame-timing assertions failed the strict
+<1% over-16.67-ms gate in this headless sandbox (measured mean 16.61 ms, p95 16.70 ms,
+about 62% just over the threshold). This is a local environment/timing limitation, not a
+functional assertion failure; the full six-project GitHub matrix later passed on run
+`48731034829` (status details below).
+
+The source commit `881e538` and the audit updates are pushed to PR #10. On the latest
+head at this audit (`4162b762f3fa5ae5b9a745acde474e1615c4a59b`), PR run `48732335617`
+passed the lint/smoke/unit/performance/build/security job and all six Playwright projects:
+9/9 each for Chromium, Firefox, WebKit, mobile Chrome, mobile Safari, and iPad (54/54
+total). The corresponding push run `48732330592` also passed. Vercel and Vercel Preview
+Comments passed; Supabase Preview was skipped. CodeRabbit remains skipped because manual
+review is required for this OSS repository; there is no generated review on the latest
+head, and the latest generated review remains `928fc7a`. At 07:02 UTC, PR #10 was open,
+mergeable, and had merge state `CLEAN`. The 07:00 UTC gate has been reached, but no merge
+was performed because the manual-review gate remains unmet.
+
 ## 4. Blockers and open items
 
-1. **GitHub Pages is off by owner decision.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` therefore fails its preflight on each green `main` CI run. Owner options: disable `pages.yml`, or enable Pages (Settings → Pages → Source: *GitHub Actions*). Not changed without instruction. See docs/PAGES_RECOVERY.md.
-2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). Latest evidence: WebKit passed on `26242c2` and `77040e0` (push and PR runs). It failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
-3. **Performance:** no large, measurable runtime win was found in this sandbox. The remaining cost is spread across the combat loop and browser rendering, which the headless proxy cannot measure. This PR makes no speed claim.
+1. **GitHub Pages is off by owner decision; this is not a CI blocker.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` now reports the disabled state and skips deployment, so the workflow stays green. Enable Pages only if the owner later chooses it. See docs/PAGES_RECOVERY.md.
+2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). It passed on the latest six-project PR matrix (`48731034829`, 9/9 WebKit) and prior green runs (`48722526171`, `48722531919`); it failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
+3. **Performance:** the latest HUD change shows a repeatable fixed-loop callback-CPU reduction (15/15 paired wins; see §3i and `BENCHMARK.md`) and fewer deterministic DOM writes. Headless live-rAF cadence did not improve detectably; no presented-FPS, physical-device, or battery claim is made. The remaining render cost still needs measurement on a physical desktop.
 4. Dead-code cleanup (#9) and the E2E time-dependence (#5) are deliberately deferred.

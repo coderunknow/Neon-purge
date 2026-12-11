@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { DETERMINISTIC_PROBE_SEED } = require('./lib/measure');
 
 const ROOT = path.resolve(__dirname, '..');
 const BASELINE_PATH = path.join(ROOT, 'benchmarks', 'baseline.json');
@@ -121,6 +122,8 @@ for (let i = 0; i < args.repeat; i++) {
   runs.push(runOnce());
   process.stdout.write('done\n');
 }
+const domChurnSignatures = runs.map((run) => JSON.stringify(run.domChurnPerFrame || null));
+const domChurnStable = domChurnSignatures.length === args.repeat && domChurnSignatures.every((signature) => signature === domChurnSignatures[0]);
 
 // Best value per metric across repetitions (minimum, all metrics here are
 // lower-is-better). Using the best run keeps the gate stable on noisy runners
@@ -147,6 +150,7 @@ if (args.update) {
     commit: sourceCommit(),
     indexHtmlSha256: require('crypto').createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'index.html'))).digest('hex'),
     config: GATE_CONFIG,
+    domChurnSeed: DETERMINISTIC_PROBE_SEED,
     node: process.version,
     repetitions: args.repeat,
     note: 'Lower is better for every metric listed here.',
@@ -169,6 +173,12 @@ const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
 const rows = compare(measured, baseline);
 
 let failures = 0;
+if (domChurnStable) console.log('  ok   DOM-churn counts are identical across measurement runs');
+else { failures++; console.error('  FAIL DOM-churn counts differ across measurement runs'); }
+if (baseline.domChurnSeed !== DETERMINISTIC_PROBE_SEED) {
+  failures++;
+  console.error(`  FAIL DOM-churn seed ${baseline.domChurnSeed} does not match probe seed ${DETERMINISTIC_PROBE_SEED}; re-freeze the baseline`);
+}
 const w = 28;
 console.log(`\n  ${'metric'.padEnd(w)} ${'measured'.padStart(12)} ${'budget'.padStart(12)}`);
 for (const r of rows) {

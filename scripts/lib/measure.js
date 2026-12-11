@@ -16,6 +16,7 @@
 
 const { loadBundle, boot, tickGame } = require('./harness');
 
+const DETERMINISTIC_PROBE_SEED = 20261210;
 const DEFAULTS = {
   menuFrames: 300,
   combatFrames: 600,
@@ -180,13 +181,17 @@ function measure(bundle, userOpts) {
 }
 
 /**
- * Count DOM API operations per frame during combat. This is a DETERMINISTIC
- * metric (no timing noise): it counts the work the engine is asked to do.
+ * Count DOM API operations per frame during combat. The probe uses
+ * DETERMINISTIC_PROBE_SEED by default; pass `seed: false` to opt out explicitly.
+ * The counts measure the work the engine is asked to do, not timing noise.
  */
 function measureDomChurn(bundle, userOpts) {
   const opts = Object.assign({}, DEFAULTS, { combatFrames: 180 }, userOpts || {});
   const { createWindow, bootGame } = require('./harness');
-  const { win: _w, dom } = createWindow(bundle);
+  const seed = opts.seed === false || (opts.seed !== undefined && !Number.isFinite(opts.seed))
+    ? undefined
+    : (opts.seed === undefined ? DETERMINISTIC_PROBE_SEED : opts.seed);
+  const { win: _w, dom } = createWindow(bundle, seed === undefined ? undefined : { seed });
   const win = _w;
   const C = { getElementById: 0, querySelector: 0, querySelectorAll: 0, classList: 0, attributes: 0, styleWrites: 0 };
 
@@ -218,20 +223,25 @@ function measureDomChurn(bundle, userOpts) {
   const state = { t: 0 };
   for (let i = 0; i < 80; i++) { state.t += 16; tickGame(win, state.t); }
 
-  // Instrument inline style writes + textContent writes on every HUD node the
-  // update pass touches. Property descriptors are per-object, so this catches
-  // every write regardless of which code path performs it.
+  // Instrument inline style/text writes on each HUD root AND every existing
+  // descendant. The old ID-only list missed the hot cooldown children (.cd/.kb
+  // and .mCd/.mLetter), understating per-frame HUD churn while updateHUD wrote
+  // directly to those nodes. The HUD subtree is static during this measurement;
+  // dedupe overlapping roots so one node is counted only once.
   const HUD_IDS = ['score', 'wave', 'timer', 'waveTimer', 'lvl', 'gold', 'materialsHud', 'weaponCD',
     'hpFill', 'shieldFill', 'mpFill', 'xpFill', 'comboWidget', 'comboTxt', 'comboFill',
     'sk0', 'sk1', 'sk2', 'sk3', 'sk4', 'mDash', 'mSkill1', 'mSkill2', 'mSkill3', 'mSkill4', 'mSkill5',
     'dpsMeter', 'killCount', 'phase', 'hud', 'bars', 'weapon', 'skills', 'hints', 'minimap', 'mobileUI'];
   const STYLE_PROPS = ['width', 'height', 'background', 'color', 'transform', 'clipPath', 'webkitClipPath',
     'display', 'opacity', 'pointerEvents', 'borderColor', 'filter', 'left', 'top', 'textShadow'];
-  const seen = new Set();
-  for (const id of HUD_IDS) {
-    const el = doc.getElementById(id);
-    if (!el || seen.has(el)) continue;
-    seen.add(el);
+  const roots = new Set(HUD_IDS.map((id) => doc.getElementById(id)).filter(Boolean));
+  const nested = new Set();
+  for (const root of roots) {
+    for (const child of origQsaE.call(root, '*')) nested.add(child);
+  }
+  const seen = new Set([...roots, ...nested]);
+  const trackedNestedHudNodes = nested.size;
+  for (const el of seen) {
     const st = el.style;
     for (const prop of STYLE_PROPS) {
       let cur = st[prop];
@@ -263,7 +273,12 @@ function measureDomChurn(bundle, userOpts) {
   // The window is intentionally NOT closed: a pending music promise can resolve
   // after teardown and touch document.*, which would surface as an unhandled
   // rejection. The process exits right after the measurement anyway.
-  return { perFrame, frames, counts: (win.__npQA && win.__npQA.getCounts) ? win.__npQA.getCounts() : null };
+  return {
+    perFrame,
+    frames,
+    trackedNestedHudNodes,
+    counts: (win.__npQA && win.__npQA.getCounts) ? win.__npQA.getCounts() : null,
+  };
 }
 
 /**
@@ -306,7 +321,7 @@ function measureCanvasOps(bundle, userOpts) {
   // happened before check 71, while the report still claimed seed: null.
   const seed = opts.seed === false || (opts.seed !== undefined && !Number.isFinite(opts.seed))
     ? undefined
-    : (opts.seed === undefined ? 20261210 : opts.seed);
+    : (opts.seed === undefined ? DETERMINISTIC_PROBE_SEED : opts.seed);
   const bootWindowOpts = {
     settings: Object.assign({ autoFire: true, musicWanted: false }, opts.settings || {}),
     seed: opts.seed === false ? undefined : seed,
@@ -424,4 +439,4 @@ function measureCanvasOps(bundle, userOpts) {
 
 function qa(win) { return win.__npQA; }
 
-module.exports = { DEFAULTS, stats, measure, measureDomChurn, measureCanvasOps, startClassicRun };
+module.exports = { DEFAULTS, DETERMINISTIC_PROBE_SEED, stats, measure, measureDomChurn, measureCanvasOps, startClassicRun };

@@ -10,10 +10,10 @@ Thanks for helping improve NEON PURGE.
 ## Automated checks (run these before submitting)
 
 - `npm run smoke` — dependency-free structural checks (CI runs this too)
-- `npm test` — jsdom + Node suite (93 checks) against the real `index.html`
+- `npm test` — jsdom + Node suite (107 checks) against the real `index.html`
 - `npm run build` — production build + asset/version validation
-- `npm run e2e` — Playwright E2E against the production build (needs browsers:
-  `npx playwright install --with-deps chromium`)
+- `npm run e2e` — Playwright E2E against the production build (needs Chromium,
+  Firefox and WebKit: `npx playwright install --with-deps chromium firefox webkit`)
 
 All checks must pass. Do not weaken or skip failing tests.
 

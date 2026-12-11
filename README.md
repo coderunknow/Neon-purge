@@ -20,7 +20,7 @@ NEON PURGE is built to deliver a stylish cyber-neon combat loop that runs direct
 ## Demo
 
 - Play locally in under 1 minute (see Quick Start below)
-- Hosted build: GitHub Pages (published automatically on merge to `main` — see Publishing below)
+- Hosted build: production is served through Vercel from `main`; GitHub Pages is disabled by owner decision (see CI/CD & Deployment).
 - Add your short gameplay GIF/video at `Assets/demo.gif` and embed it here:
 
 ```md
@@ -53,9 +53,10 @@ Open `index.html` (repo root) in a browser.
 ## Release
 
 **v1.0.0** — single-file HTML5 runtime, no build step required for local play.
-GitHub Pages is the primary host; the production build is deployed automatically
-after every merge to `main`. Release packages (ZIP of `index.html` + `Assets/`)
-are attached to the GitHub Release and are never committed to the repository.
+Production is served through Vercel from `main`; GitHub Pages remains disabled by
+owner decision and its deploy job skips until explicitly enabled. Release
+packages (ZIP of `index.html` + `Assets/`) are attached to the GitHub Release and
+are never committed to the repository.
 
 Ads are disabled for v1.0.0; the CrazyGames SDK integration remains present but
 inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
@@ -68,12 +69,12 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 - `npm run smoke` — dependency-free structural checks (9) (script compilation,
   asset references, DOM id wiring, inline handlers, banned leftovers). CI runs
   this on every push/PR (`.github/workflows/ci.yml`)
-- `npm test` — jsdom + Node suite (93 checks) running the real `index.html`:
+- `npm test` — jsdom + Node suite (107 checks) running the real `index.html`:
   boot, classic/adventure runs, pause/resume, run save + continue, corrupt and
   quota-failing storage, HUD panel deduplication, keyboard + mobile joystick,
   honest FPS measurement
 - `npm run build` — production build to `dist/` with asset and version
-  consistency validation (used by GitHub Pages deployment)
+  consistency validation (used by the optional GitHub Pages deployment workflow)
 - `npm run e2e` — Playwright E2E against the production build on Chromium,
   Firefox, WebKit plus mobile/tablet viewports
 
@@ -86,10 +87,10 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 
 - **Production** is served by **Vercel** (project `neon-purge`, production branch `main`). GitHub Pages is **disabled** by owner decision; `pages.yml` runs a preflight and **skips** the deploy job instead of failing the run, so a disabled Pages never leaves a red workflow behind. See `docs/PAGES_RECOVERY.md`.
 - **Vercel** also builds PR preview deployments.
-- CI runs on every push/PR: lint → smoke checks (9) → jsdom unit tests (93) → DOM-churn budget → canvas draw-call budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects).
-- The `pages.yml` deploy is gated on CI `workflow_run` success, so an unverified build is never deployed to Pages.
-- Post-deployment smoke test validates HTTP 200 + asset loading on the live Pages URL.
-- See `docs/PAGES_RECOVERY.md` for deployment recovery and rollback procedure.
+- CI runs on every push/PR: lint → browser-benchmark syntax check → smoke checks (9) → jsdom unit tests (107) → DOM-churn budget → canvas draw-call budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects). Each Playwright matrix job installs only the browser engine it uses.
+- GitHub Pages deployment is gated on successful CI and only runs when Pages is enabled; with Pages disabled, the deploy job is skipped and the workflow remains green.
+- The post-deployment HTTP 200 + asset smoke test runs only for an enabled Pages deployment. Vercel deployment/rollback is managed by the Vercel project, not `pages.yml`.
+- See `docs/PAGES_RECOVERY.md` for the optional Pages workflow's recovery and rollback procedure.
 
 ## Contributing
 

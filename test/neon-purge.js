@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
+const { parseArgs: parseBrowserBenchArgs } = require('../scripts/browser-bench');
 
 const REPO = path.join(__dirname, '..');
 
@@ -168,6 +169,22 @@ test('boot: no exceptions, menu state, SDK unavailable path', () => {
   assert(typeof win.__npQA === 'object', 'QA hooks exposed');
   assert(win.__PLATFORM__ === 'local', 'platform is local when SDK unavailable: ' + win.__PLATFORM__);
   assert(win.window.CrazyGames === undefined, 'no CrazyGames global');
+
+  const lifecycle = HARNESS.createWindow(BUNDLE);
+  const lifecycleEvents = [];
+  const addLifecycleListener = lifecycle.win.addEventListener.bind(lifecycle.win);
+  lifecycle.win.addEventListener = function(type, ...args){
+    if(type === 'pagehide' || type === 'unload') lifecycleEvents.push(type);
+    return addLifecycleListener(type, ...args);
+  };
+  try {
+    const lifecycleBoot = HARNESS.bootGame(lifecycle.win, BUNDLE);
+    assert(lifecycleBoot.thrown === null, 'lifecycle test boot does not throw');
+    assert(lifecycleEvents.includes('pagehide'), 'SDK cleanup remains registered on pagehide');
+    assert(!lifecycleEvents.includes('unload'), 'do not register the Permissions-Policy-blocked unload event');
+  } finally {
+    lifecycle.dom.window.close();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1148,11 +1165,81 @@ test('spatial grid indexes every live enemy exactly once', () => {
   advance(4000, 50);
   const info = win.__npQA.getCellInfo();
   assert(info.CELL > 0 && info.cells > 0, 'grid dimensions exposed');
+  // Multiple update/rebuild cycles have moved enemies across cells; stale touched
+  // heads would show up as duplicate or missing entries in this integrity check.
   const integrity = win.__npQA.checkGridIntegrity();
   assert(integrity.alive > 0, 'grid test needs at least one live enemy, got ' + integrity.alive);
   assert(integrity.dupes === 0, 'no enemy is inserted twice, got ' + integrity.dupes);
   assert(integrity.missing === 0, 'no live enemy is missing from the grid, got ' + integrity.missing);
   assert(integrity.entries === integrity.alive, `entries ${integrity.entries} === alive ${integrity.alive}`);
+});
+
+// ---------------------------------------------------------------------------
+// 43b. Nearest-target scans run against the previous frame's grid. An enemy can
+//     be killed earlier in the current frame while its grid node is still linked;
+//     homing and bounce targeting must skip that stale dead entity.
+// ---------------------------------------------------------------------------
+test('nearestEnemy skips dead enemies still linked in the previous grid', () => {
+  const {win: w, doc: d} = bootDesktop();
+  desktopStartRun(w, d);
+  const qa = w.__npQA;
+  const player = qa.getPlayer();
+  const near = qa.spawnEnemyForTest('grunt', player.x + 40, player.y);
+  const next = qa.spawnEnemyForTest('grunt', player.x + 120, player.y);
+  assert(near && next, 'test enemies are spawned');
+  assert(qa.nearestEnemyForTest(player.x, player.y, null, 250) === near, 'nearest live target is selected');
+
+  // Simulate a bullet kill after the last grid rebuild but before targeting runs.
+  near.dead = true;
+  near.hp = 0;
+  assert(qa.nearestEnemyForTest(player.x, player.y, null, 250) === next,
+    'a stale linked node for a killed enemy is not selected');
+});
+
+test('parasitic magnet keeps only the nearest four active enemies and twelve targets', () => {
+  const activeHarness = bootDesktop();
+  desktopStartRun(activeHarness.win, activeHarness.doc);
+  const qa = activeHarness.win.__npQA;
+  const p = qa.getPlayer();
+  const active = [];
+  for (let i = 0; i < 6; i++) {
+    const e = qa.spawnEnemyForTest('grunt', p.x + 40 + i * 20, p.y);
+    e.parasiticT = 1000; e.parasiticLevel = 1; e.kx = 0; e.ky = 0;
+    active.push(e);
+  }
+  qa.tickParasiticMagnetForTest(1);
+  for (let i = 0; i < 4; i++) assert(Math.abs(active[i].parasiticT - 983.33) < 1e-8, `near active enemy ${i} ticks`);
+  for (let i = 4; i < 6; i++) assert(active[i].parasiticT === 1000, `far active enemy ${i} remains outside the four-target cap`);
+
+  const targetHarness = bootDesktop();
+  desktopStartRun(targetHarness.win, targetHarness.doc);
+  const targetQa = targetHarness.win.__npQA;
+  const tp = targetQa.getPlayer();
+  const host = targetQa.spawnEnemyForTest('grunt', tp.x, tp.y);
+  host.parasiticT = 1000; host.parasiticLevel = 1; host.kx = 0; host.ky = 0;
+  const targets = [];
+  for (let i = 0; i < 14; i++) {
+    const o = targetQa.spawnEnemyForTest('grunt', tp.x + 20 + i * 10, tp.y);
+    o.kx = 0; o.ky = 0; targets.push(o);
+  }
+  targetQa.tickParasiticMagnetForTest(1);
+  for (let i = 0; i < 12; i++) assert(targets[i].kx < 0, `nearest pull target ${i} is pulled`);
+  for (let i = 12; i < 14; i++) assert(targets[i].kx === 0, `target ${i} is outside the twelve-target cap`);
+});
+
+test('offscreen arrow records are reused without changing the visible list', () => {
+  const {win: w, doc: d} = bootDesktop();
+  desktopStartRun(w, d);
+  const qa = w.__npQA;
+  const p = qa.getPlayer();
+  qa.spawnEnemyForTest('grunt', p.x + 800, p.y);
+  const first = qa.offscreenArrowsForTest();
+  assert(first.length > 0 && first.length <= 5, 'offscreen enemies produce at most five arrows');
+  const record = first[0];
+  const next = qa.offscreenArrowsForTest();
+  assert(next.length === first.length, 'stable offscreen scene keeps the same arrow count');
+  assert(next[0] === record, 'the arrow record is reused across updates');
+  assert(Number.isFinite(record.x) && Number.isFinite(record.y) && Number.isFinite(record.a), 'reused record retains valid draw fields');
 });
 
 // ---------------------------------------------------------------------------
@@ -1171,9 +1258,15 @@ test('gridQuery never drops entities inside the search radius', () => {
   const all = win.__npQA.gridQueryLen(pl.x, pl.y, 4000);
   const alive = win.__npQA.checkGridIntegrity().alive;
   assert(all >= alive, `huge-radius query returns all live enemies (${all} >= ${alive})`);
-  // A tiny radius must not return more than a huge one.
+  // A reusable output buffer is cleared before filling, even when it arrived with stale records.
+  const scratch = [{}];
+  assert(win.__npQA.gridQueryInto(pl.x, pl.y, 4000, scratch) === scratch, 'grid query returns the supplied scratch buffer');
+  assert(scratch.length === all, 'scratch query replaces stale contents and returns every live enemy');
+  // Reusing the same buffer for a narrower query must discard the prior broad results.
   const tiny = win.__npQA.gridQueryLen(pl.x, pl.y, 10);
   assert(tiny <= all, 'small radius returns a subset');
+  assert(win.__npQA.gridQueryInto(pl.x, pl.y, 10, scratch) === scratch, 'the scratch buffer is reused');
+  assert(scratch.length === tiny, `reused query clears old results (${scratch.length} === ${tiny})`);
   // Queries centred outside the world must still clamp into the grid, not throw.
   assert(win.__npQA.gridQueryLen(-5000, -5000, 900) >= 0, 'out-of-world query is safe');
   assert(win.__npQA.gridQueryLen(99999, 99999, 900) >= 0, 'far out-of-world query is safe');
@@ -1183,24 +1276,76 @@ test('gridQuery never drops entities inside the search radius', () => {
 // 45. HUD change detection — an idle frame must not rewrite unchanged DOM.
 //     (regression guard for the per-frame DOM churn optimisations)
 // ---------------------------------------------------------------------------
-test('idle HUD frames perform no text/style writes', () => {
+test('idle HUD frames skip unchanged cooldown and resonance writes but refresh changed values', () => {
   win.backToMenu(); advance(200, 50);
   click($('#startBtn')); click(doc.querySelector('.dbtn')); click($('#diffOkBtn'));
   advance(1500, 50);
   assert(win.__npQA.getState() === 'playing', 'playing for HUD test');
   advance(500, 50);
-  // Freeze time by reusing a timestamp so gameTime does not advance: every HUD
-  // string stays identical and updateHUD must skip the DOM entirely.
+  const player = win.__npQA.getPlayer();
+  player.mana = player.maxMana;
+  for (const skill of player.skills) skill.t = 0;
+  // Prime all cached labels/styles, then exercise the production HUD refresh
+  // directly so this assertion is independent of frame-clock/transition state.
+  assert(win.__npQA.refreshHudForTest(), 'QA hook can refresh the production HUD');
+  // Preserve the pre-existing suite's frame-clock boundary: the prior test
+  // sequence uses a distant fixed timestamp for this HUD isolation check.
   const frozen = 100000;
-  const el = doc.getElementById('timer');
-  let writes = 0;
-  const desc = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent');
-  const tracker = { get() { return desc.get.call(this); }, set(v) { writes++; desc.set.call(this, v); } };
-  Object.defineProperty(el, 'textContent', { configurable: true, get: tracker.get, set: tracker.set });
-  const timerTextBefore = el.textContent;
+  tickGame(frozen);
+  const timerEl = doc.getElementById('timer');
+  let timerWrites = 0, cooldownTextWrites = 0, cooldownStyleWrites = 0, plasmaStyleWrites = 0;
+  const nodeText = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent');
+  Object.defineProperty(timerEl, 'textContent', {
+    configurable: true,
+    get() { return nodeText.get.call(this); },
+    set(v) { timerWrites++; nodeText.set.call(this, v); },
+  });
+  const cooldownText = Array.from(doc.querySelectorAll('.skill .kb'));
+  const cooldownLayers = Array.from(doc.querySelectorAll('.skill .cd'));
+  for (const el of cooldownText) {
+    const original = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent');
+    Object.defineProperty(el, 'textContent', {
+      configurable: true,
+      get() { return original.get.call(this); },
+      set(v) { cooldownTextWrites++; original.set.call(this, v); },
+    });
+  }
+  for (const layer of cooldownLayers) {
+    let current = layer.style.transform;
+    Object.defineProperty(layer.style, 'transform', {
+      configurable: true,
+      get() { return current; },
+      set(v) { cooldownStyleWrites++; current = v; },
+    });
+  }
+  const plasmaStyle = doc.getElementById('sk4').style;
+  for (const property of ['color', 'borderColor']) {
+    let current = plasmaStyle[property];
+    Object.defineProperty(plasmaStyle, property, {
+      configurable: true,
+      get() { return current; },
+      set(v) { plasmaStyleWrites++; current = v; },
+    });
+  }
+  const timerTextBefore = timerEl.textContent;
   for (let i = 0; i < 30; i++) tickGame(frozen);
-  assert(writes === 0, `timer textContent must not be rewritten while frozen, got ${writes}`);
-  assert(el.textContent === timerTextBefore, 'timer text unchanged');
+  assert(timerWrites === 0, `timer must not be rewritten while frozen, got ${timerWrites}`);
+  assert(cooldownTextWrites === 0, `unchanged cooldown labels must not be rewritten, got ${cooldownTextWrites}`);
+  assert(cooldownStyleWrites === 0, `ready cooldown overlays must not be restyled, got ${cooldownStyleWrites}`);
+  assert(plasmaStyleWrites === 0, `unchanged plasma resonance must not be restyled, got ${plasmaStyleWrites}`);
+  assert(timerEl.textContent === timerTextBefore, 'timer text unchanged');
+
+  player.skills[0].t = Math.max(1000, player.skills[0].cd);
+  win.__npQA.refreshHudForTest();
+  assert(cooldownTextWrites > 0, `cooldown label refreshes when the skill enters cooldown (writes=${cooldownTextWrites}, t=${player.skills[0].t}, cd=${player.skills[0].cd}, text=${cooldownText[0].textContent})`);
+  assert(cooldownStyleWrites > 0, 'cooldown overlay refreshes when the skill enters cooldown');
+  assert(cooldownText[0].textContent === (player.skills[0].t / 1000).toFixed(1) + 's', 'updated cooldown text is accurate');
+
+  const colorBeforeKill = plasmaStyle.color;
+  assert(win.__npQA.setKillCountForTest(10), 'QA hook can set a bounded kill count');
+  win.__npQA.refreshHudForTest();
+  assert(plasmaStyleWrites >= 2, 'plasma color and border refresh when resonance changes');
+  assert(plasmaStyle.color !== colorBeforeKill, 'plasma hue follows a new kill');
 });
 
 // ---------------------------------------------------------------------------
@@ -1272,6 +1417,152 @@ test('playwright config loads and declares every E2E project', () => {
     assert(names.includes(required), 'project declared: ' + required);
   }
   assert(config.webServer && config.webServer.command, 'webServer configured for the production build');
+  const yaml = require('js-yaml');
+  const ci = yaml.load(fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8'));
+  const projects = ci.jobs.e2e.strategy.matrix.include;
+  const expectedBrowsers = { chromium: 'chromium', firefox: 'firefox', webkit: 'webkit', 'mobile-chrome': 'chromium', 'mobile-safari': 'webkit', 'tablet-ipad': 'webkit' };
+  const expectedProjects = Object.keys(expectedBrowsers).sort();
+  const mappedProjects = projects.map(({ project }) => project).sort();
+  assert(mappedProjects.length === expectedProjects.length, 'each E2E project has one browser-engine mapping');
+  assert(new Set(mappedProjects).size === mappedProjects.length, 'CI maps every E2E project exactly once');
+  assert(JSON.stringify(mappedProjects) === JSON.stringify(expectedProjects), 'CI and Playwright project sets match');
+  assert(JSON.stringify(names.slice().sort()) === JSON.stringify(expectedProjects), 'every Playwright project runs in CI');
+  const projectEngines = Object.fromEntries(config.projects.map((project) => [project.name, project.use && project.use.defaultBrowserType]));
+  const tablet = config.projects.find((project) => project.name === 'tablet-ipad');
+  assert(tablet && tablet.use && tablet.use.isMobile && tablet.use.hasTouch && tablet.use.viewport && tablet.use.viewport.width === 656 && tablet.use.viewport.height === 944, 'tablet project uses the pinned iPad viewport and touch profile');
+  for (const { project, browser } of projects) {
+    assert(expectedBrowsers[project] === browser && projectEngines[project] === browser, `${project} installs its required ${expectedBrowsers[project] || 'declared'} engine`);
+  }
+  const install = ci.jobs.e2e.steps.find((step) => step.name === 'Install Playwright browsers');
+  assert(install && /playwright install --with-deps \$\{\{ matrix\.browser \}\}/.test(install.run), 'each matrix job installs only its required browser engine');
+});
+
+test('prefers-reduced-motion is the default but saved settings remain authoritative', () => {
+  const bootWithPreference = (settings, prefersReducedMotion) => {
+    const { dom: testDom, win: testWin } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
+    testWin.matchMedia = (query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' && prefersReducedMotion,
+      media: query,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const result = HARNESS.bootGame(testWin, BUNDLE, { desktop: true });
+    if (result.thrown) {
+      testDom.window.close();
+      throw result.thrown;
+    }
+    return { dom: testDom, win: testWin };
+  };
+
+  const systemDefault = bootWithPreference({}, true);
+  const savedOff = bootWithPreference({ reduceMotion: false }, true);
+  const savedOn = bootWithPreference({ reduceMotion: true }, false);
+  let preferenceAfterUnrelatedSave, explicitOff, explicitReload, explicitOn, explicitOnReload;
+  try {
+    assert(systemDefault.win.document.body.classList.contains('reduced-motion'), 'OS preference enables reduced effects when no setting is saved');
+    assert(!savedOff.win.document.body.classList.contains('reduced-motion'), 'explicit saved OFF overrides the OS preference');
+    assert(savedOn.win.document.body.classList.contains('reduced-motion'), 'explicit saved ON overrides the OS preference');
+
+    systemDefault.win.document.getElementById('langToggle').click();
+    const afterLanguageSave = JSON.parse(systemDefault.win.localStorage.getItem('np_settings_v3'));
+    assert(!Object.prototype.hasOwnProperty.call(afterLanguageSave, 'reduceMotion'), 'an unrelated setting save leaves the OS-derived motion default implicit');
+    preferenceAfterUnrelatedSave = bootWithPreference(afterLanguageSave, false);
+    assert(!preferenceAfterUnrelatedSave.win.document.body.classList.contains('reduced-motion'), 'after an unrelated save, a changed OS preference supplies the new default on reload');
+
+    explicitOff = bootWithPreference({}, true);
+    explicitOff.win.document.getElementById('motionToggle').click();
+    const explicitSettings = JSON.parse(explicitOff.win.localStorage.getItem('np_settings_v3'));
+    assert(explicitSettings.reduceMotion === false, 'using the motion toggle persists the player\'s explicit OFF choice');
+    explicitReload = bootWithPreference(explicitSettings, true);
+    assert(!explicitReload.win.document.body.classList.contains('reduced-motion'), 'an explicit motion choice remains authoritative if the OS preference changes');
+
+    explicitOn = bootWithPreference({}, false);
+    explicitOn.win.document.getElementById('motionToggle').click();
+    const explicitOnSettings = JSON.parse(explicitOn.win.localStorage.getItem('np_settings_v3'));
+    assert(explicitOnSettings.reduceMotion === true, 'using the motion toggle persists the player\'s explicit ON choice');
+    explicitOnReload = bootWithPreference(explicitOnSettings, false);
+    assert(explicitOnReload.win.document.body.classList.contains('reduced-motion'), 'an explicit ON choice overrides a changed OS preference');
+  } finally {
+    systemDefault.dom.window.close();
+    savedOff.dom.window.close();
+    savedOn.dom.window.close();
+    if (preferenceAfterUnrelatedSave) preferenceAfterUnrelatedSave.dom.window.close();
+    if (explicitOff) explicitOff.dom.window.close();
+    if (explicitReload) explicitReload.dom.window.close();
+    if (explicitOn) explicitOn.dom.window.close();
+    if (explicitOnReload) explicitOnReload.dom.window.close();
+  }
+});
+
+test('reduced-motion CSS clamp follows the effective JavaScript setting', () => {
+  const start = HTML.indexOf('/* The effective setting is resolved in JS');
+  const end = HTML.indexOf('/* U-HIGH-2', start);
+  assert(start >= 0 && end > start, 'the reduced-motion CSS rule is present');
+  const rule = HTML.slice(start, end);
+  assert(/body\.reduced-motion/.test(rule), 'the CSS clamp is enabled by the effective reduced-motion class');
+  assert(/animation-duration:\s*0\.01ms\s*!important/.test(rule) && /transition-duration:\s*0\.01ms\s*!important/.test(rule), 'the effective setting still clamps animations and transitions');
+  assert(!/@media\s*\(\s*prefers-reduced-motion/.test(rule), 'the OS media query cannot override a saved explicit motion-OFF choice');
+});
+
+test('CrazyGames saved motion choice overrides the OS default and survives a later settings save', () => {
+  const bootWithPreference = (settings, prefersReducedMotion) => {
+    const { dom: testDom, win: testWin } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
+    testWin.matchMedia = (query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' && prefersReducedMotion,
+      media: query,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {},
+    });
+    const result = HARNESS.bootGame(testWin, BUNDLE, { desktop: true });
+    if (result.thrown) {
+      testDom.window.close();
+      throw result.thrown;
+    }
+    return { dom: testDom, win: testWin };
+  };
+  const attachSDKSettings = (win, settingsValue) => {
+    const items = new Map();
+    if (settingsValue !== undefined) items.set('np_settings_v3', JSON.stringify(settingsValue));
+    win.__PLATFORM__ = 'crazygames';
+    win.__cgSDKReady = true;
+    win.CrazyGames = { SDK: { data: {
+      getItem(key) { return items.has(key) ? items.get(key) : null; },
+      setItem(key, value) { items.set(key, value); },
+      removeItem(key) { items.delete(key); },
+    } } };
+    return items;
+  };
+
+  const sdkChoice = bootWithPreference({}, true);
+  const osDefault = bootWithPreference({}, true);
+  const explicitLocal = bootWithPreference({ reduceMotion: false }, true);
+  try {
+    assert(sdkChoice.win.document.body.classList.contains('reduced-motion'), 'the OS supplies the initial default before SDK settings load');
+    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false });
+    sdkChoice.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(!sdkChoice.win.document.body.classList.contains('reduced-motion'), 'SDK saved false overrides the OS reduced-motion preference');
+    assert(sdkChoice.win.document.getElementById('motionToggle').classList.contains('on'), 'the settings button reflects the SDK motion choice');
+    sdkChoice.win.saveSettings();
+    assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).reduceMotion === false, 'a later unrelated save preserves the applied SDK false choice');
+    assert(JSON.parse(sdkChoice.win.localStorage.getItem('np_settings_v3')).reduceMotion === false, 'the applied SDK choice is mirrored to local storage on save');
+
+    const osDefaultData = attachSDKSettings(osDefault.win, { lang: 'en' });
+    osDefault.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(osDefault.win.document.body.classList.contains('reduced-motion'), 'SDK settings without a boolean leave the OS-derived default unchanged');
+    osDefault.win.saveSettings();
+    assert(!Object.prototype.hasOwnProperty.call(JSON.parse(osDefaultData.get('np_settings_v3')), 'reduceMotion'), 'saving an OS-derived default does not turn it into an explicit SDK choice');
+
+    const explicitData = attachSDKSettings(explicitLocal.win, {});
+    explicitLocal.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(!explicitLocal.win.document.body.classList.contains('reduced-motion'), 'an existing explicit local choice remains when SDK data has no boolean');
+    explicitLocal.win.saveSettings();
+    assert(JSON.parse(explicitData.get('np_settings_v3')).reduceMotion === false, 'an existing explicit local choice remains persisted after SDK reload');
+  } finally {
+    sdkChoice.dom.window.close();
+    osDefault.dom.window.close();
+    explicitLocal.dom.window.close();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -2015,6 +2306,137 @@ test('hostile run snapshots are rejected or restored coherently, never crashed',
   }
 });
 
+test('restoring hostile quest data uses canonical content and safe DOM text', () => {
+  const uiStart = BUNDLE.gameScript.indexOf('function updateQuestUI(){');
+  const uiEnd = BUNDLE.gameScript.indexOf('function setQuestPanelOpen', uiStart);
+  assert(uiStart >= 0 && uiEnd > uiStart, 'quest renderer is present in the runtime bundle');
+  const questRenderer = BUNDLE.gameScript.slice(uiStart, uiEnd);
+  assert(!/\.innerHTML\b/.test(questRenderer) && /title\.textContent/.test(questRenderer), 'quest renderer inserts titles as text, never HTML');
+  const { dom: questDom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const snap = w.__npQA.buildRunSnapshot();
+    snap.waveNum = 100000000; // force all generated replacement/refill rewards past the restore limits
+    snap.questSystem = {
+      main: { id: 'kill_any', type: 'kill', target: 'any', total: 1, progress: 1, completed: true, main: true, title: '<img id="npQuestXss" src=x>', reward: { xp: 1e100, mats: { bolt: 1e100 } } },
+      side: [
+        { id: 'kill_skill', type: 'kill', target: 'skill', total: 1e100, progress: 1e100, completed: false, main: false, title: '<img id="npQuestXss" src=x onerror="window.__questXss=1">', reward: { xp: 1e100, mats: { bolt: 1e100, not_a_material: 9 } } },
+        { id: 'not-a-quest', type: 'html', target: '__proto__', total: 0, progress: 999, completed: false, main: false, title: '<svg onload="window.__questXss=1">', reward: null },
+        { id: 'kill_skill', type: 'kill', target: 'skill', total: 10, progress: 1, completed: false, main: false, title: '<svg onload="window.__questXss=1">', reward: { xp: 20, mats: { not_a_material: 9 } } },
+        null,
+      ],
+      completed: 1e100,
+      nextId: 'invalid',
+    };
+
+    assert(w.__npQA.restore(snap) === true, 'a valid run with hostile optional quest data still restores');
+    assert(!d.querySelector('#npQuestXss'), 'saved quest title is never parsed as HTML');
+    const titles = [...d.querySelectorAll('#questWidget .qTitle')].map((el) => el.textContent);
+    assert(titles.includes('ABILITY TAKEDOWN'), 'known quest id gets its canonical title');
+    const questText = d.getElementById('questWidget').textContent;
+    assert(questText.includes('SIDE · 10000/10000'), 'saved target and progress are clamped to finite bounds');
+    assert(!titles.some((title) => title.includes('<img') || title.includes('<svg')), 'untrusted quest title markup is discarded');
+    assert(d.querySelectorAll('#questWidget .questCard').length <= 3, 'quest list is bounded to one main and two side quests');
+    assert(Number.isFinite(w.__npQA.getQuest().mainTotal) && w.__npQA.getQuest().mainTotal > 0, 'replacement quest has a finite positive target');
+    assert(questText.includes('+1000000 XP') && questText.includes('+1000'), 'saved reward magnitudes are capped to finite bounds');
+    const restoredQuestState = w.__npQA.buildRunSnapshot().questSystem;
+    assert(restoredQuestState.completed === 10000 && restoredQuestState.nextId === 0, 'quest counters are bounded and invalid counters reset');
+    assert(restoredQuestState.side.length === 2 && !restoredQuestState.side.some((q) => q.id === 'not-a-quest'), 'unknown saved quest IDs are discarded and the side list is replenished');
+    assert(!Object.prototype.hasOwnProperty.call(restoredQuestState.side[0].reward.mats, 'not_a_material'), 'unknown reward material IDs are discarded');
+    const restoredQuests = [restoredQuestState.main, ...restoredQuestState.side];
+    assert(restoredQuests.every((q) => q && q.total <= 10000 && Number.isFinite(q.reward.xp) && q.reward.xp <= 1000000), 'saved, generated, and replacement quests all obey total/XP restore limits');
+    assert(restoredQuests.every((q) => Object.values(q.reward.mats).every((amount) => Number.isFinite(amount) && amount <= 1000)), 'generated quest rewards obey the material restore limit');
+    assert(!/1e\+100/i.test(d.getElementById('questWidget').textContent), 'untrusted reward magnitudes are never rendered raw');
+  } finally {
+    questDom.window.close();
+  }
+});
+
+test('quest reward labels refresh when the selected language changes', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const snap = qa.buildRunSnapshot();
+    snap.questSystem.side[0] = { id: 'skill_use', total: 3, progress: 0, completed: false, main: false, reward: { xp: 0, mats: { bolt: 1 } } };
+    assert(qa.restore(snap) === true, 'the controlled material-reward quest restores');
+    const widget = d.getElementById('questWidget');
+    assert(widget.textContent.includes('Bolt +1'), 'the quest reward starts in English');
+    const englishCard = widget.querySelector('.questCard');
+
+    d.getElementById('langToggle').click();
+    assert(widget.textContent.includes('Linh kiện B +1'), 'switching to Vietnamese translates the material reward immediately');
+    assert(widget.querySelector('.questCard') !== englishCard, 'a language change rebuilds the localized quest card');
+
+    d.getElementById('langToggle').click();
+    assert(widget.textContent.includes('Bolt +1'), 'switching back to English restores the English material reward');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('active combo frames do not rebuild unchanged quest cards', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const snap = qa.buildRunSnapshot();
+    snap.questSystem.side[0] = { id: 'skill_use', total: 3, progress: 0, completed: false, main: false, reward: { xp: 0, mats: {} } };
+    assert(qa.restore(snap) === true, 'the controlled quest state restores');
+    const widget = d.getElementById('questWidget');
+    const skillCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'ABILITY SPAM');
+    assert(skillCard, 'the incremental skill-use quest is rendered');
+    w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'e', code: 'KeyE', keyCode: 69, bubbles: true, cancelable: true }));
+    const progressedSkillCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'ABILITY SPAM');
+    assert(progressedSkillCard && progressedSkillCard !== skillCard, 'an ordinary progress change refreshes the quest card immediately');
+    assert(widget.textContent.includes('SIDE · 1/3'), 'the skill-use quest displays its incremented progress');
+
+    assert(qa.setComboQuestProbe(3), 'the test can install a non-completing combo quest');
+    assert(!qa.setComboQuestProbe(1), 'the probe rejects a target that cannot distinguish progress from completion');
+    assert(qa.setComboState(1, 5000), 'the test can create an active combo without simulating a kill');
+    const comboCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'COMBO CHAIN');
+    assert(comboCard, 'the active combo quest is rendered');
+
+    for (let frame = 0; frame < 30; frame++) qa.tickCombo(0.5);
+    const sameComboCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'COMBO CHAIN');
+    assert(sameComboCard === comboCard, 'combo frames below the target do not clear and rebuild the quest widget');
+    assert(widget.textContent.includes('SIDE · 0/3'), 'non-qualifying combo frames leave quest progress unchanged');
+
+    qa.setComboState(3, 5000);
+    qa.tickCombo(0.5);
+    assert(!comboCard.isConnected, 'reaching the target refreshes the UI and removes the completed quest card immediately');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('quest restore defaults non-coercible numbers and normalizes generated rewards', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const snap = w.__npQA.buildRunSnapshot();
+    snap.waveNum = 100000000;
+    snap.questSystem = {
+      main: { id: 'kill_any', total: Symbol('total'), progress: Symbol('progress'), completed: false, main: true, reward: { xp: Symbol('xp'), mats: { bolt: Symbol('material') } } },
+      side: [],
+      completed: Symbol('completed'),
+      nextId: Symbol('nextId'),
+    };
+
+    assert(w.__npQA.restoreRunSnapshot(snap) === true, 'restore handles non-coercible saved numeric values without throwing');
+    const restored = w.__npQA.buildRunSnapshot().questSystem;
+    assert(restored.completed === 0 && restored.nextId === 0, 'malformed quest counters use safe defaults');
+    assert(restored.main.total === 10000 && restored.main.progress === 0, 'malformed quest progress defaults while generated total remains bounded');
+    assert(restored.main.reward.xp === 1000000 && !Object.prototype.hasOwnProperty.call(restored.main.reward.mats, 'bolt'), 'malformed reward fields fall back to bounded safe values');
+    const quests = [restored.main, ...restored.side];
+    assert(restored.side.length === 2, 'missing side quests are refilled during restore');
+    assert(quests.every((q) => Number.isFinite(q.reward.xp) && q.reward.xp <= 1000000 && q.total <= 10000), 'all generated restore quests obey XP and target limits');
+    assert(quests.every((q) => Object.values(q.reward.mats).every((amount) => Number.isFinite(amount) && amount <= 1000)), 'generated materials stay within restore limits');
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('starting a fresh run drops a pending boss-resume request', () => {
   // Continue an unfinished Adventure boss, pause before the next gameplay tick,
   // then start a new run. The queued resume request must not leak into the new
@@ -2305,6 +2727,48 @@ test('weather, minimap and menu stay inside their batched draw-call budgets', ()
   // Menu: ~120 stars + sky lines, batched and repainted every third frame.
   assert(bg.draw / menuFrames <= 90, `menu bg draws/frame, got ${(bg.draw / menuFrames).toFixed(2)}`);
   assert(bg.style / menuFrames <= 120, `menu bg style writes/frame, got ${(bg.style / menuFrames).toFixed(2)}`);
+});
+
+test('Sahara dune waves are computed once per layer and preserve the exact paths', () => {
+  const start = HTML.indexOf('const __npSaharaDuneXs');
+  const end = HTML.indexOf('// Constant lookup tables', start);
+  assert(start >= 0 && end > start, 'Sahara dune renderer source is present');
+  const source = HTML.slice(start, end);
+  const paths = [];
+  const ctx = {
+    createLinearGradient() { return { addColorStop() {} }; },
+    fillRect() {}, save() {}, restore() {}, beginPath() { paths.push(['begin']); },
+    moveTo(x, y) { paths.push(['move', x, y]); },
+    lineTo(x, y) { paths.push(['line', x, y]); },
+    stroke() { paths.push(['stroke']); },
+  };
+  const sinMath = Object.create(Math);
+  let sineCalls = 0;
+  sinMath.sin = value => { sineCalls++; return Math.sin(value); };
+  const gameTime = 12345.67, VW = 1280, VH = 720, cam = { x: 1533.25, y: 1587.75 }, zoom = 1.25;
+  const draw = new Function('ctx', 'gameTime', 'VW', 'VH', 'cam', 'zoom', 'Math', `${source}; return drawSaharaDunes;`)(ctx, gameTime, VW, VH, cam, zoom, sinMath);
+  draw();
+
+  const expected = [], t = gameTime * 0.00035;
+  const xs = [];
+  for (let x = -80; x < VW + 90; x += 24) xs.push(x);
+  for (let layer = 0; layer < 9; layer++) {
+    const depth = layer / 8;
+    const amp = (18 + depth * 42) * zoom;
+    const gap = (105 + depth * 58) * zoom;
+    const yBase = ((Math.floor((cam.y - VH / 2 / zoom) / gap) * gap - cam.y) * zoom + VH / 2) + layer * gap * 0.42;
+    for (let y = yBase - gap * 2; y < VH + gap * 2; y += gap) {
+      expected.push(['begin']);
+      for (const x of xs) {
+        const worldX = cam.x + (x - VW / 2) / zoom;
+        const wave = Math.sin(worldX * 0.004 + layer * 1.7 + t * 3.2) * amp + Math.sin(worldX * 0.0017 - layer + t * 1.5) * amp * 0.55;
+        expected.push(x <= -80 ? ['move', x, y + wave] : ['line', x, y + wave]);
+      }
+      expected.push(['stroke']);
+    }
+  }
+  assert(JSON.stringify(paths) === JSON.stringify(expected), 'hoisting the row-independent wave calculation keeps every dune path coordinate unchanged');
+  assert(sineCalls === 9 * xs.length * 2, `two sine samples per x/layer are enough regardless of row count; got ${sineCalls}`);
 });
 
 test('the minimap bake is invalidated when the arena is rebuilt', () => {
@@ -2635,6 +3099,153 @@ test('the paired A/B statistics are exact, and the published record is consisten
   }
 });
 
+test('live browser benchmark statistics keep units and paired-run semantics', () => {
+  const { analyze, signTestP } = require('../scripts/browser-bench-stats');
+  const run = (offset) => ({
+    menu: { frameInterval: { meanMs: 16.7 + offset, p95Ms: 16.8 + offset } },
+    combat: {
+      frameInterval: {
+        meanMs: 16.7 + offset,
+        p95Ms: 16.8 + offset,
+        p99Ms: 33.4 + offset,
+        over17Pct: 5 + offset,
+        over33_3Pct: 1 + offset,
+      },
+      callbackCpu: { p95Ms: 1 + offset, p99Ms: 2 + offset },
+    },
+  });
+  const report = {
+    generatedAt: '2026-12-10T00:00:00.000Z',
+    config: { mode: 'live', repetitions: 3 },
+    measurement: {
+      callbackCpuTimingIncludesAdaptiveQualitySnapshot: true,
+      callbackCpuTimingNote: 'Archived callbackCpu includes the quality snapshot; do not compare directly with corrected captures.',
+    },
+    results: {
+      baseline: { sourceCommit: 'same', sha256: 'baseline', runs: [run(0), run(1), run(2)] },
+      candidate: { sourceCommit: 'same', sha256: 'candidate', runs: [run(-1), run(1), run(1)] },
+    },
+  };
+  const result = analyze(report);
+  const mean = result.metrics.find((metric) => metric.key === 'menu.frameInterval.meanMs');
+  const missedFrames = result.metrics.find((metric) => metric.key === 'combat.frameInterval.over17Pct');
+  assert(result.metrics.length === 9, 'the report analyzes every live timing and over-threshold metric');
+  assert(result.measurementNotes.length === 1 && result.measurementNotes[0].includes('quality snapshot'), 'stats output carries archived callback-timing caveats into machine-readable analysis');
+  assert(mean.unit === 'ms' && mean.medianPairedDifference === -1, 'timestamp changes are analyzed in milliseconds');
+  assert(mean.candidateWins === 2 && mean.ties === 1 && mean.twoSidedSignTestP === 0.5, 'sign test excludes ties and preserves the paired directions');
+  assert(missedFrames.unit === '%' && missedFrames.medianPairedDifference === -1, 'over-threshold changes remain percentage-point differences, not milliseconds');
+  assert(JSON.stringify(mean.bootstrap95CI) === JSON.stringify(analyze(report).metrics.find((metric) => metric.key === mean.key).bootstrap95CI), 'bootstrap CI is deterministic for the same report');
+  assert(signTestP([-1, 0, -1]) === 0.5, 'exact two-sided sign test uses the two non-tied pairs');
+  let mismatchRejected = false;
+  try { analyze({ ...report, config: { ...report.config, repetitions: 4 } }); } catch (_) { mismatchRejected = true; }
+  assert(mismatchRejected, 'the analyzer rejects a repetition count that disagrees with its paired run arrays');
+});
+
+test('browser benchmark pairing tolerates representation noise without overflowing sign tests', () => {
+  const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
+  const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
+  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, expectedWeatherForMap, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const browserBenchSource = require('node:fs').readFileSync(require.resolve('../scripts/browser-bench'), 'utf8');
+  const saharaArgs = parseArgs(['node', 'browser-bench.js', '--adventure-map', 'sahara']);
+  assert(saharaArgs.adventureMap === 'sahara', 'the browser harness can benchmark Adventure Sahara explicitly');
+  assert(expectedWeatherForMap('sahara') === 'sandstorm', 'Sahara benchmarks request the map-pinned sandstorm weather');
+  assert(expectedWeatherForMap('mutated') === 'rain' && expectedWeatherForMap(null) === 'rain', 'other benchmark workloads retain the pinned rain weather');
+  assert((browserBenchSource.match(/weather: qa\.getWeather\(\)/g) || []).length === 3, 'actual weather is captured at scene setup and both measurement boundaries');
+  assert(browserBenchSource.includes('sceneBefore.weather !== expectedWeather || sceneAfter.weather !== expectedWeather'), 'the benchmark rejects weather drift across the sample');
+  let invalidAdventureMapRejected = false;
+  try { parseArgs(['node', 'browser-bench.js', '--adventure-map', 'unknown']); } catch (error) { invalidAdventureMapRejected = /--adventure-map must be mutated or sahara/.test(error.message); }
+  assert(invalidAdventureMapRejected, 'the browser harness rejects unsupported Adventure maps before launching Chromium');
+  assert(TIE_TOLERANCE === 1e-9, 'paired comparisons use the documented 1e-9 ms tolerance');
+  const liveScript = initScript(20261210, 2, 'live');
+  const wrapperStart = liveScript.indexOf('window.requestAnimationFrame = function measuredGameRAF');
+  const wrapperEnd = liveScript.indexOf('window.__npBrowserPerf = {', wrapperStart);
+  const liveWrapper = liveScript.slice(wrapperStart, wrapperEnd);
+  const startedAt = liveWrapper.indexOf('const started = performance.now();');
+  const callbackAt = liveWrapper.indexOf('try { callback(ts); }');
+  const endedAt = liveWrapper.indexOf('const callbackEnded = performance.now();');
+  const durationAt = liveWrapper.indexOf('const callbackDurationMs = callbackEnded - started;');
+  const qualityAt = liveWrapper.indexOf('getQuality().lowQuality');
+  const sampleAt = liveWrapper.indexOf('loopCpuMs.push(callbackDurationMs)');
+  assert(startedAt >= 0 && startedAt < callbackAt && callbackAt < endedAt && endedAt < durationAt && durationAt < qualityAt && qualityAt < sampleAt, 'live callback timing ends before the out-of-callback quality snapshot');
+  const sceneSetupStart = browserBenchSource.indexOf('const sceneSetup = await page.evaluate');
+  const sceneSetupEnd = browserBenchSource.indexOf('if (sceneSetup.state !==', sceneSetupStart);
+  const sceneSetupSource = browserBenchSource.slice(sceneSetupStart, sceneSetupEnd);
+  assert(sceneSetupSource.includes('controlsAvailable: true') && sceneSetupSource.includes('prepareAndArmAt:') && !sceneSetupSource.includes('prepared: true'), 'setup metadata distinguishes available probe controls from later preparation/arming');
+  assert(browserBenchSource.includes("schema: 'neon-purge-chromium-frame-bench-v4'") && browserBenchSource.includes('runElapsedSeconds: Math.round'), 'new browser reports use the v4 elapsed-run field instead of the misleading setupSeconds label');
+  assert(!browserBenchSource.includes('setupSeconds: Math.round') && !browserBenchSource.includes('sample-sized timer'), 'new reports do not emit the legacy elapsed-time field name or imply a frame-sized timer');
+  const bossSetupStart = browserBenchSource.indexOf('const normalEnemiesBeforeBoss');
+  const bossSetupEnd = browserBenchSource.indexOf('let comboQuestProbe', bossSetupStart);
+  const bossSetupSource = browserBenchSource.slice(bossSetupStart, bossSetupEnd);
+  assert(bossSetupSource.indexOf('player.maxHp = Math.max') >= 0 && bossSetupSource.indexOf('player.maxHp = Math.max') < bossSetupSource.indexOf('player.hp = Math.max'), 'post-boss HP restoration raises maxHp before hp');
+  assert(browserBenchSource.includes('playerHealthOverrideNote:') && browserBenchSource.includes('comboProbeTimerFormula:'), 'new reports disclose the shared health override and exact timer formula');
+  assert(browserBenchSource.includes("window.selectGameMode('adventure')") && browserBenchSource.includes('adventureMap: args.adventureMap'), 'Adventure benchmark runs select and record the requested map');
+  assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
+  assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
+  const balanced = Array.from({ length: 1024 }, (_, index) => index < 512 ? -1 : 1);
+  assert(Number.isFinite(signTestP(balanced)) && signTestP(balanced) === 1, 'large balanced sign tests remain finite and equal one');
+  assert(Number.isFinite(signTestP(Array(1024).fill(-1))), 'large one-sided sign tests do not overflow to NaN');
+
+  const run = (offset) => ({
+    menu: { frameInterval: { meanMs: 16.7 + offset, p95Ms: 16.8 + offset } },
+    combat: {
+      frameInterval: { meanMs: 16.7 + offset, p95Ms: 16.8 + offset, p99Ms: 33.4 + offset, over17Pct: 5 + offset, over33_3Pct: 1 + offset },
+      callbackCpu: { p95Ms: 1 + offset, p99Ms: 2 + offset },
+    },
+  });
+  const report = {
+    config: { mode: 'live', repetitions: 3 },
+    results: {
+      baseline: { runs: [run(0), run(0), run(0)] },
+      candidate: { runs: [run(1e-10), run(-0.1), run(0.1)] },
+    },
+  };
+  const live = analyze(report).metrics[0];
+  assert(live.candidateWins === 1 && live.ties === 1 && live.pairs === 3, 'stats CLI classifies representation noise as a tie while retaining a real one-tick win');
+  assert(live.twoSidedSignTestP === 1 && live.pairedValues[0].difference > 0 && live.pairedValues[0].difference < TIE_TOLERANCE, 'sign test ignores only the residue and raw paired values remain inspectable');
+
+  const fixedRun = (value) => ({
+    menu: { callbackCpu: { meanMs: value, p95Ms: value } },
+    combat: { callbackCpu: { meanMs: value, p95Ms: value, p99Ms: value } },
+  });
+  const writer = compareArms({
+    baseline: { runs: [fixedRun(0), fixedRun(0), fixedRun(0)] },
+    candidate: { runs: [fixedRun(1e-10), fixedRun(-0.1), fixedRun(0.1)] },
+  }, 'fixed')[0];
+  assert(writer.candidateWins === 1 && writer.ties === 1 && writer.twoSidedSignTestP === 1, 'benchmark writer uses the same normalized sign-test classification');
+  assert(STEP_MS > 1000 / 60 && OVER_33_3_THRESHOLD_MS === 1000 / 30, 'fixed virtual steps clear the render gate and the interval threshold remains exact');
+  const thresholdSample = summarize([33.3, OVER_33_3_THRESHOLD_MS, 33.4], 'interval');
+  assert(Math.abs(thresholdSample.over33_3Pct - 100 / 3) < 1e-12, 'the missed-interval percentage uses a strict >1000/30 ms cutoff');
+  assert(METRICS.find(([, key]) => key === 'combat.frameInterval.over33_3Pct')[0] === 'combat rAF >1000/30 ms', 'stats CLI labels the exact interval cutoff');
+  for (const origin of [0, 100.123, 1_000_000, 10_000_000, 1_000_000_000, (2 ** 30) - 1000, 10_000_000_000, 1_000_000_000_000, 100_000_000_000_000, 1_000_000_000_000_000]) {
+    let virtualNow = origin, lastRenderTs = origin, renders = 0;
+    for (let frame = 0; frame < 12000; frame++) {
+      virtualNow += fixedStepMsAtOrigin(virtualNow, STEP_MS);
+      if (virtualNow - lastRenderTs >= 1000 / 60) { lastRenderTs = virtualNow; renders++; }
+    }
+    assert(renders === 12000, `fixed timestamps must preserve the 60 Hz render count at origin ${origin}`);
+  }
+  assert(fixedStepMsAtOrigin(1_000_000_000_000) > STEP_MS, 'fixed timestamps enlarge the floating-point guard at high origins');
+  let unsupportedOriginRejected = false;
+  try { fixedStepMsAtOrigin(10_000_000_000_000_000); } catch (error) { unsupportedOriginRejected = /precision range/.test(error.message); }
+  assert(unsupportedOriginRejected, 'fixed timestamps reject origins that would require a non-60-Hz interval');
+
+  const fixedOneFrame = parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'fixed', '--menu-frames', '1', '--combat-frames', '1']);
+  assert(fixedOneFrame.menuFrames === 1 && fixedOneFrame.combatFrames === 1, 'fixed mode retains valid one-callback measurements');
+  const comboProbe = parseArgs(['node', 'scripts/browser-bench.js', '--combo-quest-probe']);
+  assert(comboProbe.comboQuestProbe === true, 'the browser harness exposes the opt-in active-combo quest workload');
+  const legacyTarget = 'window.__npQA={\n      getPlayer(){return player;},\n    };';
+  const instrumentedTarget = installComboQuestProbeHooks(legacyTarget);
+  assert(['tickCombo(dt){', 'getComboState(){', 'setComboState(count,timer){', 'setComboQuestProbe(total){'].every((marker) => instrumentedTarget.includes(marker)), 'the probe installs only the required QA controls into a legacy target');
+  assert(installComboQuestProbeHooks(instrumentedTarget) === instrumentedTarget, 'instrumentation is idempotent for a target that already exposes the controls');
+  assert(comboProbeTimerMs(300) === LIVE_CAPTURE_TIMEOUT_MS + 60000, 'the documented 300-frame probe uses the 180-second live-timeout floor plus slack');
+  assert(comboProbeTimerMs(12000) >= 12000 * STEP_MS + 60000, 'fixed-mode probe timer covers the requested virtual capture duration');
+  for (const flag of ['--menu-frames', '--combat-frames']) {
+    let rejected = false;
+    try { parseArgs(['node', 'scripts/browser-bench.js', '--mode', 'live', flag, '1']); } catch (_) { rejected = true; }
+    assert(rejected, `live mode rejects a one-callback ${flag} sample before launching Chromium`);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 71. The measurement plumbing must not invent a seed (checks below). --seed is optional, and an
 //     absent seed reached the harness as NaN (typeof 'number'), where the stub's
@@ -2646,6 +3257,27 @@ test('the paired A/B statistics are exact, and the published record is consisten
 //     save/restore op COUNT and was overwritten with the game-state STRING, which
 //     made the gate skip the state budget it documents. Found in review.
 // ---------------------------------------------------------------------------
+test('live benchmark setup raises the HP cap before guarded health', () => {
+  const { prepareInvulnerablePlayer } = require('../scripts/lib/benchmark-workload');
+  let hpValue = 100;
+  const player = { maxHp: 100 };
+  Object.defineProperty(player, 'hp', {
+    get() { return hpValue; },
+    set(value) {
+      if (!Number.isFinite(value)) return;
+      if (player.maxHp && value > player.maxHp * 1.5) value = player.maxHp;
+      hpValue = value;
+    },
+  });
+  const prepared = prepareInvulnerablePlayer({ getPlayer: () => player });
+  assert(prepared === player, 'the helper returns the active player');
+  assert(player.maxHp === 100000000, 'the benchmark HP cap is raised');
+  assert(player.hp === player.maxHp, 'the guard permits full benchmark health after the cap is raised');
+  const browserBench = fs.readFileSync(path.join(REPO, 'scripts/browser-bench.js'), 'utf8');
+  assert(browserBench.includes("require('./lib/benchmark-workload')"), 'the browser harness imports the tested workload helper');
+  assert(browserBench.includes('prepareInvulnerablePlayer.toString()'), 'the browser harness executes the tested helper in-page');
+});
+
 test('an absent seed leaves the platform PRNG alone', () => {
   const H = require('../scripts/lib/harness');
   const bundle = H.loadBundle(HTML_PATH);
@@ -2726,21 +3358,33 @@ test('a rebuilt arena invalidates the minimap bake even under the same runId', (
   assert(after.arenaVersion === before.arenaVersion + 1, 'buildWalls() must bump the arena version, got ' + before.arenaVersion + ' -> ' + after.arenaVersion);
   assert(after.key !== before.key, 'a different arena must never reuse the previous bake: ' + before.key);
 
-  // The wall COUNT is not fixed by the generator (38 vs 37 here), so one restore is not
-  // automatically the case that used to collide. Keep restoring until an arena with the
-  // SAME count but DIFFERENT geometry shows up — that is exactly the combination the old
-  // key could not distinguish — and require that it happened, so this test cannot pass by
-  // luck of a count change.
+  // Randomly skipped obstacles made the old 3-of-24 threshold depend on ambient
+  // Math.random. Use distinct deterministic streams constrained to [0.03, 0.31):
+  // both obstacle coordinates stay outside the center exclusion circle, so all 35
+  // obstacles are retained (39 walls) while their layouts still vary. Restore the real
+  // PRNG even if an assertion throws so later tests are isolated.
   let sameCountRebuilds = 0;
-  for (let attempt = 0; attempt < 24 && sameCountRebuilds < 3; attempt++) {
-    const base = win.__npMinimapBakeInfo();
-    q.restore(q.snapshot());
-    const next = win.__npMinimapBakeInfo();
-    if (next.walls !== base.walls || next.geo === base.geo) continue; // not the collision shape
-    sameCountRebuilds++;
-    assert(next.runId === base.runId, 'same runId across the rebuild');
-    assert(next.key !== base.key, 'same runId + same wall count + different arena reused the old bake: ' + base.key);
-    assert(next.arenaVersion === base.arenaVersion + 1, 'the version advances on every rebuild');
+  const originalRandom = win.Math.random;
+  try {
+    for (let attempt = 0; attempt < 8 && sameCountRebuilds < 3; attempt++) {
+      const base = win.__npMinimapBakeInfo();
+      let randomState = (0x6d2b79f5 + attempt * 0x9e3779b9) >>> 0;
+      win.Math.random = () => {
+        randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+        return 0.03 + (randomState / 0x100000000) * 0.28;
+      };
+      const saved = q.snapshot();
+      assert(saved && q.restore(saved), 'same-run snapshot restores during deterministic geometry check');
+      win.Math.random = originalRandom;
+      const next = win.__npMinimapBakeInfo();
+      if (next.walls !== base.walls || next.geo === base.geo) continue; // not the collision shape
+      sameCountRebuilds++;
+      assert(next.runId === base.runId, 'same runId across the rebuild');
+      assert(next.key !== base.key, 'same runId + same wall count + different arena reused the old bake: ' + base.key);
+      assert(next.arenaVersion === base.arenaVersion + 1, 'the version advances on every rebuild');
+    }
+  } finally {
+    win.Math.random = originalRandom;
   }
   assert(sameCountRebuilds >= 3, 'exercised the same-count rebuild case at least 3 times, got ' + sameCountRebuilds);
 });

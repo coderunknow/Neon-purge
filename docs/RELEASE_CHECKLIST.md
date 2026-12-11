@@ -10,7 +10,9 @@
 - [ ] Version consistent: `package.json` version == runtime `GAME_VERSION` in `index.html` == release tag
 - [ ] Prepare concise release summary and highlights (see `.github/release-template.md`)
 
-## GitHub Pages (primary hosting) — manual one-time settings
+## Optional GitHub Pages publishing (disabled by owner decision)
+
+Production is served through Vercel. Follow these steps only if the owner chooses to enable GitHub Pages as an additional or replacement host.
 
 - [ ] Settings → Pages → Build and deployment → Source: **GitHub Actions**
 - [ ] Settings → Actions → General → Workflow permissions: **Read and write** (needed by `actions/deploy-pages`)

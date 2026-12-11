@@ -33,7 +33,7 @@ All matrix entries below were executed with **browser emulation via Playwright**
 | Desktop Safari | WebKit | 1280×720 | keyboard/mouse | E2E (CI) |
 | Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E (CI) |
 | Mobile Safari | WebKit | 390×844 | touch (emulated) | E2E (CI) |
-| Tablet (iPad Air) | WebKit | 820×1180 | touch (emulated) | E2E (CI) |
+| Tablet (iPad, gen 11) | WebKit | 656×944 | touch (emulated) | E2E (CI) |
 | Physical phone | — | — | touch | NOT RUN — no physical device available |
 | Physical tablet | — | — | touch | NOT RUN — no physical device available |
 
@@ -51,11 +51,11 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the static lint, smoke checks (9), the jsdom suite (93 checks), the DOM-churn budget, the canvas draw-call budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR.
+`.github/workflows/ci.yml` runs the static lint, browser-benchmark syntax check, smoke checks (9), the jsdom suite (107 checks), the DOM-churn budget, the canvas draw-call budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR. Each E2E matrix runner installs only its required browser engine.
 
-`.github/workflows/pages.yml` additionally verifies the build before deploying to GitHub Pages — gated on CI `workflow_run` success, with pre-deploy quality gates (smoke + unit + build + version + audit) and a post-deployment smoke test against the live Pages URL.
+`.github/workflows/pages.yml` deploys to GitHub Pages only when Pages is enabled and the matching CI run succeeded. While Pages is disabled by owner decision, the workflow emits a notice and skips the deploy job; it does not fail. The pre-deploy quality gates and post-deployment smoke test run only on an enabled Pages deployment. Production hosting is through Vercel; Vercel deployment and rollback are outside this workflow.
 
-Manual deployment can be triggered via `workflow_dispatch` from the Actions tab.
+Manual Pages deployment can be triggered via `workflow_dispatch` from the Actions tab on `main`, when Pages is enabled.
 
 ## Related Documentation
 

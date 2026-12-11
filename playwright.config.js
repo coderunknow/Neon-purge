@@ -2,10 +2,10 @@
 // Runs against the production build (dist/) served locally.
 //
 // Local:  npm run build  &&  npm run e2e
-// CI:     npm ci  ->  npx playwright install --with-deps chromium firefox webkit  ->  npm run build  ->  npm run e2e
+// CI:     npm ci  ->  install the project’s browser engine  ->  npm run build  ->  npm run e2e
 //
 // Browsers: Chromium, Firefox, WebKit on desktop; Chrome/Safari mobile;
-// Pixel 5 and iPad Air for phone/tablet viewports.
+// Pixel 5 and iPad (gen 11) for phone/tablet viewports.
 //
 // NOTE: Playwright must download browser binaries (cdn.playwright.dev). This
 // works on GitHub Actions runners. In sandboxed/offline environments the
@@ -52,6 +52,6 @@ module.exports = defineConfig({
     { name: 'webkit', use: devices['Desktop Safari'] },
     { name: 'mobile-chrome', use: devices['Pixel 5'] },
     { name: 'mobile-safari', use: devices['iPhone 12'] },
-    { name: 'tablet-ipad', use: devices['iPad Air'] },
+    { name: 'tablet-ipad', use: devices['iPad (gen 11)'] },
   ],
 });

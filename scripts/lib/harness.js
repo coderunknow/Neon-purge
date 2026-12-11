@@ -271,7 +271,7 @@ function buildTestHTML(bundle, opts) {
 /**
  * Create a jsdom window for the given bundle.
  * @param {ReturnType<typeof loadBundle>} bundle
- * @param {{settings?:object, settingsJson?:string, url?:string, beforeGameEval?:(win:any)=>void}} [opts]
+ * @param {{settings?:object, settingsJson?:string, url?:string, seed?:number, beforeGameEval?:(win:any)=>void}} [opts]
  */
 function createWindow(bundle, opts) {
   opts = opts || {};

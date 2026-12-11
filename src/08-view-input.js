@@ -333,7 +333,13 @@ function normalizeDecorativeEmoji(root=document){
 normalizeDecorativeEmoji();
 new MutationObserver(muts=>{for(const m of muts){for(const n of m.addedNodes){if(n.nodeType===1)normalizeDecorativeEmoji(n);}}}).observe(document.body,{childList:true,subtree:true});
 
-function saveSettings(){if(__npSuppressAutoSave) return;saveJSON(STORE.settings,{gfx:GFX,shake:screenShakeEnabled,reduceMotion,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity});}
+function saveSettings(){
+  if(__npSuppressAutoSave) return;
+  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
+  // Keep the OS default dynamic across reloads until the player explicitly chooses a motion setting.
+  if(__npReduceMotionExplicit) settings.reduceMotion=reduceMotion;
+  saveJSON(STORE.settings,settings);
+}
 function setFpsCap(v){
   fpsCap=[30,60,90,120].includes(v)?v:60;
   lastRenderTs=0;

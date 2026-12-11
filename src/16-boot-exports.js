@@ -580,10 +580,10 @@ window.__cgHappyTime = function() {
   try { if (typeof g.happytime === 'function') g.happytime(); } catch (_) {}
 };
 
-// BUG #014 FIX: Ensure cleanup runs on iframe unload / pagehide
+// BUG #014 FIX: pagehide covers iframe teardown; unload is blocked by some host
+// Permissions Policies and only adds a console violation in those documents.
 try {
   window.addEventListener('pagehide', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
-  window.addEventListener('unload', () => { if (typeof window.__cgCleanup === 'function') window.__cgCleanup(); });
 } catch (_) {}
 
 
@@ -639,18 +639,32 @@ try {
       // Quality/auto-scaling state, so tests can assert the render path they are
       // measuring (glow and particle caps change the draw-call profile entirely).
       getQuality(){return {GFX:typeof GFX==='number'?GFX:-1,lowQuality:!!lowQuality,mobileLowPerf:!!mobileLowPerf,mobileMode:!!mobileMode,fpsCap:typeof fpsCap==='number'?fpsCap:0,displayFps:typeof displayFps==='number'?displayFps:0,dynParticleCap:typeof dynParticleCap==='number'?dynParticleCap:0};},
+      reloadProfileFromCrazyGamesDataForTest(){reloadProfileFromCrazyGamesData();},
       getState(){return state;},
       getPlayerX(){return player&&Number.isFinite(player.x)?player.x:null;},
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
       getMobile(){return mobileMode?mobileInput:null;},
       getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null,mainProgress:questSystem.main&&Number.isFinite(questSystem.main.progress)?questSystem.main.progress:0,mainTotal:questSystem.main&&Number.isFinite(questSystem.main.total)?questSystem.main.total:0}:null;},
+      // Drive the combo/quest hot path in regression tests without changing
+      // production controls or relying on a simulated enemy kill.
+      tickCombo(dt){if(typeof tickCombo==='function')tickCombo(dt);},
+      setComboState(count,timer){if(!Number.isFinite(count)||!Number.isFinite(timer))return false;comboState.count=Math.max(0,Math.floor(count));comboState.timer=Math.max(0,timer);return true;},
+      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);updateQuestUI();return true;},
       getPlayer(){return player;},
+      // Controlled input for HUD regression tests; no gameplay code uses this.
+      setKillCountForTest(kills){if(!stats||!Number.isSafeInteger(kills)||kills<0)return false;stats.kills=kills;return true;},
+      refreshHudForTest(){if(typeof updateHUD!=='function')return false;updateHUD();return true;},
       // Entity census for benchmarks/tests. Read-only, no gameplay effect.
       getCounts(){return {enemies:enemies?enemies.length:0,bullets:bullets?bullets.length:0,particles:particles?particles.length:0,orbs:orbs?orbs.length:0,turrets:turrets?turrets.length:0,ebullets:ebullets?ebullets.length:0,walls:walls?walls.length:0};},
       // Spatial-grid integrity: every live enemy must be findable exactly once.
       checkGridIntegrity(){const listed=new Set();let entries=0,dupes=0;for(let i=0;i<spatialGrid.length;i++){let e=spatialGrid[i];while(e){entries++;if(listed.has(e))dupes++;listed.add(e);e=e._gnext;}}const alive=(enemies||[]).filter(function(e){return e&&e.hp>0&&!(e.dive&&e.under);});return {entries:entries,unique:listed.size,dupes:dupes,alive:alive.length,missing:alive.filter(function(e){return !listed.has(e);}).length};},
       getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
       gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
+      gridQueryInto(x,y,r,out){return gridQuery(x,y,r,out);},
+      nearestEnemyForTest(x,y,exclude,radius){return nearestEnemy(x,y,exclude,radius);},
+      spawnEnemyForTest(type,x,y){const e=spawnAt(type,x,y);if(e){e.spawnT=0;rebuildEnemyGrid();}return e;},
+      tickParasiticMagnetForTest(dt){if(typeof updateParasiticMagnet==='function')updateParasiticMagnet(dt);},
+      offscreenArrowsForTest(){updateOffscreenArrows();return offscreenArrows.slice(0,__npOffscreenArrowCount);},
       // Test/bench hook: kill the player through the real damage path so the
       // death screen can be exercised without simulating combat.
       finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},

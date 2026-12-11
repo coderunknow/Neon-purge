@@ -101,7 +101,66 @@ function generateSideQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.m
 function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:false,title:questTitle(q.id),reward:questReward(q)};}
 function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
 function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main?25:12)*scale*(1+questSystem.completed*0.1));let mats={};if(scale>=1.5||questSystem.completed>=3){const tier=Math.random()<0.3?'rare':'common';if(tier==='rare'){const id=MAT_RARE[randi(0,MAT_RARE.length)];mats[id]=1;}else{const id=MAT_COMMON[randi(0,MAT_COMMON.length)];mats[id]=Math.max(1,Math.floor(scale*0.8));}}return{xp,mats};}
-function trackQuestEvent(type,payload){if(!questSystem)return;const advance=(q)=>{if(!q||q.completed)return;if(q.type!==type)return;if(type==='kill'){if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;else if(q.target==='elite'&&payload.elite)q.progress++;else if(q.target==='miniboss'&&payload.miniboss)q.progress++;else if(q.target==='boss'&&payload.boss)q.progress++;else if(q.target==='skill'&&payload.skill)q.progress++;}else if(type==='dash'){if(q.target==='use'&&payload.use)q.progress++;if(q.target==='hit'&&payload.hit)q.progress++;}else if(type==='skill_use'&&q.target==='any'){q.progress+=payload.count||1;}else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;else if(type==='craft'&&q.target===payload.recipe)q.progress++;else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;checkQuestComplete(q);};if(questSystem.main)advance(questSystem.main);questSystem.side.forEach(advance);updateQuestUI();}
+const __NP_QUEST_RESTORE_LIMITS={completed:10000,nextId:1000000,total:10000,xp:1000000,material:1000};
+function __npRestoreNumber(value,fallback=NaN){
+  if(typeof value==='number')return Number.isFinite(value)?value:fallback;
+  if(typeof value!=='string'||value.trim()==='')return fallback;
+  const number=Number(value);return Number.isFinite(number)?number:fallback;
+}
+function __npCleanRestoredQuest(saved,main){
+  if(!saved||typeof saved!=='object'||Array.isArray(saved)||typeof saved.id!=='string'||!Object.prototype.hasOwnProperty.call(QUEST_POOL,saved.id))return null;
+  const def=QUEST_POOL[saved.id];if(!!def.main!==main)return null;
+  const requestedTotal=__npRestoreNumber(saved.total),calculatedTotal=calcQuestCount(def);
+  const fallbackTotal=Number.isFinite(calculatedTotal)&&calculatedTotal>0?Math.floor(calculatedTotal):1;
+  const total=Math.max(1,Math.min(__NP_QUEST_RESTORE_LIMITS.total,Math.floor(Number.isFinite(requestedTotal)&&requestedTotal>0?requestedTotal:fallbackTotal)));
+  const requestedProgress=__npRestoreNumber(saved.progress),progress=Number.isFinite(requestedProgress)?Math.max(0,Math.min(total,Math.floor(requestedProgress))):0;
+  const rewardRaw=saved.reward&&typeof saved.reward==='object'&&!Array.isArray(saved.reward)?saved.reward:{};
+  const rewardScale=questDiffScale(),safeScale=Number.isFinite(rewardScale)&&rewardScale>0?rewardScale:1;
+  const fallbackXpRaw=(def.main?25:12)*safeScale*(1+questSystem.completed*0.1);
+  const fallbackXp=Number.isFinite(fallbackXpRaw)?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.max(0,Math.floor(fallbackXpRaw))):__NP_QUEST_RESTORE_LIMITS.xp;
+  const requestedXp=__npRestoreNumber(rewardRaw.xp),xp=Number.isFinite(requestedXp)&&requestedXp>=0?Math.min(__NP_QUEST_RESTORE_LIMITS.xp,Math.floor(requestedXp)):fallbackXp;
+  const sourceMats=rewardRaw.mats&&typeof rewardRaw.mats==='object'&&!Array.isArray(rewardRaw.mats)?rewardRaw.mats:{},mats={};
+  for(const id of Object.keys(MATERIALS||{})){const amount=__npRestoreNumber(sourceMats[id]);if(Number.isFinite(amount)&&amount>0){const bounded=Math.min(__NP_QUEST_RESTORE_LIMITS.material,Math.floor(amount));if(bounded>0)mats[id]=bounded;}}
+  return{id:def.id,type:def.type,target:def.target,total,progress,completed:saved.completed===true,main,title:questTitle(def.id),reward:{xp,mats}};
+}
+function __npRestoreQuestSystem(raw){
+  const source=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+  const completed=__npRestoreNumber(source.completed,0),nextId=__npRestoreNumber(source.nextId,0);
+  questSystem={main:null,side:[],completed:Number.isFinite(completed)?Math.max(0,Math.min(__NP_QUEST_RESTORE_LIMITS.completed,Math.floor(completed))):0,nextId:Number.isFinite(nextId)?Math.max(0,Math.min(__NP_QUEST_RESTORE_LIMITS.nextId,Math.floor(nextId))):0};
+  questSystem.main=__npCleanRestoredQuest(source.main,true)||__npCleanRestoredQuest(generateQuest(),true);
+  const savedSide=Array.isArray(source.side)?source.side.slice(0,2):[];
+  questSystem.side=savedSide.map(q=>__npCleanRestoredQuest(q,false)).filter(Boolean);
+  while(questSystem.side.length<2){const side=__npCleanRestoredQuest(generateSideQuest(),false);if(!side)break;questSystem.side.push(side);}
+  return questSystem;
+}
+function trackQuestEvent(type,payload){
+  if(!questSystem)return;
+  payload=payload||{};
+  let changed=false;
+  const advance=q=>{
+    if(!q||q.completed||q.type!==type)return;
+    const previousProgress=q.progress,previousCompleted=q.completed;
+    if(type==='kill'){
+      if(q.target==='any'||q.target===(payload.source||'any'))q.progress++;
+      else if(q.target==='elite'&&payload.elite)q.progress++;
+      else if(q.target==='miniboss'&&payload.miniboss)q.progress++;
+      else if(q.target==='boss'&&payload.boss)q.progress++;
+      else if(q.target==='skill'&&payload.skill)q.progress++;
+    }else if(type==='dash'){
+      if(q.target==='use'&&payload.use)q.progress++;
+      if(q.target==='hit'&&payload.hit)q.progress++;
+    }else if(type==='skill_use'&&q.target==='any')q.progress+=payload.count||1;
+    else if(type==='pickup'&&q.target==='material'&&payload.material)q.progress++;
+    else if(type==='craft'&&q.target===payload.recipe)q.progress++;
+    else if(type==='survive'&&q.target==='wave'&&payload.wave)q.progress++;
+    else if(type==='combo'&&q.target==='reach'&&payload.reach>=q.total)q.progress=q.total;
+    checkQuestComplete(q);
+    if(q.progress!==previousProgress||q.completed!==previousCompleted)changed=true;
+  };
+  if(questSystem.main)advance(questSystem.main);
+  if(Array.isArray(questSystem.side))questSystem.side.forEach(advance);
+  if(changed)updateQuestUI();
+}
 const __npQuestTimers=new Set();
 function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
 function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}
@@ -111,12 +170,30 @@ function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.comp
 // checkQuestComplete(), so this must never re-award them.
 function __npReplaceCompletedQuest(q){
   if(!questSystem)return;
-  if(q&&q.main)questSystem.main=generateQuest();
+  if(q&&q.main)questSystem.main=__npCleanRestoredQuest(generateQuest(),true);
   else if(q)questSystem.side=questSystem.side.filter(x=>x!==q);
-  if(questSystem.side.length<2){const sq=generateSideQuest();if(sq)questSystem.side.push(sq);}
+  if(questSystem.side.length<2){const sq=__npCleanRestoredQuest(generateSideQuest(),false);if(sq)questSystem.side.push(sq);}
   updateQuestUI();
 }
-function updateQuestUI(){const el=document.getElementById('questWidget');if(!el)return;el.innerHTML='';const items=[];if(questSystem.main)items.push(questSystem.main);items.push(...questSystem.side);for(const q of items){if(!q||q.completed)continue;const pct=Math.min(100,(q.progress/q.total)*100);const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');div.innerHTML='<div class="qTitle">'+q.title+'</div>'+(q.main?'MAIN':'SIDE')+' · '+q.progress+'/'+q.total+'<div class="qBarWrap"><div class="qBarFill" style="width:'+pct+'%"></div></div>';if(q.reward.xp>0||Object.keys(q.reward.mats).length){const rw=[];if(q.reward.xp>0)rw.push('+'+Math.round(q.reward.xp)+' XP');for(const[id,n] of Object.entries(q.reward.mats)){if(n>0)rw.push(TT(MATERIALS[id].name)+' +'+n);}div.innerHTML+='<div class="qReward">'+rw.join(' · ')+'</div>';}el.appendChild(div);}}
+function updateQuestUI(){
+  const el=document.getElementById('questWidget');if(!el)return;el.textContent='';
+  const items=[];if(questSystem.main)items.push(questSystem.main);if(Array.isArray(questSystem.side))items.push(...questSystem.side);
+  for(const q of items){
+    if(!q||q.completed)continue;
+    const rawTotal=Number(q.total),total=Number.isFinite(rawTotal)&&rawTotal>0?rawTotal:1;
+    const rawProgress=Number(q.progress),progress=Number.isFinite(rawProgress)?Math.max(0,Math.min(total,rawProgress)):0;
+    const pct=Math.max(0,Math.min(100,(progress/total)*100));
+    const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');
+    const title=document.createElement('div');title.className='qTitle';title.textContent=typeof q.title==='string'?q.title:'MISSION';div.appendChild(title);
+    div.appendChild(document.createTextNode((q.main?'MAIN':'SIDE')+' · '+progress+'/'+total));
+    const bar=document.createElement('div');bar.className='qBarWrap';const fill=document.createElement('div');fill.className='qBarFill';fill.style.width=pct+'%';bar.appendChild(fill);div.appendChild(bar);
+    const reward=q.reward&&typeof q.reward==='object'?q.reward:{},mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
+    const rw=[],xp=Number(reward.xp);if(Number.isFinite(xp)&&xp>0)rw.push('+'+Math.round(xp)+' XP');
+    for(const[id,n] of Object.entries(mats)){const amount=Number(n);if(Object.prototype.hasOwnProperty.call(MATERIALS,id)&&Number.isFinite(amount)&&amount>0)rw.push(TT(MATERIALS[id].name)+' +'+amount);}
+    if(rw.length){const rewardEl=document.createElement('div');rewardEl.className='qReward';rewardEl.textContent=rw.join(' · ');div.appendChild(rewardEl);}
+    el.appendChild(div);
+  }
+}
 function setQuestPanelOpen(open){const el=document.getElementById('questWidget'),btn=document.getElementById('questToggle');if(!el||!btn)return;el.classList.toggle('open',!!open);btn.textContent=open?'>':'<';btn.setAttribute('aria-expanded',open?'true':'false');}
 function initQuestSystem(){__npClearQuestTimers();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
 

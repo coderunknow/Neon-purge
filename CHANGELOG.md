@@ -3,9 +3,23 @@
 ## [Unreleased]
 
 ### Fixed
+- **SDK reduced-motion persistence**: apply a boolean CrazyGames motion setting after profile data loads, refresh the effective CSS/UI state, and mark it explicit so later saves retain the SDK choice. When the SDK has no saved boolean, preserve the local explicit choice or OS-derived default. Added SDK-reload and follow-up-save regressions.
+- **Reduced-motion CSS precedence**: drive animation/transition clamping from the effective `body.reduced-motion` class so a saved explicit OFF choice is not overridden by the OS media query.
+- **Benchmark methodology and archives**: distinguish legacy `setupSeconds` elapsed time from setup duration; document the 180,000 ms combo-probe timer floor, correct historical “prepared” metadata, mark callback samples that include adaptive-quality checks, and disclose the shared health override/HUD sensitivity. New replay commands use distinct output names and Playwright's installed Chromium.
+- **Grid hot-path audit**: archived 15-pair fixed/live A/A and A/B evidence is now documented without a speedup claim; same-source live shifts and inconclusive A/B signals remain explicit.
+- **Sahara dune wave sampling**: reuse row-independent wave values and screen/world x samples across dune rows; regression coverage verifies every emitted path coordinate and the reduced sine-call count. The benchmark now validates and records Sahara's map-pinned sandstorm at setup and capture boundaries. Fixed-step A/B callback CPU fell, but a same-source fixed A/A also showed order noise and the native-rAF primary did not establish a cadence gain; task-level primary-metric preregistration was missing, so no overall speedup is claimed.
+- **Saved-quest restore safety**: run snapshots are untrusted; quest IDs, targets, titles, rewards, counters, and list sizes are rebuilt from the quest catalog and bounded before use. Quest UI now inserts text through `textContent`, so a crafted save cannot inject markup or break quest rendering with unknown material IDs. The hostile-snapshot regression fails against the pre-change bundle (a crafted `<img>` becomes a DOM node).
+- **Reduced-motion default**: when no motion preference is saved, initialize from `prefers-reduced-motion` and keep that default implicit during unrelated settings saves, so it follows later OS preference changes on reload. Only using the motion toggle persists an explicit ON/OFF choice. Regression coverage checks boot defaults, unrelated-save/reload behavior, and toggled ON/OFF choices that remain authoritative when the OS preference changes.
+- **Embedded lifecycle cleanup**: remove the `unload` listener, which host Permissions Policies can block and report as a console violation; `pagehide` still performs SDK cleanup. Boot regression verifies the permitted lifecycle hook remains and the blocked event is not registered.
+- **Fixed-step benchmark precision**: grow the timestamp guard with the virtual clock's magnitude and reject origins requiring over-17 ms steps. The 12,000-frame regression now preserves exactly one render per step through origin `1e15` and asserts that unsupported origins fail clearly.
+- **Minimap regression reliability**: replace the probabilistic same-count rebuild threshold with distinct deterministic wall layouts outside the generator's center-exclusion circle. The test still checks same `runId`, equal wall count, changed geometry/cache key, and arena-version increments, and restores the original PRNG even on failure.
+- **Live Chromium callback timing**: capture the game-loop end timestamp before the benchmark's adaptive-quality snapshot; scene setup metadata now distinguishes available probe controls from later quest preparation/arming. Archived reports remain unchanged and their timing limitation is called out in `BENCHMARK.md`.
+- **CI E2E engine mapping**: each Playwright project maps to its actual browser engine, and each fresh runner installs only that engine (six engine installs instead of eighteen). The iPad project now uses the available `iPad (gen 11)` device preset; the old `iPad Air` key was undefined, silently turning the supposed tablet project into a default desktop Chromium run.
+- **DOM-churn benchmark reproducibility**: the counter was called deterministic but `measureDomChurn()` left gameplay on the platform PRNG, so identical code could measure different game paths and fail the tight gate. The probe now uses a fixed recorded seed; `npm run test:perf` compares two identical passes and the gate rejects mismatched repeat samples.
+- **HUD cooldown/resonance churn**: cache the fixed skill-key labels, skip unchanged desktop cooldown child text/transforms, and update Plasma Storm's tint only when kill resonance changes. Regression coverage now instruments nested HUD nodes; the expanded deterministic probe moved from 14.03 to 2.03 DOM/style/text operations per combat frame. The paired headless Chromium fixed-loop callback result is documented with its A/A noise and no-live-cadence caveat in `BENCHMARK.md`.
 - **Vietnamese session summary**: `LANG.vi` was declared twice in `src/03-storage-i18n-graphics.js`. The second block silently replaced the first, so `SCORE`, `KILLS` and `GOLD_EARNED` fell back to English in the game-over/session summary. The two blocks are merged; the effective values of every other key are unchanged (verified by comparing the resolved tables before and after).
 - **Vietnamese shop**: owned items showed English `MAXED` and the hint `tap/click to upgrade`; the cost label concatenated a raw `GOLD` instead of translating it. Added the two strings to `VI_TEXT` and routed the label through `TT()`.
-- **CI (Pages)**: `pages.yml` now has a preflight that checks GitHub Pages is enabled and fails with an explicit annotation pointing at `docs/PAGES_RECOVERY.md`, instead of an opaque `deploy-pages` 404.
+- **CI (Pages)**: `pages.yml` preflights GitHub Pages and treats a disabled setting as a notice plus skipped deploy, not a workflow failure; real API errors still fail explicitly.
 - **CI (E2E timeout)**: the per-test ceiling is the config's 60 s again. A 30 s CI override expired before the bounded diagnostic waits could report.
 - **E2E diagnostics**: the desktop and touch panel-open/close waits and the return-to-play waits are bounded (10 s) and report the game state, panel/pause classes, input-readiness and ad-lock flags when they fail (`tests/e2e/neon-purge.spec.js`). Other `expect` assertions are unchanged.
 
@@ -74,12 +88,16 @@ together (`padStart` was one character narrower than the widest bucket name).
   flattening as a number (no key collisions) so the gate can enforce it; a snapshot restore
   that keeps the `runId` but rebuilds the arena invalidates the minimap bake; a DPR change at
   identical CSS size invalidates the menu background cache; a mid-frame `die()` zoom reset
-  invalidates the shared transform cache. The suite is now 93 checks, and each of the five
-  was confirmed to fail when its own fix is removed.
+  invalidates the shared transform cache. Each of these five checks was confirmed to fail
+  when its own fix is removed.
 
 ### Benchmarks
 - `scripts/bench.js --ab` runs baseline and candidate **interleaved** (A,B,A,B…), each repetition in a fresh child process, and reports **median** for every metric and **best-of-run** (minimum) for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn are median-only. Results JSON records the source commit, config, environment and target SHA-256.
-- `benchmarks/baseline.json` is now a frozen record with provenance (commit `e3d238a`, index.html SHA-256, config). The previous file had no commit or config and could not be traced to any code.
+- Added `scripts/browser-bench.js` for fixed-step callback CPU and live native-rAF callback timing in Chromium, with opt-in `--headed` and `--combo-quest-probe` modes, and `scripts/browser-bench-stats.js` for paired reports. The checked-in Chromium reports are headless sandbox measurements—not desktop FPS evidence—and do not justify a performance target; `BENCHMARK.md` documents the desktop reproduction procedure.
+- `trackQuestEvent()` now rebuilds the quest widget only when displayed progress or completion changes. The deterministic active-combo probe confirms the 0/3 quest remains unchanged throughout capture. The original 15-pair headless A/Bs vs `53eb6e1` with the earlier harness reported a fixed callback-mean reduction of −0.055 ms and a live callback-p99 reduction of −0.4 ms, while live rAF p95/p99 did not change. These are archived historical measurements, not the current audit-candidate comparison; see `BENCHMARK.md` for the frozen `f53d55d` baseline and its A/A noise controls. Do not interpret either callback result as an FPS or physical-desktop speedup.
+- `applyLang()` refreshes quest reward labels only when the selected locale changes, preserving the no-op combo-frame path; the regression suite covers English/Vietnamese changes. The browser probe now arms at the capture boundary with a timer covering the live timeout or requested fixed sample, then verifies combo count, timer, and the same 0/3 quest card at both boundaries.
+- The 15-pair locale-refresh follow-up vs exact parent `a397bba` showed no detectable fixed callback change (combat mean +0.0073 ms, 95% CI −0.0093…+0.0493, p=1.0000) and no rAF p95/p99 shift (33.3/33.4 ms medians in both arms). The historical hardened-harness replay vs frozen `53eb6e1` found no detectable fixed-mode change (combat callback mean −0.0680 ms, 95% CI −0.0923…+0.0007, p=0.3018); live callback p95 was −0.2 ms (95% CI −0.3…−0.1, unadjusted p=0.0225), but p99 was inconclusive and native rAF p95/p99 stayed at 33.3/33.4 ms. The archived live callback timing also includes the quality-snapshot work after the game callback (shared by both arms); see `BENCHMARK.md`. These headless SwiftShader results are workload-specific, not physical-device speedup claims; raw A/A and A/B reports are archived under `*-combo-quest-207ba36-working.json`.
+- `benchmarks/baseline.json` was re-frozen before runtime edits from verified pre-change commit `5fe4511c34f1d845b790c37e71d28b79c08b54b7` (index.html SHA-256 `913059a9d9e1cb16bdca1e2e65a35e257f017101b0c6640f71f4a4331d7b1889`; 15 runs; exact config and environment are recorded in `BENCHMARK.md`). The older `e3d238a` source is absent from this checkout, so its record was not used as this task's baseline.
 
 ### Performance (canvas draw calls, measured with `npm run test:canvas`)
 Six render hot-path changes, each verified against the frozen `43246bf` bundle by
@@ -296,8 +314,14 @@ outputs stay equal.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 93 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
-  the pool integrity suite, 93 with the five review follow-ups listed above.
+- One hundred four unit checks total at that historical point: 81 before the canvas draw-call budget and pool guards, 88 with
+  the pool integrity suite, 93 with the five review follow-ups listed above, and 95
+  after the saved-quest restore and reduced-motion regression checks. Quest restore
+  normalization and the live browser-statistics analyzer add two checks; paired
+  browser-timing precision and quest-UI dirty-update coverage add two more; the
+  language-change quest-label regression adds one; the benchmark HP-guard regression
+  adds one; SDK motion reload/save plus effective CSS precedence add two; and the
+  Sahara dune path/hoisting regression adds one.
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

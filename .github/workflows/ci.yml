@@ -36,6 +36,8 @@ jobs:
         run: npm ci
       - name: Static lint
         run: npm run lint
+      - name: Chromium benchmark script syntax
+        run: npm run check:browser-bench
       - name: Structural smoke checks
         run: npm run smoke
       - name: Automated test suite
@@ -64,7 +66,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [chromium, firefox, webkit, mobile-chrome, mobile-safari, tablet-ipad]
+        include:
+          - project: chromium
+            browser: chromium
+          - project: firefox
+            browser: firefox
+          - project: webkit
+            browser: webkit
+          - project: mobile-chrome
+            browser: chromium
+          - project: mobile-safari
+            browser: webkit
+          - project: tablet-ipad
+            browser: webkit
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -74,12 +88,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright browsers
-        # The browser CDN and apt mirrors fail transiently (run 48326233327 died
-        # in this step after 2 s while its PR twin succeeded). Retry the install
-        # only; a test failure is never retried here.
+        # Each matrix runner is fresh. Install only this project's engine instead
+        # of downloading all three engines on all six runners; retry installs only.
         run: |
           for attempt in 1 2 3; do
-            if npx playwright install --with-deps chromium firefox webkit; then exit 0; fi
+            if npx playwright install --with-deps ${{ matrix.browser }}; then exit 0; fi
             echo "::warning::Playwright browser install failed (attempt $attempt of 3); retrying"
             sleep 20
           done

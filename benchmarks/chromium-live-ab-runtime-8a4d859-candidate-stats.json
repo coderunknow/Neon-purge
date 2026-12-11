@@ -1,0 +1,1110 @@
+{
+  "schema": "neon-purge-browser-bench-stats-v1",
+  "reportGeneratedAt": "2026-12-11T14:56:17.983Z",
+  "mode": "live",
+  "baseline": {
+    "commit": "8a4d859ba747398d512febc94ceef2fd2260caa1",
+    "sha256": "51aedc252e525c62d175f953ccb7a2d7447d7a6c18740548a22cb3d762f8bc4b"
+  },
+  "candidate": {
+    "commit": "8a4d859ba747398d512febc94ceef2fd2260caa1-working",
+    "sha256": "e3944c6f2ea5e1deb53e08c4bf22831bc826873d9f8e361beae40317cee92b1c"
+  },
+  "config": {
+    "mode": "live",
+    "headless": true,
+    "repetitions": 15,
+    "interleavedOrderPerPair": [
+      [
+        "baseline",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "candidate"
+      ]
+    ],
+    "seed": 20261210,
+    "viewport": {
+      "width": 1280,
+      "height": 720
+    },
+    "deviceScaleFactor": 1,
+    "difficulty": "hard",
+    "gameMode": "classic",
+    "adventureMap": null,
+    "graphicsQuality": 2,
+    "reducedMotion": false,
+    "screenShake": true,
+    "autoFire": false,
+    "fpsCap": 60,
+    "over33_3ThresholdMs": 33.333333333333336,
+    "pairedSignTieToleranceMs": 1e-9,
+    "weather": "rain",
+    "boss": "first catalogued variant",
+    "minimumNormalEnemiesBeforeBoss": 12,
+    "enemySetup": "wait for natural in-game spawns",
+    "comboQuestProbe": {
+      "active": true,
+      "comboCount": 1,
+      "sideQuestTotal": 3,
+      "sideQuestProgress": 0,
+      "timerMs": 180000,
+      "timerFormula": "max(120000 ms live-capture timeout + 60000 ms slack, combatFrames * STEP_MS + 60000 ms slack)"
+    },
+    "comboProbeInstrumentation": "benchmark-only hooks in __npQA; probe controls are detected during scene setup, then the quest/combo state is prepared and verified at both measurement boundaries; raw sourceSha256 and served bundle sha256 are recorded separately",
+    "playerHealthOverride": {
+      "minimumHp": 100000000,
+      "minimumMaxHp": 100000000,
+      "appliedAt": [
+        "before enemy ramp",
+        "after boss spawn"
+      ],
+      "order": "raise maxHp before setting hp",
+      "limitation": "The 100M health floor can hide small absolute losses in a percentage HUD; identical A/B overrides preserve comparative fairness but reduce HUD sensitivity."
+    },
+    "menuWarmupFrames": 60,
+    "menuFrames": 180,
+    "combatWarmupMs": 1000,
+    "combatFrames": 300,
+    "virtualStepMs": null,
+    "virtualStepPrecisionPolicy": null
+  },
+  "measurementNotes": [],
+  "metrics": [
+    {
+      "name": "menu rAF mean",
+      "key": "menu.frameInterval.meanMs",
+      "unit": "ms",
+      "pairs": 15,
+      "baselineMedian": 16.6659217877095,
+      "candidateMedian": 16.665921787709497,
+      "medianPairedDifference": 0,
+      "bootstrap95CI": {
+        "low": -0.000558659217876567,
+        "high": 0.000558659217876567,
+        "iterations": 10000
+      },
+      "candidateWins": 6,
+      "ties": 4,
+      "twoSidedSignTestP": 1,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 16.666480446927373,
+          "candidate": 16.665921787709497,
+          "difference": -0.000558659217876567
+        },
+        {
+          "pair": 2,
+          "baseline": 16.66536312849162,
+          "candidate": 16.666480446927377,
+          "difference": 0.0011173184357566868
+        },
+        {
+          "pair": 3,
+          "baseline": 16.665921787709497,
+          "candidate": 16.6659217877095,
+          "difference": 3.552713678800501e-15
+        },
+        {
+          "pair": 4,
+          "baseline": 16.6659217877095,
+          "candidate": 16.66536312849162,
+          "difference": -0.0005586592178801197
+        },
+        {
+          "pair": 5,
+          "baseline": 16.665921787709497,
+          "candidate": 16.665921787709497,
+          "difference": 0
+        },
+        {
+          "pair": 6,
+          "baseline": 16.666480446927377,
+          "candidate": 16.665921787709497,
+          "difference": -0.0005586592178801197
+        },
+        {
+          "pair": 7,
+          "baseline": 16.666480446927373,
+          "candidate": 16.6659217877095,
+          "difference": -0.0005586592178730143
+        },
+        {
+          "pair": 8,
+          "baseline": 16.66536312849162,
+          "candidate": 16.665921787709497,
+          "difference": 0.000558659217876567
+        },
+        {
+          "pair": 9,
+          "baseline": 16.6659217877095,
+          "candidate": 16.666480446927377,
+          "difference": 0.000558659217876567
+        },
+        {
+          "pair": 10,
+          "baseline": 16.666480446927373,
+          "candidate": 17.224581005586593,
+          "difference": 0.5581005586592198
+        },
+        {
+          "pair": 11,
+          "baseline": 16.665921787709493,
+          "candidate": 16.6659217877095,
+          "difference": 7.105427357601002e-15
+        },
+        {
+          "pair": 12,
+          "baseline": 16.665921787709497,
+          "candidate": 16.66536312849162,
+          "difference": -0.000558659217876567
+        },
+        {
+          "pair": 13,
+          "baseline": 16.66536312849162,
+          "candidate": 16.665921787709497,
+          "difference": 0.000558659217876567
+        },
+        {
+          "pair": 14,
+          "baseline": 16.666480446927377,
+          "candidate": 16.6659217877095,
+          "difference": -0.000558659217876567
+        },
+        {
+          "pair": 15,
+          "baseline": 16.6659217877095,
+          "candidate": 16.665921787709497,
+          "difference": -3.552713678800501e-15
+        }
+      ]
+    },
+    {
+      "name": "menu rAF p95",
+      "key": "menu.frameInterval.p95Ms",
+      "unit": "ms",
+      "pairs": 15,
+      "baselineMedian": 16.700000000000728,
+      "candidateMedian": 16.700000000000728,
+      "medianPairedDifference": 0,
+      "bootstrap95CI": {
+        "low": -0.0999999999994543,
+        "high": 0,
+        "iterations": 10000
+      },
+      "candidateWins": 4,
+      "ties": 8,
+      "twoSidedSignTestP": 1,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 16.700000000000273,
+          "candidate": 16.700000000000728,
+          "difference": 4.547473508864641e-13
+        },
+        {
+          "pair": 2,
+          "baseline": 16.799999999999727,
+          "candidate": 16.799999999999727,
+          "difference": 0
+        },
+        {
+          "pair": 3,
+          "baseline": 16.799999999999955,
+          "candidate": 16.700000000000273,
+          "difference": -0.09999999999968168
+        },
+        {
+          "pair": 4,
+          "baseline": 16.700000000000273,
+          "candidate": 16.700000000000273,
+          "difference": 0
+        },
+        {
+          "pair": 5,
+          "baseline": 16.700000000000273,
+          "candidate": 16.700000000000273,
+          "difference": 0
+        },
+        {
+          "pair": 6,
+          "baseline": 16.700000000000273,
+          "candidate": 16.700000000000273,
+          "difference": 0
+        },
+        {
+          "pair": 7,
+          "baseline": 16.799999999999955,
+          "candidate": 16.700000000000273,
+          "difference": -0.09999999999968168
+        },
+        {
+          "pair": 8,
+          "baseline": 16.800000000000182,
+          "candidate": 16.700000000000728,
+          "difference": -0.0999999999994543
+        },
+        {
+          "pair": 9,
+          "baseline": 16.700000000000728,
+          "candidate": 16.700000000000728,
+          "difference": 0
+        },
+        {
+          "pair": 10,
+          "baseline": 16.700000000000273,
+          "candidate": 16.799999999999955,
+          "difference": 0.09999999999968168
+        },
+        {
+          "pair": 11,
+          "baseline": 16.700000000000273,
+          "candidate": 16.799999999999727,
+          "difference": 0.0999999999994543
+        },
+        {
+          "pair": 12,
+          "baseline": 16.800000000000182,
+          "candidate": 16.700000000000728,
+          "difference": -0.0999999999994543
+        },
+        {
+          "pair": 13,
+          "baseline": 16.700000000000273,
+          "candidate": 16.700000000000273,
+          "difference": 0
+        },
+        {
+          "pair": 14,
+          "baseline": 16.700000000000728,
+          "candidate": 16.700000000000273,
+          "difference": -4.547473508864641e-13
+        },
+        {
+          "pair": 15,
+          "baseline": 16.700000000000728,
+          "candidate": 16.799999999999727,
+          "difference": 0.09999999999899956
+        }
+      ]
+    },
+    {
+      "name": "combat rAF mean",
+      "key": "combat.frameInterval.meanMs",
+      "unit": "ms",
+      "pairs": 15,
+      "baselineMedian": 17.78060200668897,
+      "candidateMedian": 17.948160535117058,
+      "medianPairedDifference": 0.05585284280935454,
+      "bootstrap95CI": {
+        "low": -0.0558528428093652,
+        "high": 0.22240802675585059,
+        "iterations": 10000
+      },
+      "candidateWins": 6,
+      "ties": 0,
+      "twoSidedSignTestP": 0.6072387695312513,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 18.115050167224084,
+          "candidate": 18.338127090300997,
+          "difference": 0.2230769230769134
+        },
+        {
+          "pair": 2,
+          "baseline": 18.115384615384617,
+          "candidate": 18.337792642140467,
+          "difference": 0.22240802675585059
+        },
+        {
+          "pair": 3,
+          "baseline": 17.78060200668897,
+          "candidate": 17.55785953177257,
+          "difference": -0.22274247491639798
+        },
+        {
+          "pair": 4,
+          "baseline": 18.393645484949836,
+          "candidate": 18.44949832775919,
+          "difference": 0.05585284280935454
+        },
+        {
+          "pair": 5,
+          "baseline": 17.61337792642141,
+          "candidate": 17.78060200668897,
+          "difference": 0.16722408026755886
+        },
+        {
+          "pair": 6,
+          "baseline": 17.557525083612042,
+          "candidate": 17.669565217391305,
+          "difference": 0.11204013377926358
+        },
+        {
+          "pair": 7,
+          "baseline": 17.55752508361203,
+          "candidate": 17.669565217391295,
+          "difference": 0.11204013377926358
+        },
+        {
+          "pair": 8,
+          "baseline": 17.55785953177257,
+          "candidate": 17.61337792642141,
+          "difference": 0.05551839464883912
+        },
+        {
+          "pair": 9,
+          "baseline": 17.669230769230765,
+          "candidate": 17.61337792642141,
+          "difference": -0.05585284280935454
+        },
+        {
+          "pair": 10,
+          "baseline": 17.44648829431438,
+          "candidate": 17.948160535117058,
+          "difference": 0.5016722408026766
+        },
+        {
+          "pair": 11,
+          "baseline": 18.059531772575248,
+          "candidate": 18.003678929765883,
+          "difference": -0.0558528428093652
+        },
+        {
+          "pair": 12,
+          "baseline": 18.115384615384617,
+          "candidate": 18.003678929765893,
+          "difference": -0.1117056856187233
+        },
+        {
+          "pair": 13,
+          "baseline": 17.669565217391305,
+          "candidate": 17.61371237458194,
+          "difference": -0.0558528428093652
+        },
+        {
+          "pair": 14,
+          "baseline": 18.115050167224073,
+          "candidate": 18.003678929765893,
+          "difference": -0.11137123745817945
+        },
+        {
+          "pair": 15,
+          "baseline": 18.115050167224073,
+          "candidate": 18.505016722408026,
+          "difference": 0.3899665551839533
+        }
+      ]
+    },
+    {
+      "name": "combat rAF p95",
+      "key": "combat.frameInterval.p95Ms",
+      "unit": "ms",
+      "pairs": 15,
+      "baselineMedian": 33.29999999999927,
+      "candidateMedian": 33.29999999999927,
+      "medianPairedDifference": 0,
+      "bootstrap95CI": {
+        "low": 0,
+        "high": 0,
+        "iterations": 10000
+      },
+      "candidateWins": 0,
+      "ties": 13,
+      "twoSidedSignTestP": 0.5,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 33.30000000000291,
+          "candidate": 33.30000000000291,
+          "difference": 0
+        },
+        {
+          "pair": 2,
+          "baseline": 33.29999999999927,
+          "candidate": 33.30000000000291,
+          "difference": 3.637978807091713e-12
+        },
+        {
+          "pair": 3,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 4,
+          "baseline": 33.30000000000291,
+          "candidate": 33.29999999999927,
+          "difference": -3.637978807091713e-12
+        },
+        {
+          "pair": 5,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 6,
+          "baseline": 33.20000000000073,
+          "candidate": 33.29999999999927,
+          "difference": 0.09999999999854481
+        },
+        {
+          "pair": 7,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 8,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 9,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 10,
+          "baseline": 16.80000000000291,
+          "candidate": 33.29999999999927,
+          "difference": 16.499999999996362
+        },
+        {
+          "pair": 11,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 12,
+          "baseline": 33.30000000000291,
+          "candidate": 33.29999999999927,
+          "difference": -3.637978807091713e-12
+        },
+        {
+          "pair": 13,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 14,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        },
+        {
+          "pair": 15,
+          "baseline": 33.29999999999927,
+          "candidate": 33.29999999999927,
+          "difference": 0
+        }
+      ]
+    },
+    {
+      "name": "combat rAF p99",
+      "key": "combat.frameInterval.p99Ms",
+      "unit": "ms",
+      "pairs": 15,
+      "baselineMedian": 33.400000000001455,
+      "candidateMedian": 33.400000000001455,
+      "medianPairedDifference": 0,
+      "bootstrap95CI": {
+        "low": 0,
+        "high": 0,
+        "iterations": 10000
+      },
+      "candidateWins": 0,
+      "ties": 14,
+      "twoSidedSignTestP": 1,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 2,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 3,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 4,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 5,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 6,
+          "baseline": 33.39999999999782,
+          "candidate": 33.39999999999782,
+          "difference": 0
+        },
+        {
+          "pair": 7,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 8,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 9,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 10,
+          "baseline": 33.39999999999782,
+          "candidate": 33.39999999999782,
+          "difference": 0
+        },
+        {
+          "pair": 11,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 12,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 13,
+          "baseline": 33.400000000001455,
+          "candidate": 33.39999999999782,
+          "difference": -3.637978807091713e-12
+        },
+        {
+          "pair": 14,
+          "baseline": 33.400000000001455,
+          "candidate": 33.400000000001455,
+          "difference": 0
+        },
+        {
+          "pair": 15,
+          "baseline": 33.400000000001455,
+          "candidate": 50,
+          "difference": 16.599999999998545
+        }
+      ]
+    },
+    {
+      "name": "combat rAF >17 ms",
+      "key": "combat.frameInterval.over17Pct",
+      "unit": "%",
+      "pairs": 15,
+      "baselineMedian": 6.688963210702341,
+      "candidateMedian": 7.6923076923076925,
+      "medianPairedDifference": 0.6688963210702337,
+      "bootstrap95CI": {
+        "low": -0.3344481605351177,
+        "high": 1.3377926421404691,
+        "iterations": 10000
+      },
+      "candidateWins": 5,
+      "ties": 1,
+      "twoSidedSignTestP": 0.42395019531250056,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 8.695652173913043,
+          "candidate": 10.033444816053512,
+          "difference": 1.3377926421404691
+        },
+        {
+          "pair": 2,
+          "baseline": 8.695652173913043,
+          "candidate": 10.033444816053512,
+          "difference": 1.3377926421404691
+        },
+        {
+          "pair": 3,
+          "baseline": 6.688963210702341,
+          "candidate": 5.351170568561873,
+          "difference": -1.3377926421404682
+        },
+        {
+          "pair": 4,
+          "baseline": 10.033444816053512,
+          "candidate": 10.702341137123746,
+          "difference": 0.6688963210702337
+        },
+        {
+          "pair": 5,
+          "baseline": 5.68561872909699,
+          "candidate": 6.688963210702341,
+          "difference": 1.0033444816053514
+        },
+        {
+          "pair": 6,
+          "baseline": 5.351170568561873,
+          "candidate": 6.0200668896321075,
+          "difference": 0.6688963210702346
+        },
+        {
+          "pair": 7,
+          "baseline": 5.351170568561873,
+          "candidate": 6.0200668896321075,
+          "difference": 0.6688963210702346
+        },
+        {
+          "pair": 8,
+          "baseline": 5.016722408026756,
+          "candidate": 5.351170568561873,
+          "difference": 0.33444816053511683
+        },
+        {
+          "pair": 9,
+          "baseline": 6.0200668896321075,
+          "candidate": 5.68561872909699,
+          "difference": -0.3344481605351177
+        },
+        {
+          "pair": 10,
+          "baseline": 4.682274247491638,
+          "candidate": 7.6923076923076925,
+          "difference": 3.010033444816054
+        },
+        {
+          "pair": 11,
+          "baseline": 8.02675585284281,
+          "candidate": 8.02675585284281,
+          "difference": 0
+        },
+        {
+          "pair": 12,
+          "baseline": 8.695652173913043,
+          "candidate": 8.02675585284281,
+          "difference": -0.6688963210702337
+        },
+        {
+          "pair": 13,
+          "baseline": 6.0200668896321075,
+          "candidate": 5.68561872909699,
+          "difference": -0.3344481605351177
+        },
+        {
+          "pair": 14,
+          "baseline": 8.695652173913043,
+          "candidate": 8.02675585284281,
+          "difference": -0.6688963210702337
+        },
+        {
+          "pair": 15,
+          "baseline": 8.695652173913043,
+          "candidate": 10.033444816053512,
+          "difference": 1.3377926421404691
+        }
+      ]
+    },
+    {
+      "name": "combat rAF >1000/30 ms",
+      "key": "combat.frameInterval.over33_3Pct",
+      "unit": "%",
+      "pairs": 15,
+      "baselineMedian": 2.6755852842809364,
+      "candidateMedian": 2.6755852842809364,
+      "medianPairedDifference": -0.33444816053511683,
+      "bootstrap95CI": {
+        "low": -1.0033444816053512,
+        "high": 1.0033444816053514,
+        "iterations": 10000
+      },
+      "candidateWins": 10,
+      "ties": 0,
+      "twoSidedSignTestP": 0.30175781250000017,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 4.682274247491638,
+          "candidate": 2.6755852842809364,
+          "difference": -2.006688963210702
+        },
+        {
+          "pair": 2,
+          "baseline": 1.6722408026755853,
+          "candidate": 3.3444816053511706,
+          "difference": 1.6722408026755853
+        },
+        {
+          "pair": 3,
+          "baseline": 2.6755852842809364,
+          "candidate": 1.6722408026755853,
+          "difference": -1.0033444816053512
+        },
+        {
+          "pair": 4,
+          "baseline": 3.3444816053511706,
+          "candidate": 3.0100334448160537,
+          "difference": -0.33444816053511683
+        },
+        {
+          "pair": 5,
+          "baseline": 2.341137123745819,
+          "candidate": 3.3444816053511706,
+          "difference": 1.0033444816053514
+        },
+        {
+          "pair": 6,
+          "baseline": 1.6722408026755853,
+          "candidate": 1.3377926421404682,
+          "difference": -0.33444816053511706
+        },
+        {
+          "pair": 7,
+          "baseline": 1.6722408026755853,
+          "candidate": 3.0100334448160537,
+          "difference": 1.3377926421404684
+        },
+        {
+          "pair": 8,
+          "baseline": 2.6755852842809364,
+          "candidate": 2.0066889632107023,
+          "difference": -0.6688963210702341
+        },
+        {
+          "pair": 9,
+          "baseline": 2.6755852842809364,
+          "candidate": 1.6722408026755853,
+          "difference": -1.0033444816053512
+        },
+        {
+          "pair": 10,
+          "baseline": 1.0033444816053512,
+          "candidate": 1.6722408026755853,
+          "difference": 0.6688963210702341
+        },
+        {
+          "pair": 11,
+          "baseline": 2.0066889632107023,
+          "candidate": 3.3444816053511706,
+          "difference": 1.3377926421404682
+        },
+        {
+          "pair": 12,
+          "baseline": 4.013377926421405,
+          "candidate": 3.678929765886288,
+          "difference": -0.33444816053511683
+        },
+        {
+          "pair": 13,
+          "baseline": 3.0100334448160537,
+          "candidate": 1.0033444816053512,
+          "difference": -2.006688963210703
+        },
+        {
+          "pair": 14,
+          "baseline": 3.0100334448160537,
+          "candidate": 2.341137123745819,
+          "difference": -0.6688963210702346
+        },
+        {
+          "pair": 15,
+          "baseline": 3.3444816053511706,
+          "candidate": 3.0100334448160537,
+          "difference": -0.33444816053511683
+        }
+      ]
+    },
+    {
+      "name": "combat callback p95",
+      "key": "combat.callbackCpu.p95Ms",
+      "unit": "ms",
+      "pairs": 15,
+      "baselineMedian": 1.400000000372529,
+      "candidateMedian": 1.400000000372529,
+      "medianPairedDifference": 0,
+      "bootstrap95CI": {
+        "low": -0.09999999962747097,
+        "high": 0.10000000149011612,
+        "iterations": 10000
+      },
+      "candidateWins": 6,
+      "ties": 2,
+      "twoSidedSignTestP": 1,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 1.3999999985098839,
+          "candidate": 1.699999999254942,
+          "difference": 0.30000000074505806
+        },
+        {
+          "pair": 2,
+          "baseline": 1.700000001117587,
+          "candidate": 1.5,
+          "difference": -0.2000000011175871
+        },
+        {
+          "pair": 3,
+          "baseline": 1.400000000372529,
+          "candidate": 1.300000000745058,
+          "difference": -0.09999999962747097
+        },
+        {
+          "pair": 4,
+          "baseline": 1.900000000372529,
+          "candidate": 1.900000000372529,
+          "difference": 0
+        },
+        {
+          "pair": 5,
+          "baseline": 1.1000000014901161,
+          "candidate": 1.200000001117587,
+          "difference": 0.09999999962747097
+        },
+        {
+          "pair": 6,
+          "baseline": 1.400000000372529,
+          "candidate": 1.400000000372529,
+          "difference": 0
+        },
+        {
+          "pair": 7,
+          "baseline": 1.300000000745058,
+          "candidate": 1.3999999985098839,
+          "difference": 0.09999999776482582
+        },
+        {
+          "pair": 8,
+          "baseline": 1.200000001117587,
+          "candidate": 1.199999999254942,
+          "difference": -1.862645149230957e-9
+        },
+        {
+          "pair": 9,
+          "baseline": 1.200000001117587,
+          "candidate": 1.3999999985098839,
+          "difference": 0.1999999973922968
+        },
+        {
+          "pair": 10,
+          "baseline": 1.299999998882413,
+          "candidate": 1.400000000372529,
+          "difference": 0.10000000149011612
+        },
+        {
+          "pair": 11,
+          "baseline": 1.5,
+          "candidate": 1.400000000372529,
+          "difference": -0.09999999962747097
+        },
+        {
+          "pair": 12,
+          "baseline": 1.599999999627471,
+          "candidate": 1.5,
+          "difference": -0.09999999962747097
+        },
+        {
+          "pair": 13,
+          "baseline": 1.200000001117587,
+          "candidate": 1.3999999985098839,
+          "difference": 0.1999999973922968
+        },
+        {
+          "pair": 14,
+          "baseline": 1.6000000014901161,
+          "candidate": 1.5,
+          "difference": -0.10000000149011612
+        },
+        {
+          "pair": 15,
+          "baseline": 1.5,
+          "candidate": 1.599999999627471,
+          "difference": 0.09999999962747097
+        }
+      ]
+    },
+    {
+      "name": "combat callback p99",
+      "key": "combat.callbackCpu.p99Ms",
+      "unit": "ms",
+      "pairs": 15,
+      "baselineMedian": 2.5,
+      "candidateMedian": 2.799999998882413,
+      "medianPairedDifference": -0.09999999962747097,
+      "bootstrap95CI": {
+        "low": -0.5,
+        "high": 0.7999999988824129,
+        "iterations": 10000
+      },
+      "candidateWins": 8,
+      "ties": 1,
+      "twoSidedSignTestP": 0.7905273437500012,
+      "pairedValues": [
+        {
+          "pair": 1,
+          "baseline": 2.199999999254942,
+          "candidate": 2.099999999627471,
+          "difference": -0.09999999962747097
+        },
+        {
+          "pair": 2,
+          "baseline": 2.799999998882413,
+          "candidate": 2.299999998882413,
+          "difference": -0.5
+        },
+        {
+          "pair": 3,
+          "baseline": 2.5,
+          "candidate": 3.300000000745058,
+          "difference": 0.8000000007450581
+        },
+        {
+          "pair": 4,
+          "baseline": 3.5,
+          "candidate": 2.200000001117587,
+          "difference": -1.299999998882413
+        },
+        {
+          "pair": 5,
+          "baseline": 1.699999999254942,
+          "candidate": 3.100000001490116,
+          "difference": 1.4000000022351742
+        },
+        {
+          "pair": 6,
+          "baseline": 2,
+          "candidate": 2.799999998882413,
+          "difference": 0.7999999988824129
+        },
+        {
+          "pair": 7,
+          "baseline": 2.099999999627471,
+          "candidate": 2.200000001117587,
+          "difference": 0.10000000149011612
+        },
+        {
+          "pair": 8,
+          "baseline": 2.800000000745058,
+          "candidate": 1.699999999254942,
+          "difference": -1.1000000014901161
+        },
+        {
+          "pair": 9,
+          "baseline": 2.300000000745058,
+          "candidate": 2.799999998882413,
+          "difference": 0.49999999813735485
+        },
+        {
+          "pair": 10,
+          "baseline": 3.5,
+          "candidate": 3.200000001117587,
+          "difference": -0.2999999988824129
+        },
+        {
+          "pair": 11,
+          "baseline": 2.300000000745058,
+          "candidate": 2.099999999627471,
+          "difference": -0.2000000011175871
+        },
+        {
+          "pair": 12,
+          "baseline": 3.200000001117587,
+          "candidate": 2.099999999627471,
+          "difference": -1.1000000014901161
+        },
+        {
+          "pair": 13,
+          "baseline": 1.699999999254942,
+          "candidate": 3.5,
+          "difference": 1.800000000745058
+        },
+        {
+          "pair": 14,
+          "baseline": 3.800000000745058,
+          "candidate": 3.800000000745058,
+          "difference": 0
+        },
+        {
+          "pair": 15,
+          "baseline": 4,
+          "candidate": 2.900000000372529,
+          "difference": -1.099999999627471
+        }
+      ]
+    }
+  ],
+  "sourceFile": "benchmarks/chromium-live-ab-runtime-8a4d859-candidate.json"
+}

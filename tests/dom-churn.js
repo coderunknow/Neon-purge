@@ -39,7 +39,12 @@ function ok(msg) { console.log(`  ok   ${msg}`); }
 console.log('NEON PURGE DOM-churn budget (per combat frame)');
 
 const bundle = loadBundle(process.argv[2]);
-const { perFrame, frames } = measureDomChurn(bundle, { combatFrames: 180 });
+const { perFrame, frames, trackedNestedHudNodes } = measureDomChurn(bundle, { combatFrames: 180 });
+const repeated = measureDomChurn(bundle, { combatFrames: 180 });
+if (JSON.stringify(repeated.perFrame) !== JSON.stringify(perFrame)) fail('repeated fixed-seed DOM counts differ');
+else ok('repeated fixed-seed DOM counts are identical');
+if (!Number.isSafeInteger(trackedNestedHudNodes) || trackedNestedHudNodes < 1) fail('HUD subtree instrumentation missed nested controls');
+else ok(`HUD subtree instrumentation includes ${trackedNestedHudNodes} nested element(s)`);
 
 for (const [key, limit] of Object.entries(BUDGET)) {
   const value = perFrame[key];
