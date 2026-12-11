@@ -83,7 +83,7 @@ together (`padStart` was one character narrower than the widest bucket name).
   flattening as a number (no key collisions) so the gate can enforce it; a snapshot restore
   that keeps the `runId` but rebuilds the arena invalidates the minimap bake; a DPR change at
   identical CSS size invalidates the menu background cache; a mid-frame `die()` zoom reset
-  invalidates the shared transform cache. The suite is now 100 checks, and each of the five
+  invalidates the shared transform cache. The suite is now 101 checks, and each of the five
   was confirmed to fail when its own fix is removed.
 
 ### Benchmarks
@@ -309,12 +309,13 @@ outputs stay equal.
 - New: a boss defeat is recorded against the encounter that actually died, driven
   from a genuine Adventure run; reverting the tagging makes it fail with
   `tagged encounter 2 ... (got 1)` - the exact bug the fix addresses.
-- 100 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
+- 101 unit checks total: 81 before the canvas draw-call budget and pool guards, 88 with
   the pool integrity suite, 93 with the five review follow-ups listed above, and 95
   after the saved-quest restore and reduced-motion regression checks. Quest restore
   normalization and the live browser-statistics analyzer add two checks; paired
   browser-timing precision and quest-UI dirty-update coverage add two more; the
-  language-change quest-label regression adds one.
+  language-change quest-label regression adds one, and the benchmark HP-guard
+  regression adds one.
 
 ### Fixes
 - The Adventure boss-spawn countdown (`startBossWave`'s 1.4s timer) is now

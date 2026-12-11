@@ -1,4 +1,7 @@
 const NEAREST_ENEMY_RADIUS=1200;
+// Enemy separation consumes each query synchronously and never nests another
+// gridQuery; reuse this output array to avoid one allocation per enemy/frame.
+const __npEnemySeparationNeighbors=[];
 function startSmoothPushOut(){
   const r=player.r;let insideWall=null;
   for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h){insideWall=w;break;}}
@@ -445,7 +448,7 @@ function update(dt){
     // Giảm hệ số đẩy khi enemy đã áp sát player để tránh hiệu ứng "xoay vòng tròn"
     // quanh player do nhiều enemy cùng đẩy lẫn nhau.
     if(!(e.dive&&e.under)&&e.type!=='boss'&&isOnScreen(e,240)){
-      const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR);
+      const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR,__npEnemySeparationNeighbors);
       const nearPlayer=dToP<(e.r+player.r+40);
       const sepMul=nearPlayer?0.12:0.3;
       for(const o of neighbors){if(o===e||o.dive&&o.under||o.type==='boss')continue;

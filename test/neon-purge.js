@@ -1164,6 +1164,8 @@ test('spatial grid indexes every live enemy exactly once', () => {
   advance(4000, 50);
   const info = win.__npQA.getCellInfo();
   assert(info.CELL > 0 && info.cells > 0, 'grid dimensions exposed');
+  // Multiple update/rebuild cycles have moved enemies across cells; stale touched
+  // heads would show up as duplicate or missing entries in this integrity check.
   const integrity = win.__npQA.checkGridIntegrity();
   assert(integrity.alive > 0, 'grid test needs at least one live enemy, got ' + integrity.alive);
   assert(integrity.dupes === 0, 'no enemy is inserted twice, got ' + integrity.dupes);
@@ -1187,9 +1189,15 @@ test('gridQuery never drops entities inside the search radius', () => {
   const all = win.__npQA.gridQueryLen(pl.x, pl.y, 4000);
   const alive = win.__npQA.checkGridIntegrity().alive;
   assert(all >= alive, `huge-radius query returns all live enemies (${all} >= ${alive})`);
-  // A tiny radius must not return more than a huge one.
+  // A reusable output buffer is cleared before filling, even when it arrived with stale records.
+  const scratch = [{}];
+  assert(win.__npQA.gridQueryInto(pl.x, pl.y, 4000, scratch) === scratch, 'grid query returns the supplied scratch buffer');
+  assert(scratch.length === all, 'scratch query replaces stale contents and returns every live enemy');
+  // Reusing the same buffer for a narrower query must discard the prior broad results.
   const tiny = win.__npQA.gridQueryLen(pl.x, pl.y, 10);
   assert(tiny <= all, 'small radius returns a subset');
+  assert(win.__npQA.gridQueryInto(pl.x, pl.y, 10, scratch) === scratch, 'the scratch buffer is reused');
+  assert(scratch.length === tiny, `reused query clears old results (${scratch.length} === ${tiny})`);
   // Queries centred outside the world must still clamp into the grid, not throw.
   assert(win.__npQA.gridQueryLen(-5000, -5000, 900) >= 0, 'out-of-world query is safe');
   assert(win.__npQA.gridQueryLen(99999, 99999, 900) >= 0, 'far out-of-world query is safe');
@@ -3047,6 +3055,27 @@ test('browser benchmark pairing tolerates representation noise without overflowi
 //     save/restore op COUNT and was overwritten with the game-state STRING, which
 //     made the gate skip the state budget it documents. Found in review.
 // ---------------------------------------------------------------------------
+test('live benchmark setup raises the HP cap before guarded health', () => {
+  const { prepareInvulnerablePlayer } = require('../scripts/lib/benchmark-workload');
+  let hpValue = 100;
+  const player = { maxHp: 100 };
+  Object.defineProperty(player, 'hp', {
+    get() { return hpValue; },
+    set(value) {
+      if (!Number.isFinite(value)) return;
+      if (player.maxHp && value > player.maxHp * 1.5) value = player.maxHp;
+      hpValue = value;
+    },
+  });
+  const prepared = prepareInvulnerablePlayer({ getPlayer: () => player });
+  assert(prepared === player, 'the helper returns the active player');
+  assert(player.maxHp === 100000000, 'the benchmark HP cap is raised');
+  assert(player.hp === player.maxHp, 'the guard permits full benchmark health after the cap is raised');
+  const browserBench = fs.readFileSync(path.join(REPO, 'scripts/browser-bench.js'), 'utf8');
+  assert(browserBench.includes("require('./lib/benchmark-workload')"), 'the browser harness imports the tested workload helper');
+  assert(browserBench.includes('prepareInvulnerablePlayer.toString()'), 'the browser harness executes the tested helper in-page');
+});
+
 test('an absent seed leaves the platform PRNG alone', () => {
   const H = require('../scripts/lib/harness');
   const bundle = H.loadBundle(HTML_PATH);

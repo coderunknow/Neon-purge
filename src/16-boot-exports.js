@@ -659,6 +659,7 @@ try {
       checkGridIntegrity(){const listed=new Set();let entries=0,dupes=0;for(let i=0;i<spatialGrid.length;i++){let e=spatialGrid[i];while(e){entries++;if(listed.has(e))dupes++;listed.add(e);e=e._gnext;}}const alive=(enemies||[]).filter(function(e){return e&&e.hp>0&&!(e.dive&&e.under);});return {entries:entries,unique:listed.size,dupes:dupes,alive:alive.length,missing:alive.filter(function(e){return !listed.has(e);}).length};},
       getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
       gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
+      gridQueryInto(x,y,r,out){return gridQuery(x,y,r,out);},
       // Test/bench hook: kill the player through the real damage path so the
       // death screen can be exercised without simulating combat.
       finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},

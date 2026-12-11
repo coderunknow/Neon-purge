@@ -15,6 +15,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 const { execFileSync } = require('node:child_process');
 const { normalizeDifference, signTestP, TIE_TOLERANCE } = require('./lib/paired-stats');
+const { prepareInvulnerablePlayer } = require('./lib/benchmark-workload');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULTS = {
@@ -469,14 +470,11 @@ async function measureOne(bundleIndex, label, args, baseURL) {
       throw new Error(`hard Classic run did not reach a stable playable state: ${JSON.stringify(entrySetup)}`);
     }
 
-    await page.evaluate(() => {
+    await page.evaluate(`(() => {
       const qa = window.__npQA;
-      const player = qa.getPlayer();
-      if (!player) throw new Error('player missing from active run');
-      player.hp = Math.max(player.hp, 100000000);
-      player.maxHp = Math.max(player.maxHp, 100000000);
+      (${prepareInvulnerablePlayer.toString()})(qa);
       qa.setWeather('rain');
-    });
+    })()`);
     let enemyRampFrames = null, enemyRampMs = 0, enemySpawnMethod = args.mode === 'live' ? 'natural in-game spawn' : 'natural fixed-step';
     if (args.mode === 'live') {
       const rampStart = Date.now();

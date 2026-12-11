@@ -3537,13 +3537,16 @@ const sin=Math.sin,cos=Math.cos,sqrt=Math.sqrt,abs=Math.abs,min=Math.min,max=Mat
 const CELL=192;
 const GRID_W=Math.ceil(3200/CELL)+1;
 const spatialGrid=new Array(GRID_W*GRID_W);
-function clearGrid(){for(let i=0;i<spatialGrid.length;i++)spatialGrid[i]=null;}
+const __npOccupiedGridCells=[];
+// Only occupied cells can hold chains. Clear the previous rebuild's touched
+// cells instead of writing null into the full 324-cell grid on every frame.
+function clearGrid(){for(let i=0;i<__npOccupiedGridCells.length;i++)spatialGrid[__npOccupiedGridCells[i]]=null;__npOccupiedGridCells.length=0;}
 function gridKey(x,y){const gx=clamp((x/CELL)|0,0,GRID_W-1),gy=clamp((y/CELL)|0,0,GRID_W-1);return gy*GRID_W+gx;}
-function gridInsert(e){const k=gridKey(e.x,e.y);e._gnext=spatialGrid[k];spatialGrid[k]=e;}
-function gridQuery(x,y,r){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
+function gridInsert(e){const k=gridKey(e.x,e.y);if(spatialGrid[k]==null)__npOccupiedGridCells.push(k);e._gnext=spatialGrid[k];spatialGrid[k]=e;}
+function gridQuery(x,y,r,out){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
   x0=Math.max(0,x0);x1=Math.min(GRID_W-1,x1);y0=Math.max(0,y0);y1=Math.min(GRID_W-1,y1);
-  const result=[];
+  const result=out||[];result.length=0;
   for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){let e=spatialGrid[gy*GRID_W+gx];while(e){result.push(e);e=e._gnext;}}return result;}
 function gridForEach(x,y,r,fn){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
@@ -6750,6 +6753,9 @@ function doReroll(){
   floatText(player.x,player.y-30,'REROLLED · GOLD -'+cost,'#ffd000',false);
 }
 const NEAREST_ENEMY_RADIUS=1200;
+// Enemy separation consumes each query synchronously and never nests another
+// gridQuery; reuse this output array to avoid one allocation per enemy/frame.
+const __npEnemySeparationNeighbors=[];
 function startSmoothPushOut(){
   const r=player.r;let insideWall=null;
   for(const w of walls){if(player.x>w.x&&player.x<w.x+w.w&&player.y>w.y&&player.y<w.y+w.h){insideWall=w;break;}}
@@ -7196,7 +7202,7 @@ function update(dt){
     // Giảm hệ số đẩy khi enemy đã áp sát player để tránh hiệu ứng "xoay vòng tròn"
     // quanh player do nhiều enemy cùng đẩy lẫn nhau.
     if(!(e.dive&&e.under)&&e.type!=='boss'&&isOnScreen(e,240)){
-      const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR);
+      const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR,__npEnemySeparationNeighbors);
       const nearPlayer=dToP<(e.r+player.r+40);
       const sepMul=nearPlayer?0.12:0.3;
       for(const o of neighbors){if(o===e||o.dive&&o.under||o.type==='boss')continue;
@@ -10838,6 +10844,7 @@ try {
       checkGridIntegrity(){const listed=new Set();let entries=0,dupes=0;for(let i=0;i<spatialGrid.length;i++){let e=spatialGrid[i];while(e){entries++;if(listed.has(e))dupes++;listed.add(e);e=e._gnext;}}const alive=(enemies||[]).filter(function(e){return e&&e.hp>0&&!(e.dive&&e.under);});return {entries:entries,unique:listed.size,dupes:dupes,alive:alive.length,missing:alive.filter(function(e){return !listed.has(e);}).length};},
       getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
       gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
+      gridQueryInto(x,y,r,out){return gridQuery(x,y,r,out);},
       // Test/bench hook: kill the player through the real damage path so the
       // death screen can be exercised without simulating combat.
       finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},
