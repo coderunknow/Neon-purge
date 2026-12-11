@@ -215,6 +215,130 @@ performance result. All 120 runs had zero uncaught page errors and zero local re
 failures; each had one console error for the network-isolated CrazyGames SDK script
 (`ERR_FAILED`). Fixed render counts and the active `0/3` quest probe were validated.
 
+### Sahara dune-wave hoist — `8bbba4d` → `504b128` (15-pair Chromium)
+
+The renderer caches the x/world-x samples and evaluates each dune layer's two sine
+waves once per x, outside the repeated row paths. The unit regression compares every
+emitted path command and coordinate with the old formula, and asserts exactly two sine
+calls per x/layer. This reduces arithmetic in the Sahara renderer; it is not a change to
+other maps or a claim about display FPS.
+
+The exact pre-change bundle was frozen at commit
+`8bbba4ddf5e0d9f5ef182061707af9a853b80463`, raw `index.html` SHA-256
+`15893f41a010bdcf515fe21075480de322e70e2922b3d7a66f0d1fc8778a8587`, served bundle
+SHA-256 `904f9df869e97cc078217d1171bfeae56f30857f97d5d8c89cdc75613937d489`. The candidate
+is `504b128070e4983714e9810e8b87563a5cdc3d93`, raw `index.html` SHA-256
+`9aac0d4283dbaf0b9507d774b16bb6165f3179e999d217e92b5c17ee97fa96e8`, served bundle
+SHA-256 `51aedc252e525c62d175f953ccb7a2d7447d7a6c18740548a22cb3d762f8bc4b`.
+The six reports are:
+
+- Pre-change A/A controls: `chromium-fixed-aa-audit-sahara-8bbba4d.json`,
+  `chromium-live-aa-audit-sahara-8bbba4d.json`.
+- A/B: `chromium-fixed-ab-audit-sahara-8bbba4d-504b128.json`,
+  `chromium-live-ab-audit-sahara-8bbba4d-504b128.json`.
+- Candidate same-source A/A controls:
+  `chromium-fixed-aa-audit-sahara-504b128.json`,
+  `chromium-live-aa-audit-sahara-504b128.json`.
+
+All used 15 interleaved fresh-Chromium pairs; seed `20261210`; 1280×720/DPR 1;
+normal Adventure on Sahara; GFX 2; 60 FPS; reduced motion off; shake on; auto-fire off;
+rain; first boss after at least 12 normal enemies (13 total); the active combo-quest
+probe at 1/3 with zero progress; 60 menu warmup + 180 measured frames; and 1,000 ms
+combat warmup + 300 measured frames. Both arms use the same 100M player health override.
+Fixed mode uses virtual 60 Hz timestamps and measures callback CPU; live mode uses native
+rAF and records callback CPU as secondary data. Environment: Node `v22.22.3`, headless
+Chromium `158.0.8127.0`, Intel Xeon @ 2.60 GHz, 2 logical cores, Linux `6.1.158+ x64`;
+SwiftShader/headless sandbox behavior only. The A/B arms recorded zero uncaught page
+errors and zero local request failures; each had one expected network-isolated
+CrazyGames SDK `ERR_FAILED` console message. Fixed render counts and the active `0/3`
+probe passed validation.
+
+#### Best verified pre-change values
+
+These are minima and medians from the **baseline arm** of the pre-change 15-pair A/A
+reports above. They were recoverable in the frozen reports but were not transcribed into
+a gate table before implementation. They describe the measured workload; minima are
+not thresholds and must not be compared to candidate medians.
+
+| Mode | Phase / metric | Best baseline run | Baseline median |
+|---|---|---:|---:|
+| Fixed | Menu callback mean | 0.063889 ms | 0.068333 ms |
+| Fixed | Menu callback p95 | 0.100000 ms | 0.200000 ms |
+| Fixed | Menu callback p99 | 0.300000 ms | 0.400000 ms |
+| Fixed | Combat callback mean | 0.944333 ms | 1.052000 ms |
+| Fixed | Combat callback p95 | 1.200000 ms | 1.500000 ms |
+| Fixed | Combat callback p99 | 1.900000 ms | 4.900000 ms |
+| Live | Menu callback mean | 0.133889 ms | 0.189444 ms |
+| Live | Menu callback p95 | 0.300000 ms | 0.400000 ms |
+| Live | Menu callback p99 | 0.300000 ms | 0.500000 ms |
+| Live | Menu rAF interval mean | 16.665363 ms | 16.665922 ms |
+| Live | Menu rAF interval p95 / p99 | 16.700000 / 16.800000 ms | 16.800000 / 16.800000 ms |
+| Live | Menu intervals >17 / >33.3 ms | 0 / 0 % | 0 / 0 % |
+| Live | Combat callback mean | 1.095000 ms | 1.189000 ms |
+| Live | Combat callback p95 | 1.800000 ms | 2.100000 ms |
+| Live | Combat callback p99 | 2.700000 ms | 4.300000 ms |
+| Live | Combat rAF interval mean | 19.508361 ms | 19.954515 ms |
+| Live | Combat rAF interval p95 / p99 | 33.400000 / 33.400000 ms | 33.400000 / 33.400000 ms |
+| Live | Combat intervals >17 / >33.3 ms | 16.387960 / 6.020067 % | 19.063545 / 7.357860 % |
+
+The separate `benchmarks/jsdom-audit-baseline-8bbba4d.json` is the same frozen commit,
+but it measures Hard Classic in jsdom, not Adventure/Sahara, so it is not comparable
+evidence for the dune optimization. Its recorded best-of-15 values are boot `465.871625`
+ms, menu mean `0.1487318` ms, combat mean/p95/p99 `0.296626915 / 0.565443 / 1.185559`
+ms, cycle mean `14.947001733` ms, and heap growth `−3.164322` MB. The negative heap
+minimum is GC-sensitive, not an improvement or a target.
+
+#### Comparison and gate outcome
+
+Fixed A/B callback mean improved by `−0.3240 ms` (paired 95% bootstrap CI
+`−0.3767…−0.2550`; 15/15 wins; sign-test `p=0.000061`); p95 improved by `−0.3000 ms`
+(CI `−0.6000…−0.2000`; 15/15 wins; `p=0.000061`). The p99 difference was not
+significant (`0.0000 ms`; CI `−1.2000…+0.8000`; `p=1.0000`). The post-change fixed A/A
+was quiet for mean (`−0.0060 ms`, CI `−0.0173…+0.0107`, `p=0.6072`) and p95
+(approximately zero, CI `−0.1000…+0.1000`, `p=1.0000`). The pre-change Sahara fixed A/A
+was also inconclusive (mean `+0.0157 ms`, CI `−0.0033…+0.0780`, `p=0.1185`). This is
+strong evidence of lower **fixed-step Sahara callback cost** in this sandbox workload;
+mean and p95 are related summaries of the same callback samples, not independent
+replications.
+
+For live A/B, the harness's primary native-rAF interval mean was `−0.2789 ms` (CI
+`−0.4458…−0.1114`), but the paired sign test was not significant (`11/15` wins,
+`p=0.1185`). The frame-pacing tails showed no observed worsening: combat rAF p95/p99
+medians stayed `33.4/33.4 ms`; the `>17 ms` share changed `−1.3378` percentage points
+(CI `−3.0100…+1.3378`, `p=0.1185`), and the `>33.3 ms` share changed `−1.0033` points
+(CI `−2.0067…+1.6722`, `p=0.5811`). These intervals do not establish a live cadence
+gain or prove equivalence. The live callback p95 secondary metric improved in A/B
+(`−0.3000 ms`, CI `−0.5000…−0.2000`, `14/15` wins, `p=0.0001`), but candidate same-source
+A/A also produced a nominally significant `−0.2000 ms` callback-p95 shift (CI
+`−0.3000…−0.1000`, `p=0.0225`). That A/A result demonstrates order/timing sensitivity;
+do not attribute the live callback-tail A/B result to the code change.
+
+**Sequencing limitation:** no task-specific primary metric or numerical boundary for a
+“material” frame-pacing-tail regression was written down before this optimization. The
+harness had mode-level definitions (fixed callback CPU; live native-rAF intervals), but
+those do not retroactively preregister which one governs this task. Do not select the
+fixed metric after seeing it improve and present it as predeclared. Accordingly, no
+overall speedup is claimed and the strict predeclared-primary gate is not demonstrated.
+The defensible result is a fixed-step Sahara callback-cost reduction with preserved path
+coordinates; live cadence improvement remains unproven. The next optimization must
+record its primary metric and tail non-inferiority boundary before implementation.
+
+Reproduce by freezing the exact baseline first, then running the same workload on both
+sources (set `NP_CHROMIUM_EXECUTABLE` to the local Chromium 158 executable):
+
+```bash
+git show 8bbba4ddf5e0d9f5ef182061707af9a853b80463:index.html > /tmp/neon-purge-sahara-baseline.html
+for mode in fixed live; do
+  node scripts/browser-bench.js --mode "$mode" --ab \
+    /tmp/neon-purge-sahara-baseline.html index.html --adventure-map sahara \
+    --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 12 \
+    --scene-warmup-ms 1000 --combo-quest-probe --seed 20261210 \
+    --baseline-commit 8bbba4ddf5e0d9f5ef182061707af9a853b80463 \
+    --candidate-commit 504b128070e4983714e9810e8b87563a5cdc3d93 \
+    --json "benchmarks/chromium-${mode}-ab-audit-sahara-8bbba4d-504b128.json"
+done
+```
+
 ### Historical comparison: `53eb6e1` → `207ba36`
 
 The following metrics and reproduction commands are specific to this earlier source
