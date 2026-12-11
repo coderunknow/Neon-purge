@@ -136,6 +136,14 @@ checksum was not archived, so bit-level executable identity cannot be establishe
 These are headless SwiftShader results, not desktop FPS. The data do not support a
 runtime speed claim or justify further hot-path optimization.
 
+Measurement correction: the archived live reports in this follow-up and the first
+`f53d55d` A/A controls read the callback end timestamp after checking adaptive quality,
+so their `callbackCpu` samples include that benchmark-only quality snapshot. Both arms
+used the same wrapper; no differential bias is established, but these are not pure
+callback-duration samples. The harness now reads the end timestamp immediately after the
+game-loop callback and before the quality check; corrected current-head controls are
+reported separately below. Existing JSON remains unchanged as historical raw evidence.
+
 The opt-in `--combo-quest-probe` prepares a side quest requiring 3 and arms combo
 count 1 with a sample-sized timer immediately before the timed combat window, so every
 sampled active-combo frame should leave progress at `0/3`. It records and validates the
@@ -143,17 +151,23 @@ actual count/timer and quest text at both capture boundaries; an expired or inac
 probe is rejected. Controls (including the combo-state reader) are injected only inside
 the `__npQA` test API when absent, and the JSON records both raw source HTML and served
 bundle SHA-256 values. This is an isolated synthetic workload, not an estimate of normal
-combo frequency. A/B deltas are candidate minus baseline; lower is better. The earlier
-`53eb6e1-working` reports recorded callback-cost reductions using the prior harness, but
-the latest exact-source replay with the hardened harness is the primary comparison:
-fixed combat callback mean was −0.0680 ms (95% CI −0.0923…+0.0007; p=0.3018), so it is
-not a detectable fixed-mode change. In live mode the secondary callback p95 was −0.2 ms
-(95% CI −0.3…−0.1; p=0.0225, unadjusted across reported metrics), while callback p99
-was inconclusive and native rAF p95/p99 medians did not move. Treat this as a narrow,
-workload-specific callback-cost signal only, not an FPS or physical-desktop improvement.
+combo frequency.
 
-Reproduce the latest exact-source comparison (frozen parent `53eb6e1` vs candidate
-`207ba36`) with the current hardened harness:
+### Historical comparison: `53eb6e1` → `207ba36`
+
+The following metrics and reproduction commands are specific to this earlier source
+comparison, not the current audit baseline or final candidate. A/B deltas are candidate
+minus baseline; lower is better. The historical exact-source replay with the hardened
+harness reported fixed combat callback mean −0.0680 ms (95% CI −0.0923…+0.0007;
+p=0.3018), so it is not a detectable fixed-mode change. In live mode the secondary
+callback p95 was −0.2 ms (95% CI −0.3…−0.1; p=0.0225, unadjusted across reported
+metrics), while callback p99 was inconclusive and native rAF p95/p99 medians did not
+move. The archived live callback samples include the quality-snapshot timing described
+above. Treat this as a historical, workload-specific callback-cost signal only, not an
+FPS or physical-desktop improvement.
+
+Reproduce this historical exact-source comparison (frozen parent `53eb6e1` vs candidate
+`207ba36`) with the hardened harness:
 
 ```bash
 git show 53eb6e1dd470969aedc6df41c37970421125a34d:index.html > /tmp/neon-purge-baseline-53eb6e1.html
@@ -170,24 +184,25 @@ done
 ```
 
 The matching A/A reports (`chromium-*-aa-combo-quest-207ba36-working.json`) were run
-first with the same current bundle and config. The `53eb6e1-working` JSONs preserve the
-original raw measurements; changes to the probe timing/validation can alter measurement
-noise even with the same game bundle. Reports record both raw source and served bundle
-hashes, and inject probe controls only in memory. The latest replay's raw HTML hashes
-are `29ad694ba98b16f60470e1304cf3646c76ca0268a7ea49b917cf146e39fece67` (baseline) and
+first with the same candidate bundle and config. The `53eb6e1-working` JSONs preserve
+the original raw measurements; changes to the probe timing/validation can alter
+measurement noise even with the same game bundle. Reports record both raw source and
+served bundle hashes, and inject probe controls only in memory. This replay's raw HTML
+hashes are `29ad694ba98b16f60470e1304cf3646c76ca0268a7ea49b917cf146e39fece67` (baseline) and
 `154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff` (candidate); served
 bundle hashes are `81c0ab491ae9217f2012fe9e8e2d7d2653ffe14534e515d13d264949a6389c83` and
 `2adfcdb43b433155c81edf8bf2d9f05410f24e49735713a7c6e09ab3fe0b9ff2`, respectively.
 
-The post-review locale-refresh follow-up used `a397bba` as the exact parent and the
-current `index.html` as the candidate. Its frozen input SHA-256 values are
+### Historical locale-refresh replay: `a397bba` → `207ba36`
+
+This earlier follow-up used `a397bba` as the exact parent and the then-current candidate
+bundle. Its frozen input SHA-256 values are
 `9a50b3bcc4c2269dd4575e3b4d76293850d772874f15ae09c9cfce2271edcdb5` (baseline) and
 `154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff` (candidate).
 The updated harness's served hashes are `b42a49a3ff9f94212ed8bc171ec650a3ddbc5c397e04ca25dd0578c963a123e7`
 and `2adfcdb43b433155c81edf8bf2d9f05410f24e49735713a7c6e09ab3fe0b9ff2`, respectively.
-This locale-refresh-only A/B showed no detectable change. For the combined final
-candidate versus the frozen pre-optimization source, use the latest hardened-harness
-replay above rather than selecting the earlier, more favorable callback estimates.
+This locale-refresh-only A/B showed no detectable change; it predates the current audit
+baseline and is retained as historical evidence only.
 
 The expired-timer edge case is covered by a fixed-mode smoke with
 `--scene-warmup-ms 61000 --combat-frames 3 --combo-quest-probe`; the harness arms the

@@ -210,8 +210,10 @@ function initScript(seed, gfx, mode) {
           let callbackError = null;
           try { callback(ts); } catch (error) { callbackError = error; }
           if (collecting) {
+            const callbackEnded = performance.now();
+            const callbackDurationMs = callbackEnded - started;
             if (window.__npQA && window.__npQA.getQuality().lowQuality) lowQualityActivatedDuringCapture = true;
-            loopCpuMs.push(performance.now() - started);
+            loopCpuMs.push(callbackDurationMs);
             rAFIntervalMs.push(previousTs === null ? NaN : ts - previousTs);
             previousTs = ts;
             if (callbackError) finish(new Error('game-loop callback threw during live frame capture: ' + callbackError));
@@ -495,7 +497,7 @@ async function measureOne(bundleIndex, label, args, baseURL) {
         if (typeof qa.setComboQuestProbe !== 'function' || typeof qa.setComboState !== 'function' || typeof qa.getComboState !== 'function') {
           throw new Error('the target does not expose combo-quest probe controls');
         }
-        comboQuestProbe = { prepared: true, armedAt: 'measurement boundary', questTotal: 3, expectedQuestProgress: 0 };
+        comboQuestProbe = { controlsAvailable: true, prepareAndArmAt: 'measurement boundary', questTotal: 3, expectedProgressAfterArm: 0 };
       }
       return {
         state: qa.getState(),
@@ -904,4 +906,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS };
+module.exports = { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS };

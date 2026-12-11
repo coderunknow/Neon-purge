@@ -2899,8 +2899,24 @@ test('live browser benchmark statistics keep units and paired-run semantics', ()
 test('browser benchmark pairing tolerates representation noise without overflowing sign tests', () => {
   const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
   const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
-  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
   assert(TIE_TOLERANCE === 1e-9, 'paired comparisons use the documented 1e-9 ms tolerance');
+  const liveScript = initScript(20261210, 2, 'live');
+  const wrapperStart = liveScript.indexOf('window.requestAnimationFrame = function measuredGameRAF');
+  const wrapperEnd = liveScript.indexOf('window.__npBrowserPerf = {', wrapperStart);
+  const liveWrapper = liveScript.slice(wrapperStart, wrapperEnd);
+  const startedAt = liveWrapper.indexOf('const started = performance.now();');
+  const callbackAt = liveWrapper.indexOf('try { callback(ts); }');
+  const endedAt = liveWrapper.indexOf('const callbackEnded = performance.now();');
+  const durationAt = liveWrapper.indexOf('const callbackDurationMs = callbackEnded - started;');
+  const qualityAt = liveWrapper.indexOf('getQuality().lowQuality');
+  const sampleAt = liveWrapper.indexOf('loopCpuMs.push(callbackDurationMs)');
+  assert(startedAt >= 0 && startedAt < callbackAt && callbackAt < endedAt && endedAt < durationAt && durationAt < qualityAt && qualityAt < sampleAt, 'live callback timing ends before the out-of-callback quality snapshot');
+  const browserBenchSource = require('node:fs').readFileSync(require.resolve('../scripts/browser-bench'), 'utf8');
+  const sceneSetupStart = browserBenchSource.indexOf('const sceneSetup = await page.evaluate');
+  const sceneSetupEnd = browserBenchSource.indexOf('if (sceneSetup.state !==', sceneSetupStart);
+  const sceneSetupSource = browserBenchSource.slice(sceneSetupStart, sceneSetupEnd);
+  assert(sceneSetupSource.includes('controlsAvailable: true') && sceneSetupSource.includes('prepareAndArmAt:') && !sceneSetupSource.includes('prepared: true'), 'setup metadata distinguishes available probe controls from later preparation/arming');
   assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
   assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
   const balanced = Array.from({ length: 1024 }, (_, index) => index < 512 ? -1 : 1);
@@ -3059,21 +3075,33 @@ test('a rebuilt arena invalidates the minimap bake even under the same runId', (
   assert(after.arenaVersion === before.arenaVersion + 1, 'buildWalls() must bump the arena version, got ' + before.arenaVersion + ' -> ' + after.arenaVersion);
   assert(after.key !== before.key, 'a different arena must never reuse the previous bake: ' + before.key);
 
-  // The wall COUNT is not fixed by the generator (38 vs 37 here), so one restore is not
-  // automatically the case that used to collide. Keep restoring until an arena with the
-  // SAME count but DIFFERENT geometry shows up — that is exactly the combination the old
-  // key could not distinguish — and require that it happened, so this test cannot pass by
-  // luck of a count change.
+  // Randomly skipped obstacles made the old 3-of-24 threshold depend on ambient
+  // Math.random. Use distinct deterministic streams constrained to [0.03, 0.31):
+  // both obstacle coordinates stay outside the center exclusion circle, so all 35
+  // obstacles are retained (39 walls) while their layouts still vary. Restore the real
+  // PRNG even if an assertion throws so later tests are isolated.
   let sameCountRebuilds = 0;
-  for (let attempt = 0; attempt < 24 && sameCountRebuilds < 3; attempt++) {
-    const base = win.__npMinimapBakeInfo();
-    q.restore(q.snapshot());
-    const next = win.__npMinimapBakeInfo();
-    if (next.walls !== base.walls || next.geo === base.geo) continue; // not the collision shape
-    sameCountRebuilds++;
-    assert(next.runId === base.runId, 'same runId across the rebuild');
-    assert(next.key !== base.key, 'same runId + same wall count + different arena reused the old bake: ' + base.key);
-    assert(next.arenaVersion === base.arenaVersion + 1, 'the version advances on every rebuild');
+  const originalRandom = win.Math.random;
+  try {
+    for (let attempt = 0; attempt < 8 && sameCountRebuilds < 3; attempt++) {
+      const base = win.__npMinimapBakeInfo();
+      let randomState = (0x6d2b79f5 + attempt * 0x9e3779b9) >>> 0;
+      win.Math.random = () => {
+        randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+        return 0.03 + (randomState / 0x100000000) * 0.28;
+      };
+      const saved = q.snapshot();
+      assert(saved && q.restore(saved), 'same-run snapshot restores during deterministic geometry check');
+      win.Math.random = originalRandom;
+      const next = win.__npMinimapBakeInfo();
+      if (next.walls !== base.walls || next.geo === base.geo) continue; // not the collision shape
+      sameCountRebuilds++;
+      assert(next.runId === base.runId, 'same runId across the rebuild');
+      assert(next.key !== base.key, 'same runId + same wall count + different arena reused the old bake: ' + base.key);
+      assert(next.arenaVersion === base.arenaVersion + 1, 'the version advances on every rebuild');
+    }
+  } finally {
+    win.Math.random = originalRandom;
   }
   assert(sameCountRebuilds >= 3, 'exercised the same-count rebuild case at least 3 times, got ' + sameCountRebuilds);
 });

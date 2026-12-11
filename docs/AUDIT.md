@@ -191,6 +191,40 @@ preserve the saved-run, quest, mobile-input, rendering, lifecycle and accessibil
 regressions and show a candidate-minus-frozen-baseline result; no speed claim is
 pre-authorized.
 
+## 3g. Continuation — deterministic regression and benchmark validity (2026-12-11 UTC)
+
+The current-head failure in 3f was a real test-reliability defect, not a minimap runtime
+failure. The prior test required three random same-wall-count layouts in 24 restores but
+observed only two. It now feeds each restore a distinct deterministic PRNG stream whose
+wall coordinates stay outside the generator's central exclusion circle; this guarantees
+all 35 obstacles are retained while producing varied geometry. Assertions still require
+the same restored `runId`, equal wall count, different geometry, a changed cache key, and
+one `arenaVersion` increment. The original `Math.random` is restored in `finally`.
+
+Review of the browser benchmark found that the live callback duration was read after a
+`getQuality()` snapshot. The capture now reads its end timestamp immediately after the
+game-loop callback and then performs the quality check. A regression inspects the emitted
+live-init script order. The scene-setup JSON also now records that probe controls are
+available and that preparation/arming is planned for the measurement boundary, rather
+than claiming the quest is already prepared. Existing archived reports are not rewritten:
+the old live `callbackCpu` values include that same quality-snapshot work in both arms,
+with no demonstrated differential bias; `BENCHMARK.md` labels this limitation and
+separates the historical `53eb6e1`→`207ba36` replay from the newer comparisons.
+
+No runtime optimization was made in this continuation. The frozen fixed/live A/A controls
+show only run-to-run variation and do not establish a candidate performance gain; the
+existing DOM-churn and canvas-op gates remain exact-work proxies, not presented FPS. Keep
+all performance claims bounded by the corrected, same-harness evidence below.
+
+Local verification after the test and harness edits: ten consecutive complete unit-suite
+runs passed at 100/100 each; `npm run ci` passed (lint, browser-benchmark syntax, source
+sync, smoke 9/9, unit 100/100, DOM-churn, canvas-op, benchmark gate, build and version),
+`npm run audit` found zero vulnerabilities, and local Chromium E2E passed 9/9. The E2E
+used the available temporary Chromium 158 executable with Playwright video disabled
+because the sandbox lacks ffmpeg; it covers only the Chromium project locally. The six-
+project GitHub matrix and fresh CodeRabbit review remain to be refreshed on the pushed
+head before merge.
+
 ## 4. Blockers and open items
 
 1. **GitHub Pages is off by owner decision; this is not a CI blocker.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` now reports the disabled state and skips deployment, so the workflow stays green. Enable Pages only if the owner later chooses it. See docs/PAGES_RECOVERY.md.
