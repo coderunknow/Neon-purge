@@ -46,7 +46,7 @@ desktop FPS or frame-time target:
 | `benchmarks/chromium-fixed-ab-combo-quest-a397bba-working.json` | 15-pair fixed A/B: exact parent `a397bba` vs locale-refresh candidate | Combat callback-mean paired median +0.0073 ms (95% CI −0.0093…+0.0493, p=1); no detectable change in this follow-up. |
 | `benchmarks/chromium-live-aa-combo-quest-a397bba-working.json` | 15-pair live A/A at the final candidate bundle | Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms; callback tails showed no A/A signal. |
 | `benchmarks/chromium-live-ab-combo-quest-a397bba-working.json` | 15-pair live A/B: exact parent `a397bba` vs locale-refresh candidate | Combat rAF p95/p99 medians remained 33.3/33.4 ms. Callback p95 was −0.1 ms (95% CI −0.2…0.0, p=0.0923); p99 was inconclusive. No detectable cadence change. |
-| `benchmarks/chromium-fixed-aa-combo-quest-207ba36-working.json` | 15-pair fixed A/A using final candidate bundle | Combat callback-mean paired median +0.0103 ms (95% bootstrap CI −0.0220…+0.0233; sign-test p=0.6072), no combat A/A signal. Menu callback-mean paired median shifted +0.0117 ms (archived 10,000-draw bootstrap CI +0.0028…+0.0239; exact size-15 bootstrap over all 15^15 resamples gives [0…+0.0328]; sign-test p=0.0574). The matching A/B menu shift was +0.0039 ms (archived CI +0.0011…+0.0139; p=0.1185); the menu A/A variation cautions against attributing that smaller shift to the change. |
+| `benchmarks/chromium-fixed-aa-combo-quest-207ba36-working.json` | 15-pair fixed A/A using final candidate bundle | Combat callback-mean paired median +0.0103 ms (95% bootstrap CI −0.0220…+0.0233; sign-test p=0.6072), no combat A/A signal. Menu callback-mean paired median shifted +0.0117 ms (archived 10,000-draw percentile CI for the resampled median +0.0028…+0.0239; exact median-statistic percentile interval over all 15^15 resamples [0…+0.0328]). A separate exact bootstrap for the resampled mean gives +0.0078…+0.0266 ms; that interval uses a different statistic, not the reported median estimate. Sign-test p=0.0574. The matching A/B menu shift was +0.0039 ms (archived CI +0.0011…+0.0139; p=0.1185); the menu A/A variation cautions against attributing that smaller shift to the change. |
 | `benchmarks/chromium-fixed-ab-combo-quest-207ba36-working.json` | 15-pair fixed A/B: exact frozen parent `53eb6e1` vs candidate `207ba36` | Combat callback mean −0.0680 ms (95% CI −0.0923…+0.0007; 10/15 wins; p=0.3018) and p95 −0.1 ms (CI −0.1…+0.1; p=0.4240); no detectable fixed-mode change. |
 | `benchmarks/chromium-live-aa-combo-quest-207ba36-working.json` | 15-pair live A/A using final candidate bundle | Combat rAF p95/p99 medians were 33.3/33.4 ms in both arms; callback-tail variation showed no A/A signal. |
 | `benchmarks/chromium-live-ab-combo-quest-207ba36-working.json` | 15-pair live A/B: exact frozen parent `53eb6e1` vs candidate `207ba36` | Combat callback p95 −0.2 ms (95% CI −0.3…−0.1; 11/15 wins, 2 ties; p=0.0225); p99 −0.2 ms (CI −0.5…−0.1; p=0.0574). Combat rAF p95/p99 medians stayed 33.3/33.4 ms; no cadence improvement. The callback p95 is a secondary, unadjusted metric. |
@@ -99,6 +99,42 @@ A/A references are `chromium-fixed-aa-combo-quest-207ba36-working.json` and
 minimums are retained only as best observed values, not expected performance or proof of
 improvement. The new replay must use the same workload/config and report uncertainty;
 any change smaller than A/A spread is inconclusive.
+
+### Follow-up replay: `4e8a6e0` → `7e908e9`
+
+The four follow-up reports below compare the frozen pre-edit bundle to the motion-setting,
+benchmark-clock, and lifecycle fixes. The A/A reports use the candidate bundle in both
+arms. All four used the frozen 15-pair workload/config above, interleaved fresh Chromium
+processes, and the same reported host: Node `v22.22.3`, headless Chromium
+`158.0.8127.0`, Intel Xeon @ 2.60 GHz, 2 vCPU, Linux `6.1.158+ x64`. Raw source and
+served-bundle SHA-256 values:
+
+| Arm | Commit | Raw HTML SHA-256 | Served bundle SHA-256 |
+|---|---|---|---|
+| Baseline | `4e8a6e0133a9a4c0d7e5cdcca2d4ee4e8d2a1413` | `154bd20eba7ea83718865f45cef941d31d3756ff80e913344a673679c4ac69ff` | `2adfcdb43b433155c81edf8bf2d9f05410f24e49735713a7c6e09ab3fe0b9ff2` |
+| Candidate | `7e908e9ff221e357898456b8ebcbb4c46ae67f9c` | `d28b8dc8a75698dc88bb0b32104e0186fcfccb812d099f4ff083365c89c78ba1` | `b2ad1c82e53edb4bba1a86a5a533ca0a9a8f969ead8ec52abb7a9ce61324395d` |
+
+| Report | Key result |
+|---|---|
+| `chromium-fixed-aa-followup-7e908e9.json` | A/A control: combat callback-mean paired median +0.0040 ms (bootstrap 95% CI −0.0090…+0.0203; sign-test p=1.0000); menu +0.0033 ms (CI −0.0017…+0.0056; p=0.3018). |
+| `chromium-fixed-ab-followup-4e8a6e0-7e908e9.json` | Combat callback-mean A/B −0.0263 ms (95% CI −0.0683…+0.0257; 8/15 wins; p=1.0000); menu +0.0022 ms (CI −0.0172…+0.0094; p=1.0000). Both intervals include zero; no fixed-mode improvement is established. |
+| `chromium-live-aa-followup-7e908e9.json` | A/A combat native-rAF p95/p99 medians stayed 33.3/33.4 ms; paired mean interval +0.4458 ms (95% CI −0.3341…+0.8358; p=0.3018) and `>17 ms` share +2.6756 percentage points (CI −2.0067…+4.6823; p=0.1185), showing material live-mode variation. |
+| `chromium-live-ab-followup-4e8a6e0-7e908e9.json` | Native-rAF p95/p99 medians stayed 33.3/33.4 ms. Paired combat interval mean was −0.0559 ms (95% CI −0.5017…+0.5579; p=0.6072), while marginal medians moved 18.115→18.171 ms (adverse). The `>17 ms` share's marginal medians also moved 8.696→9.030% (adverse), despite a paired median difference of −0.3344 percentage points (CI −3.0100…+3.3445; p=0.7905). Callback p99 marginal medians moved 1.9→2.0 ms; paired difference −0.1 ms (CI −0.4…+0.1; p=0.7905). These adverse marginal signals and the paired results are both inconclusive; no cadence or callback-cost improvement is established. |
+
+The paired median is the median of the 15 within-pair deltas; it is not necessarily
+the difference between the two arms' marginal medians. The live `>17 ms`, interval-mean,
+and callback-p99 marginal shifts above are therefore retained as adverse signals even
+where the paired median points the other way; none is statistically conclusive.
+
+All reports passed active-combo/`0/3` quest-state checks at both capture boundaries;
+fixed render counts matched 180/300, live captures had no low-quality transition, and
+there were zero uncaught page errors. The old baseline logs two console errors per run:
+blocked CrazyGames SDK load and the Permissions Policy violation for `unload`. The new
+candidate logs only the blocked SDK load; the `unload` violation is gone. Browser
+version, user-agent and machine metadata match the frozen records; the Chromium binary
+checksum was not archived, so bit-level executable identity cannot be established.
+These are headless SwiftShader results, not desktop FPS. The data do not support a
+runtime speed claim or justify further hot-path optimization.
 
 The opt-in `--combo-quest-probe` prepares a side quest requiring 3 and arms combo
 count 1 with a sample-sized timer immediately before the timed combat window, so every

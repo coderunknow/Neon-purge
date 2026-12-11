@@ -117,7 +117,7 @@ Baseline for this pass is the exact pre-change branch tip `5fe4511c34f1d845b790c
 | Runtime performance | 15-pair seeded A/B against the frozen parent found the run-start cycle proxy improved (median −10.1%; paired median −2.356 ms, 95% CI [−3.190, −1.936], sign-test p=0.001). Other menu/combat timings were inconclusive; the apparent heap reduction also occurs in the identical-source A/A control and is discarded as order/GC noise. | See complete medians, bests, A/A noise control, and adverse values in `BENCHMARK.md`; this is jsdom timing, not browser FPS. |
 | Measurement reproducibility | The DOM-churn probe was documented as deterministic but its window used the platform PRNG. Identical source produced 4.03 ops/frame once and 4.46 on a later gate run, making a supposedly exact counter fail its 5% budget. | DOM and canvas probes now seed the PRNG (`20261210`) by default; `test:perf` repeats and compares exact counts, the benchmark gate checks repeatability, and the seed is recorded in benchmark metadata. The frozen pre-change source also measured exactly 4.03 ops/frame twice, confirming the baseline value. |
 
-Local verification: `npm run ci` passed (lint, sync, smoke 9/9, unit 95/95, DOM/canvas gates, benchmark gate, build, version), and `npm run audit` found 0 vulnerabilities. Local Playwright execution is **not yet verified**: this environment lacks the WebKit executable (`webkit-2388/pw_run.sh`). The full browser E2E matrix and CodeRabbit review remain required before merge. The user’s broad “all of these” request still does not set a particular product feature or runtime performance target; this pass is limited to reproducible findings and safe, regression-tested changes.
+At the end of the initial 3d pass, `npm run ci` passed and `npm run audit` found 0 vulnerabilities; its Playwright matrix had not yet been run locally because browser executables were missing. The subsequent continuation below records the refreshed local Chromium check and full-suite results. The broad audit remains limited to verified defects and evidence-backed improvements rather than an unspecified product feature or desktop performance target.
 
 ## 3e. Continuation — accessibility persistence, benchmark precision, lifecycle policy (2026-12-10)
 
@@ -136,8 +136,25 @@ is not the new baseline.
 
 The benchmark A/A finding is also documented: the prior fixed A/A menu callback-mean
 paired shift was +0.0117 ms, larger than its matching A/B shift (+0.0039 ms), so that
-smaller menu delta is not attributed to code. Combat A/A remains the separate control;
-see `BENCHMARK.md` for archived and exhaustive bootstrap intervals.
+smaller menu delta is not attributed to code. The new 15-pair fixed/live replay finds no detectable performance change: fixed combat
+mean −0.0263 ms (95% CI −0.0683…+0.0257; p=1.0000); live native-rAF p95/p99 medians
+remain 33.3/33.4 ms. Adverse live marginal shifts were combat interval mean
+18.115→18.171 ms, `>17 ms` share 8.696→9.030%, and callback p99 1.9→2.0 ms. The paired
+`>17 ms` difference points the other way (−0.334 percentage points; 95% CI
+−3.0100…+3.3445; p=0.7905); it is the median of paired deltas, not the difference of
+arm medians. The fresh live A/A also has broad interval/tail variation. See
+`BENCHMARK.md` for all reports, exact hashes, bootstrap intervals, and A/A analysis; no
+speed claim is supported.
+
+Local verification after the continuation changes: `npm run ci` passed (lint, browser
+benchmark syntax, source sync, smoke 9/9, unit 100/100, DOM/canvas gates, benchmark gate,
+production build and version); `npm run audit` found 0 vulnerabilities. Using the
+restored Chromium `158.0.8127.0` executable with video/trace disabled, local Chromium E2E
+passed 8/9 under the strict non-CI budget; only the existing real-browser timing test
+failed (151/240 frames over 16.67 ms). Re-running with the CI-relative threshold passed
+9/9 (149/240 over 16.67 ms). Treat these as shared-sandbox headless results, not desktop
+performance evidence. The full six-project GitHub matrix, refreshed CodeRabbit review,
+mergeability, and post-merge deployment are still pending; no merge is authorized yet.
 
 ## 4. Blockers and open items
 
