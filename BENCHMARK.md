@@ -351,6 +351,131 @@ inconclusive signal. Fixed callback-mean A/A shifts were −0.0050 ms for menu (
 −0.0144…+0.0017; p=0.3018) and +0.0020 ms for combat (CI −0.0133…+0.0090; p=0.6072).
 No runtime A/B or speed claim is supported by these controls.
 
+### Frozen pre-change baseline — `c87403d` (2026-12-11)
+
+Before changing the HUD, froze the immediately preceding valid branch tip
+`c87403dc89b12c497ba5ecaa4ec4c01faa09140e`. Its raw `index.html` SHA-256 is
+`d28b8dc8a75698dc88bb0b32104e0186fcfccb812d099f4ff083365c89c78ba1`; its served bundle
+SHA-256 is `b2ad1c82e53edb4bba1a86a5a533ca0a9a8f969ead8ec52abb7a9ce61324395d`. The exact
+pre-change HTML was saved at `/tmp/neon-purge-baseline-c87403d.html`. Same-source A/A
+controls, with the identical frozen HTML in both arms, are:
+
+- `benchmarks/chromium-fixed-aa-preopt-c87403d.json`
+- `benchmarks/chromium-live-aa-preopt-c87403d.json`
+
+Configuration for the controls and every candidate replay below: 15 interleaved pairs,
+headless Chromium, fresh browser process per arm, seed `20261210`, 1280×720 at DPR 1,
+Hard Classic, GFX 2, reduced motion off, screen shake on, auto-fire off, 60 FPS cap,
+rain, first boss variant, at least four normal enemies, active combo count 1 against a
+three-count side quest (verified 0/3 at capture boundaries), 60 menu warmup frames,
+180 menu frames, 1,000 ms combat warmup, and 300 combat frames. Fixed mode measures
+synchronous callback CPU with virtual 60 Hz timestamps; live mode records native-rAF
+callback intervals and callback CPU. Environment: Node `v22.22.3`, headless Chromium
+`158.0.8127.0` at `/tmp/chromium`, Intel Xeon @ 2.60 GHz, 2 logical cores, 4,131,278,848
+bytes RAM, Linux `6.1.158+ x64`. These are sandbox/SwiftShader measurements, not
+physical-display FPS.
+
+The frozen A/A noise controls: fixed combat callback-mean median was 0.293 ms vs
+0.294 ms, paired shift +0.0030 ms (95% bootstrap CI −0.0020…+0.0113; 5/15 wins;
+sign-test p=0.3018). Live combat rAF p95/p99 medians were 33.3/33.4 ms in both arms;
+paired interval-mean shift was 0.0000 ms (CI −0.3344…+0.1114; p=1.0000). The live A/A
+also had paired shifts of −0.100 ms in callback p95 and 0.000 ms in callback p99; their
+95% intervals included zero. This is the immediate baseline noise reference, not a
+candidate result.
+
+### HUD cooldown/resonance update — `c87403d` → `881e538`
+
+Candidate commit `881e5384784984dcbd1b914e872cc5739c3ee874` has raw `index.html` SHA-256
+`9a5865838e885407572f586044020be60cfd3cd5cf1557cb30db4fcb01564aa0` and served-bundle
+SHA-256 `96a9b48ed1950c1951bcf394a9ab2016765325a8b35aa78705382c9b162f6271`. Exact-source
+candidate A/A controls and 15-pair A/B records against the frozen `c87403d` bundle:
+
+- Candidate A/A: `benchmarks/chromium-fixed-aa-hud-cooldown-881e538.json`,
+  `benchmarks/chromium-live-aa-hud-cooldown-881e538.json`
+- A/B: `benchmarks/chromium-fixed-ab-hud-cooldown-c87403d-881e538.json`,
+  `benchmarks/chromium-live-ab-hud-cooldown-c87403d-881e538.json`
+
+Reproduce the same-source A/A controls and frozen-baseline A/B with the exact inputs and
+configuration (run A/A before A/B; the reports above are raw evidence):
+
+```bash
+git show c87403dc89b12c497ba5ecaa4ec4c01faa09140e:index.html > /tmp/neon-purge-baseline-c87403d.html
+git show 881e5384784984dcbd1b914e872cc5739c3ee874:index.html > /tmp/neon-purge-candidate-881e538.html
+for mode in fixed live; do
+  NP_CHROMIUM_EXECUTABLE=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib \
+    node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
+    --ab /tmp/neon-purge-baseline-c87403d.html /tmp/neon-purge-baseline-c87403d.html \
+    --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
+    --scene-warmup-ms 1000 --seed 20261210 --gfx 2 \
+    --baseline-commit c87403dc89b12c497ba5ecaa4ec4c01faa09140e \
+    --candidate-commit c87403dc89b12c497ba5ecaa4ec4c01faa09140e \
+    --json "benchmarks/chromium-${mode}-aa-preopt-c87403d.json"
+  NP_CHROMIUM_EXECUTABLE=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib \
+    node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
+    --ab /tmp/neon-purge-candidate-881e538.html /tmp/neon-purge-candidate-881e538.html \
+    --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
+    --scene-warmup-ms 1000 --seed 20261210 --gfx 2 \
+    --baseline-commit 881e5384784984dcbd1b914e872cc5739c3ee874 \
+    --candidate-commit 881e5384784984dcbd1b914e872cc5739c3ee874 \
+    --json "benchmarks/chromium-${mode}-aa-hud-cooldown-881e538.json"
+  NP_CHROMIUM_EXECUTABLE=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib \
+    node scripts/browser-bench.js --mode "$mode" --combo-quest-probe \
+    --ab /tmp/neon-purge-baseline-c87403d.html /tmp/neon-purge-candidate-881e538.html \
+    --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 \
+    --scene-warmup-ms 1000 --seed 20261210 --gfx 2 \
+    --baseline-commit c87403dc89b12c497ba5ecaa4ec4c01faa09140e \
+    --candidate-commit 881e5384784984dcbd1b914e872cc5739c3ee874 \
+    --json "benchmarks/chromium-${mode}-ab-hud-cooldown-c87403d-881e538.json"
+done
+```
+
+The code change caches fixed skill-key labels, skips identical cooldown-label writes,
+skips stable-ready `.cd` transforms, and only recalculates/writes the Plasma Storm tint
+when its resonance changes. Regression tests instrument the nested `.kb` and `.cd`
+children, assert zero repeated writes for a stable ready state, and verify that entering
+a cooldown or changing kill resonance updates the visible value. The deterministic DOM
+probe was widened to cover every existing descendant under its HUD roots (138 nested
+nodes); the earlier ID-root-only probe missed these cooldown layers. Under this identical
+instrumentation, baseline `c87403d` measures 14.03 DOM/style/text operations per combat
+frame (13.03 writes; exceeds the 12-write guard), while `881e538` measures 2.03 (1.03
+writes): reductions of 85.5% total and 92.1% writes. Exact counters are deterministic;
+this is less DOM API work, not a wall-clock or paint guarantee.
+
+| Mode / metric | Baseline median / best | Candidate median / best | Paired candidate − baseline; 95% CI | Wins; sign-test p |
+|---|---:|---:|---|---|
+| Fixed combat callback mean (ms) | 0.3003 / 0.2857 | 0.2623 / 0.2490 | −0.0333 ms [−0.0383, −0.0170] | 15/15; 0.0001 |
+| Fixed combat callback p95 (ms) | 0.600 / 0.500 | 0.500 / 0.500 | 0.000 [−0.100, 0.000] | 6/15; 0.1250 |
+| Fixed combat callback p99 (ms) | 0.900 / 0.700 | 0.800 / 0.700 | −0.100 [−0.200, 0.000] | 8/15; 0.1094 |
+| Live combat callback p95 (ms) | 1.100 / 0.900 | 1.000 / 0.900 | −0.100 [−0.200, −0.100] | 11/15 (3 ties); 0.0063 |
+| Live combat callback p99 (ms) | 1.600 / 1.400 | 1.800 / 1.300 | +0.100 [−0.100, +0.500] | 4/15 (1 tie); 0.1796 |
+
+Fixed-mode combat callback mean is the clear CPU-cost signal: −0.0333 ms (marginal
+medians 0.3003→0.2623 ms, a −12.7% change; the paired median is −11.1% of the baseline
+median), 15/15 paired wins, and a 95% interval excluding zero. This
+exceeds the same-source fixed A/A shifts (baseline +0.0030 ms; candidate −0.0060 ms,
+95% CI −0.0147…+0.0007). Fixed p95/p99 are not separately significant. The fixed menu
+mean also moved −0.0028 ms (CI −0.0100…−0.0006; p=0.0352), but it is a secondary,
+unadjusted metric and is not used to broaden the claim.
+
+There is **no supported live frame-cadence improvement**: native-rAF combat p95 was
+33.3→33.2 ms marginally, but its paired shift was 0.000 ms (95% CI −0.100…0.000;
+p=0.5078); p99 remained 33.4 ms in both arms (paired shift 0.000; p=1). Paired combat
+interval-mean shift was 0.000 ms (CI −0.4462…+0.1669), and the paired `>17 ms` and
+`>33.3 ms` shares were both 0.000 percentage points with intervals crossing zero. The
+live callback-p95 result is a small secondary signal, within the candidate A/A noise
+interval (same-source paired +0.100 ms, CI −0.200…+0.100). The live callback-p99 marginal
+median moved adversely, 1.6→1.8 ms; its paired +0.100 ms interval includes zero. These
+adverse/inconclusive results are retained rather than omitted. Best individual samples
+are descriptive only: live callback p95 was 0.9 ms in both arms, and native-rAF p95 best
+was 16.8 ms in both; live p99 best was 1.4 ms baseline and 1.3 ms candidate.
+
+Across all six reports there were zero uncaught page errors. Each run recorded one expected
+`net::ERR_FAILED` console message for the network-isolated CrazyGames SDK request at
+`https://sdk.crazygames.com/crazygames-sdk-v3.js`; no other console error appeared.
+Fixed render counts matched the requested workload and the combo probe remained active
+with `0/3` quest progress at both capture boundaries. Do not read native-rAF timings as
+presented FPS or extrapolate this synthetic combo workload to ordinary play.
+
 ### Reproduce a desktop headed timing run
 
 Run these commands **on the physical desktop being measured**, with the game window

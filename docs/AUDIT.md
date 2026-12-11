@@ -257,9 +257,70 @@ refreshed automatically. After checks settled, PR #10 was open and GitHub report
 mergeable with merge state `CLEAN`; no merge was performed. Keep it open pending the
 manual review required by the review service and the mission criteria.
 
+## 3i. HUD hot-path follow-up — `c87403d` → `881e538` (2026-12-11 UTC)
+
+Before changing runtime code, froze `c87403dc89b12c497ba5ecaa4ec4c01faa09140e` and its
+raw `index.html` hash in `BENCHMARK.md`; fixed and live same-source A/A controls are
+`benchmarks/chromium-{fixed,live}-aa-preopt-c87403d.json`. The immediately preceding
+bundle was used for the exact 15-pair A/B; candidate is `881e5384784984dcbd1b914e872cc5739c3ee874`.
+Full hashes, workload, A/A noise, best values, confidence intervals and adverse signals
+are in `BENCHMARK.md`; six raw JSON reports preserve every run.
+
+The targeted audit confirmed that desktop `updateHUD()` forced each skill cooldown
+layer's `.cd` `style.transform` and `.kb` `textContent` every frame, even while the skill
+was ready and the displayed key was unchanged; it also rewrote Plasma Storm's color and
+border on every frame. The mobile path already had value guards. Added a shared immutable
+key list, cached the last desktop label/transform, and update resonance tint only on a
+resonance change. The regression primes caches, tracks nested cooldown text/style and
+Plasma style setters, asserts no repeated writes while stable, and verifies that entering
+a cooldown and changing kill resonance still updates the UI. Small `__npQA` helpers expose
+only controlled HUD test inputs/refresh; no gameplay path uses them.
+
+The DOM probe was missing nested cooldown nodes, so it now tracks each existing descendant
+under the selected HUD roots and deduplicates overlapping subtrees. At 180 fixed-seed
+combat frames and identical expanded instrumentation, the frozen baseline is 14.03
+operations/frame (13.03 style/text writes, above the 12-write guard); candidate is 2.03
+operations/frame (1.03 writes), an exact-counter reduction of 85.5% total and 92.1%
+style/text writes. This establishes less DOM work, not a pixel-paint or display-FPS gain.
+
+The fixed-mode 15-pair A/B supports a narrow callback-CPU improvement: combat mean
+−0.0333 ms (95% CI −0.0383…−0.0170; 15/15 pairs favor candidate; sign-test p=0.0001),
+with marginal medians 0.3003→0.2623 ms and best single samples 0.2857→0.2490 ms. The
+candidate same-source fixed A/A shift is −0.0060 ms (CI −0.0147…+0.0007), smaller than
+the A/B effect. Fixed p95/p99 were not significant. Live rAF p95/p99 medians were
+33.3/33.4 ms before and 33.2/33.4 after, but paired p95/p99 and interval-mean results
+were inconclusive; no cadence or presented-FPS claim is made. Live callback p95 had a
+small nominal A/B shift (−0.100 ms, CI −0.200…−0.100, p=0.0063), within same-source A/A
+noise; callback p99 moved adversely by +0.100 ms (CI −0.100…+0.500), also inconclusive.
+That adverse p99 and all wide rAF intervals are retained in `BENCHMARK.md`. Every run had
+zero uncaught page errors and one expected network-isolated CrazyGames SDK `ERR_FAILED`
+console message.
+
+Verification on candidate commit `881e538`: `npm run ci` passed (lint, syntax, source
+sync, smoke 9/9, unit tests 100/100, DOM churn, canvas ops, behavioural benchmark gate,
+build/version); `npm run audit` found 0 vulnerabilities. `test:perf` reports 2.03 total
+ops/frame and 1.03 style/text writes; `test:canvas` passes (combat total 817.411
+ops/frame, within the existing baseline budget). The stock local `npm run e2e` could not
+launch its six Playwright projects because the sandbox lacks the pinned browser
+executables. A temporary local Chromium 158 override ran 16 of 18 selected Chromium and
+mobile-Chrome checks successfully; the two frame-timing assertions failed the strict
+<1% over-16.67-ms gate in this headless sandbox (measured mean 16.61 ms, p95 16.70 ms,
+about 62% just over the threshold). This is a local environment/timing limitation, not a
+functional assertion failure; the full six-project GitHub matrix later passed on run
+`48731034829` (status details below).
+
+The source commit `881e538` is pushed to PR #10. PR run `48731034829` passed the full
+lint/unit/performance/build/security job and all six Playwright projects: 9/9 each for
+Chromium, Firefox, WebKit, mobile Chrome, mobile Safari, and iPad (54/54 total). Vercel
+passed; Supabase preview was skipped because this branch has no Supabase preview. The
+CodeRabbit check was skipped and has produced no fresh review findings on `881e538`; the
+latest generated review remains `928fc7a`. PR #10 is open and mergeable, but its merge
+state is `UNSTABLE` while the review check is skipped. No merge was performed. The
+07:00 UTC gate has not yet been reached.
+
 ## 4. Blockers and open items
 
 1. **GitHub Pages is off by owner decision; this is not a CI blocker.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` now reports the disabled state and skips deployment, so the workflow stays green. Enable Pages only if the owner later chooses it. See docs/PAGES_RECOVERY.md.
 2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). It passed on `3b911b9` in both the push and pull-request matrices (`48722526171`, `48722531919`), as well as earlier green runs. It failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
-3. **Performance:** no large, measurable runtime win was found in this sandbox. The remaining cost is spread across the combat loop and browser rendering, which the headless proxy cannot measure. This PR makes no speed claim.
+3. **Performance:** the latest HUD change shows a repeatable fixed-loop callback-CPU reduction (15/15 paired wins; see §3i and `BENCHMARK.md`) and fewer deterministic DOM writes. Headless live-rAF cadence did not improve detectably; no presented-FPS, physical-device, or battery claim is made. The remaining render cost still needs measurement on a physical desktop.
 4. Dead-code cleanup (#9) and the E2E time-dependence (#5) are deliberately deferred.
