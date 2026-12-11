@@ -31,6 +31,7 @@ const DEFAULTS = {
   mode: 'fixed',
   headless: true,
   comboQuestProbe: false,
+  adventureMap: null,
 };
 // The base sub-nanosecond cushion keeps synthetic intervals above the game's
 // exact 60 Hz render gate at ordinary performance.now() origins. The helper
@@ -88,6 +89,7 @@ function parseArgs(argv) {
     else if (flag === '--headed') args.headless = false;
     else if (flag === '--headless') args.headless = true;
     else if (flag === '--combo-quest-probe') args.comboQuestProbe = true;
+    else if (flag === '--adventure-map') args.adventureMap = next();
     else if (flag === '--json') args.json = next();
     else if (flag === '--commit') args.commit = next();
     else if (flag === '--baseline-commit') args.baselineCommit = next();
@@ -99,6 +101,9 @@ function parseArgs(argv) {
   if (args.targets.length < 1 || args.targets.length > 2) throw new Error('supply one target or exactly two paths after --ab');
   if (!Number.isInteger(args.gfx) || args.gfx < 0 || args.gfx > 3) throw new Error('--gfx must be an integer from 0 to 3');
   if (!['fixed', 'live'].includes(args.mode)) throw new Error('--mode must be fixed or live');
+  if (args.adventureMap !== null && !['mutated', 'sahara'].includes(args.adventureMap)) {
+    throw new Error('--adventure-map must be mutated or sahara');
+  }
   if (args.mode === 'live' && (args.menuFrames < 2 || args.combatFrames < 2)) {
     throw new Error('live mode requires at least two menu and combat callbacks to measure frame intervals');
   }
@@ -450,9 +455,17 @@ async function measureOne(bundleIndex, label, args, baseURL) {
     }
     if (await page.evaluate(() => window.__npQA.getState()) !== 'menu') throw new Error('menu workload changed the game state');
 
-    await page.locator('#startBtn').click();
-    await page.locator('.dbtn[data-d="2"]').click();
-    await page.locator('#diffOkBtn').click();
+    if (args.adventureMap) {
+      await page.evaluate((map) => {
+        window.selectGameMode('adventure');
+        window.selectAdventureMap(map);
+        window.startFreshRun();
+      }, args.adventureMap);
+    } else {
+      await page.locator('#startBtn').click();
+      await page.locator('.dbtn[data-d="2"]').click();
+      await page.locator('#diffOkBtn').click();
+    }
     if (args.mode === 'live') {
       await page.waitForFunction(() => window.__npQA.isInputReady(), null, { timeout: 30000 });
     }
@@ -466,8 +479,10 @@ async function measureOne(bundleIndex, label, args, baseURL) {
         mode: window.__npQA.getMode(),
       };
     }, args.mode);
-    if (entrySetup.state !== 'playing' || !entrySetup.inputReady || entrySetup.selectedDifficulty !== '2' || entrySetup.mode !== 'classic') {
-      throw new Error(`hard Classic run did not reach a stable playable state: ${JSON.stringify(entrySetup)}`);
+    const expectedEntryMode = args.adventureMap ? 'adventure' : 'classic';
+    const invalidClassicEntry = !args.adventureMap && entrySetup.selectedDifficulty !== '2';
+    if (entrySetup.state !== 'playing' || !entrySetup.inputReady || invalidClassicEntry || entrySetup.mode !== expectedEntryMode) {
+      throw new Error(`benchmark run did not reach a stable playable state: ${JSON.stringify(entrySetup)}`);
     }
 
     await page.evaluate(`(() => {
@@ -756,7 +771,7 @@ async function main() {
   if (args.help) {
     console.log('Usage: node scripts/browser-bench.js --target TARGET.html [options]');
     console.log('   or: node scripts/browser-bench.js --ab BASELINE.html CANDIDATE.html [options]');
-    console.log('Options: --mode fixed|live (default fixed) --headed (default headless) --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 --scene-warmup-ms 1000 --combo-quest-probe --seed 20261210 --gfx 2 --json out.json --commit SHA');
+    console.log('Options: --mode fixed|live (default fixed) --headed (default headless) --repeat 15 --menu-frames 180 --combat-frames 300 --enemy-count 4 --scene-warmup-ms 1000 --combo-quest-probe --adventure-map mutated|sahara --seed 20261210 --gfx 2 --json out.json --commit SHA');
     console.log('--combo-quest-probe forces a 1-count active combo against a 3-count side quest; this isolates non-progressing combo-frame quest UI work during the normal combat sample.');
     console.log('A/B commit metadata: --baseline-commit SHA --candidate-commit SHA. Environment: NP_CHROMIUM_EXECUTABLE=/path/to/chromium and NP_CHROMIUM_ARGS=["--no-sandbox"].');
     console.log('Each repetition uses a fresh Chromium process. fixed mode manually steps callbacks at virtual 60 Hz; live mode measures game-loop native-rAF callback intervals and callback CPU. rAF timestamps are not compositor-presented FPS telemetry; use --mode live --headed for a focused on-screen desktop timing run.');
@@ -804,6 +819,7 @@ async function main() {
     };
   }
   const launchArgs = safeJsonArray(process.env.NP_CHROMIUM_ARGS, ['--no-sandbox', '--disable-dev-shm-usage']);
+  const workloadLabel = args.adventureMap ? `normal Adventure (${args.adventureMap})` : 'hard Classic';
   const reportProbeTimerMs = args.comboQuestProbe ? comboProbeTimerMs(args.combatFrames) : null;
   const comboProbeMethod = args.comboQuestProbe
     ? ` prepares a side quest target of 3 and arms combo count 1 with a ${reportProbeTimerMs} ms timer at the measurement boundary (max of 120,000 ms live timeout + 60,000 ms slack and configured combat-frame duration + 60,000 ms slack), validating actual combo state and 0/3 UI before and after capture;`
@@ -819,8 +835,9 @@ async function main() {
       seed: args.seed,
       viewport: args.viewport,
       deviceScaleFactor: args.deviceScaleFactor,
-      difficulty: 'hard',
-      gameMode: 'classic',
+      difficulty: args.adventureMap ? 'normal' : 'hard',
+      gameMode: args.adventureMap ? 'adventure' : 'classic',
+      adventureMap: args.adventureMap,
       graphicsQuality: args.gfx,
       reducedMotion: false,
       screenShake: true,
@@ -871,8 +888,8 @@ async function main() {
       comboProbeTimerMs: reportProbeTimerMs,
       comboProbeTimerFormula: args.comboQuestProbe ? 'max(120000 ms live-capture timeout + 60000 ms slack, combatFrames * STEP_MS + 60000 ms slack)' : null,
       methodology: args.mode === 'live'
-        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`
-        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; hard Classic combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`,
+        ? `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; the production game loop runs on native browser rAF; 60 native menu frames warmup; ${workloadLabel} combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`
+        : `A fresh ${args.headless ? 'headless' : 'headed'} Chromium process and browser context per repetition; 60 virtual menu frames warmup; ${workloadLabel} combat with rain, the first boss variant, and at least the requested normal-enemy count;${comboProbeMethod} interleaved A/B arm order; deterministic Math.random seed.`,
       limitations: args.mode === 'live'
         ? args.headless
           ? 'Native rAF callback intervals include headless-browser scheduling and software-renderer effects; they are not presented-frame/FPS telemetry and do not represent a physical display. Callback CPU includes JavaScript and canvas command submission; deferred paint, compositor/GPU execution after callback return, input latency, and battery use are not measured. This report is headless sandbox data, not a typical desktop baseline.'

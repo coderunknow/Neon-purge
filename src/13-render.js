@@ -84,6 +84,7 @@ function renderBG(){bgt+=0.016;
   bgx.globalAlpha=1;bgx.globalCompositeOperation='source-over';
 }
 /* ============================== RENDER ============================== */
+const __npSaharaDuneXs=[],__npSaharaWorldXs=[],__npSaharaWaves=Array.from({length:9},()=>[]);
 function drawSaharaDunes(){
   const t=gameTime*0.00035;
   const g=ctx.createLinearGradient(0,0,0,VH);
@@ -91,6 +92,15 @@ function drawSaharaDunes(){
   ctx.fillStyle=g;ctx.fillRect(0,0,VW,VH);
   ctx.save();
   ctx.lineCap='round';ctx.lineJoin='round';
+  // Dune height depends on layer and x, not row y. Reuse per-layer waves across
+  // every row; the old inner loop repeated both world-x conversion and sines
+  // for each row (roughly eight times per sample) on every Sahara frame.
+  let pointCount=0;
+  for(let x=-80;x<VW+90;x+=24){
+    __npSaharaDuneXs[pointCount]=x;
+    __npSaharaWorldXs[pointCount]=cam.x+(x-VW/2)/zoom;
+    pointCount++;
+  }
   for(let layer=0;layer<9;layer++){
     const depth=layer/8;
     const amp=(18+depth*42)*zoom;
@@ -98,13 +108,17 @@ function drawSaharaDunes(){
     const yBase=((Math.floor((cam.y-VH/2/zoom)/gap)*gap - cam.y)*zoom + VH/2) + layer*gap*.42;
     ctx.strokeStyle=layer%2?'rgba(255,223,143,.22)':'rgba(111,63,24,.20)';
     ctx.lineWidth=Math.max(1,zoom*(1.2+depth*2.4));
+    const waves=__npSaharaWaves[layer];
+    for(let i=0;i<pointCount;i++){
+      const worldX=__npSaharaWorldXs[i];
+      waves[i]=Math.sin(worldX*0.004+layer*1.7+t*3.2)*amp+Math.sin(worldX*0.0017-layer+t*1.5)*amp*.55;
+    }
     for(let y=yBase-gap*2;y<VH+gap*2;y+=gap){
       ctx.beginPath();
-      for(let x=-80;x<VW+90;x+=24){
-        const worldX=cam.x+(x-VW/2)/zoom;
-        const wave=Math.sin(worldX*0.004+layer*1.7+t*3.2)*amp+Math.sin(worldX*0.0017-layer+t*1.5)*amp*.55;
-        const yy=y+wave;
-        if(x<=-80)ctx.moveTo(x,yy);else ctx.lineTo(x,yy);
+      for(let i=0;i<pointCount;i++){
+        const x=__npSaharaDuneXs[i];
+        const yy=y+waves[i];
+        if(i===0)ctx.moveTo(x,yy);else ctx.lineTo(x,yy);
       }
       ctx.stroke();
     }

@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
+const { parseArgs: parseBrowserBenchArgs } = require('../scripts/browser-bench');
 
 const REPO = path.join(__dirname, '..');
 
@@ -2660,6 +2661,48 @@ test('weather, minimap and menu stay inside their batched draw-call budgets', ()
   assert(bg.style / menuFrames <= 120, `menu bg style writes/frame, got ${(bg.style / menuFrames).toFixed(2)}`);
 });
 
+test('Sahara dune waves are computed once per layer and preserve the exact paths', () => {
+  const start = HTML.indexOf('const __npSaharaDuneXs');
+  const end = HTML.indexOf('// Constant lookup tables', start);
+  assert(start >= 0 && end > start, 'Sahara dune renderer source is present');
+  const source = HTML.slice(start, end);
+  const paths = [];
+  const ctx = {
+    createLinearGradient() { return { addColorStop() {} }; },
+    fillRect() {}, save() {}, restore() {}, beginPath() { paths.push(['begin']); },
+    moveTo(x, y) { paths.push(['move', x, y]); },
+    lineTo(x, y) { paths.push(['line', x, y]); },
+    stroke() { paths.push(['stroke']); },
+  };
+  const sinMath = Object.create(Math);
+  let sineCalls = 0;
+  sinMath.sin = value => { sineCalls++; return Math.sin(value); };
+  const gameTime = 12345.67, VW = 1280, VH = 720, cam = { x: 1533.25, y: 1587.75 }, zoom = 1.25;
+  const draw = new Function('ctx', 'gameTime', 'VW', 'VH', 'cam', 'zoom', 'Math', `${source}; return drawSaharaDunes;`)(ctx, gameTime, VW, VH, cam, zoom, sinMath);
+  draw();
+
+  const expected = [], t = gameTime * 0.00035;
+  const xs = [];
+  for (let x = -80; x < VW + 90; x += 24) xs.push(x);
+  for (let layer = 0; layer < 9; layer++) {
+    const depth = layer / 8;
+    const amp = (18 + depth * 42) * zoom;
+    const gap = (105 + depth * 58) * zoom;
+    const yBase = ((Math.floor((cam.y - VH / 2 / zoom) / gap) * gap - cam.y) * zoom + VH / 2) + layer * gap * 0.42;
+    for (let y = yBase - gap * 2; y < VH + gap * 2; y += gap) {
+      expected.push(['begin']);
+      for (const x of xs) {
+        const worldX = cam.x + (x - VW / 2) / zoom;
+        const wave = Math.sin(worldX * 0.004 + layer * 1.7 + t * 3.2) * amp + Math.sin(worldX * 0.0017 - layer + t * 1.5) * amp * 0.55;
+        expected.push(x <= -80 ? ['move', x, y + wave] : ['line', x, y + wave]);
+      }
+      expected.push(['stroke']);
+    }
+  }
+  assert(JSON.stringify(paths) === JSON.stringify(expected), 'hoisting the row-independent wave calculation keeps every dune path coordinate unchanged');
+  assert(sineCalls === 9 * xs.length * 2, `two sine samples per x/layer are enough regardless of row count; got ${sineCalls}`);
+});
+
 test('the minimap bake is invalidated when the arena is rebuilt', () => {
   const info = win.__npMinimapBakeInfo;
   assert(typeof info === 'function', '__npMinimapBakeInfo hook exists');
@@ -3034,6 +3077,11 @@ test('browser benchmark pairing tolerates representation noise without overflowi
   const { analyze, signTestP, METRICS } = require('../scripts/browser-bench-stats');
   const { normalizeDifference, TIE_TOLERANCE } = require('../scripts/lib/paired-stats');
   const { parseArgs, compareArms, summarize, installComboQuestProbeHooks, comboProbeTimerMs, fixedStepMsAtOrigin, initScript, LIVE_CAPTURE_TIMEOUT_MS, STEP_MS, OVER_33_3_THRESHOLD_MS } = require('../scripts/browser-bench');
+  const saharaArgs = parseArgs(['node', 'browser-bench.js', '--adventure-map', 'sahara']);
+  assert(saharaArgs.adventureMap === 'sahara', 'the browser harness can benchmark Adventure Sahara explicitly');
+  let invalidAdventureMapRejected = false;
+  try { parseArgs(['node', 'browser-bench.js', '--adventure-map', 'unknown']); } catch (error) { invalidAdventureMapRejected = /--adventure-map must be mutated or sahara/.test(error.message); }
+  assert(invalidAdventureMapRejected, 'the browser harness rejects unsupported Adventure maps before launching Chromium');
   assert(TIE_TOLERANCE === 1e-9, 'paired comparisons use the documented 1e-9 ms tolerance');
   const liveScript = initScript(20261210, 2, 'live');
   const wrapperStart = liveScript.indexOf('window.requestAnimationFrame = function measuredGameRAF');
@@ -3058,6 +3106,7 @@ test('browser benchmark pairing tolerates representation noise without overflowi
   const bossSetupSource = browserBenchSource.slice(bossSetupStart, bossSetupEnd);
   assert(bossSetupSource.indexOf('player.maxHp = Math.max') >= 0 && bossSetupSource.indexOf('player.maxHp = Math.max') < bossSetupSource.indexOf('player.hp = Math.max'), 'post-boss HP restoration raises maxHp before hp');
   assert(browserBenchSource.includes('playerHealthOverrideNote:') && browserBenchSource.includes('comboProbeTimerFormula:'), 'new reports disclose the shared health override and exact timer formula');
+  assert(browserBenchSource.includes("window.selectGameMode('adventure')") && browserBenchSource.includes('adventureMap: args.adventureMap'), 'Adventure benchmark runs select and record the requested map');
   assert(normalizeDifference(5e-10) === 0 && normalizeDifference(-5e-10) === 0, 'floating-point residue within the tolerance is normalized to a tie');
   assert(normalizeDifference(0.1) === 0.1, 'a genuine 0.1 ms measurement tick remains a non-tie');
   const balanced = Array.from({ length: 1024 }, (_, index) => index < 512 ? -1 : 1);
