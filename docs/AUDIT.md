@@ -309,14 +309,16 @@ about 62% just over the threshold). This is a local environment/timing limitatio
 functional assertion failure; the full six-project GitHub matrix later passed on run
 `48731034829` (status details below).
 
-The source commit `881e538` is pushed to PR #10. PR run `48731034829` passed the full
-lint/unit/performance/build/security job and all six Playwright projects: 9/9 each for
-Chromium, Firefox, WebKit, mobile Chrome, mobile Safari, and iPad (54/54 total). Vercel
-passed; Supabase preview was skipped because this branch has no Supabase preview. The
-CodeRabbit check was skipped and has produced no fresh review findings on `881e538`; the
-latest generated review remains `928fc7a`. PR #10 is open and mergeable, but its merge
-state is `UNSTABLE` while the review check is skipped. No merge was performed. The
-07:00 UTC gate has not yet been reached.
+The source commit `881e538` and the audit updates are pushed to PR #10. On the latest
+head at this audit (`4162b762f3fa5ae5b9a745acde474e1615c4a59b`), PR run `48732335617`
+passed the lint/smoke/unit/performance/build/security job and all six Playwright projects:
+9/9 each for Chromium, Firefox, WebKit, mobile Chrome, mobile Safari, and iPad (54/54
+total). The corresponding push run `48732330592` also passed. Vercel and Vercel Preview
+Comments passed; Supabase Preview was skipped. CodeRabbit remains skipped because manual
+review is required for this OSS repository; there is no generated review on the latest
+head, and the latest generated review remains `928fc7a`. At 07:02 UTC, PR #10 was open,
+mergeable, and had merge state `CLEAN`. The 07:00 UTC gate has been reached, but no merge
+was performed because the manual-review gate remains unmet.
 
 ## 4. Blockers and open items
 
