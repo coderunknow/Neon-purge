@@ -1199,24 +1199,76 @@ test('gridQuery never drops entities inside the search radius', () => {
 // 45. HUD change detection — an idle frame must not rewrite unchanged DOM.
 //     (regression guard for the per-frame DOM churn optimisations)
 // ---------------------------------------------------------------------------
-test('idle HUD frames perform no text/style writes', () => {
+test('idle HUD frames skip unchanged cooldown and resonance writes but refresh changed values', () => {
   win.backToMenu(); advance(200, 50);
   click($('#startBtn')); click(doc.querySelector('.dbtn')); click($('#diffOkBtn'));
   advance(1500, 50);
   assert(win.__npQA.getState() === 'playing', 'playing for HUD test');
   advance(500, 50);
-  // Freeze time by reusing a timestamp so gameTime does not advance: every HUD
-  // string stays identical and updateHUD must skip the DOM entirely.
+  const player = win.__npQA.getPlayer();
+  player.mana = player.maxMana;
+  for (const skill of player.skills) skill.t = 0;
+  // Prime all cached labels/styles, then exercise the production HUD refresh
+  // directly so this assertion is independent of frame-clock/transition state.
+  assert(win.__npQA.refreshHudForTest(), 'QA hook can refresh the production HUD');
+  // Preserve the pre-existing suite's frame-clock boundary: the prior test
+  // sequence uses a distant fixed timestamp for this HUD isolation check.
   const frozen = 100000;
-  const el = doc.getElementById('timer');
-  let writes = 0;
-  const desc = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent');
-  const tracker = { get() { return desc.get.call(this); }, set(v) { writes++; desc.set.call(this, v); } };
-  Object.defineProperty(el, 'textContent', { configurable: true, get: tracker.get, set: tracker.set });
-  const timerTextBefore = el.textContent;
+  tickGame(frozen);
+  const timerEl = doc.getElementById('timer');
+  let timerWrites = 0, cooldownTextWrites = 0, cooldownStyleWrites = 0, plasmaStyleWrites = 0;
+  const nodeText = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent');
+  Object.defineProperty(timerEl, 'textContent', {
+    configurable: true,
+    get() { return nodeText.get.call(this); },
+    set(v) { timerWrites++; nodeText.set.call(this, v); },
+  });
+  const cooldownText = Array.from(doc.querySelectorAll('.skill .kb'));
+  const cooldownLayers = Array.from(doc.querySelectorAll('.skill .cd'));
+  for (const el of cooldownText) {
+    const original = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent');
+    Object.defineProperty(el, 'textContent', {
+      configurable: true,
+      get() { return original.get.call(this); },
+      set(v) { cooldownTextWrites++; original.set.call(this, v); },
+    });
+  }
+  for (const layer of cooldownLayers) {
+    let current = layer.style.transform;
+    Object.defineProperty(layer.style, 'transform', {
+      configurable: true,
+      get() { return current; },
+      set(v) { cooldownStyleWrites++; current = v; },
+    });
+  }
+  const plasmaStyle = doc.getElementById('sk4').style;
+  for (const property of ['color', 'borderColor']) {
+    let current = plasmaStyle[property];
+    Object.defineProperty(plasmaStyle, property, {
+      configurable: true,
+      get() { return current; },
+      set(v) { plasmaStyleWrites++; current = v; },
+    });
+  }
+  const timerTextBefore = timerEl.textContent;
   for (let i = 0; i < 30; i++) tickGame(frozen);
-  assert(writes === 0, `timer textContent must not be rewritten while frozen, got ${writes}`);
-  assert(el.textContent === timerTextBefore, 'timer text unchanged');
+  assert(timerWrites === 0, `timer must not be rewritten while frozen, got ${timerWrites}`);
+  assert(cooldownTextWrites === 0, `unchanged cooldown labels must not be rewritten, got ${cooldownTextWrites}`);
+  assert(cooldownStyleWrites === 0, `ready cooldown overlays must not be restyled, got ${cooldownStyleWrites}`);
+  assert(plasmaStyleWrites === 0, `unchanged plasma resonance must not be restyled, got ${plasmaStyleWrites}`);
+  assert(timerEl.textContent === timerTextBefore, 'timer text unchanged');
+
+  player.skills[0].t = Math.max(1000, player.skills[0].cd);
+  win.__npQA.refreshHudForTest();
+  assert(cooldownTextWrites > 0, `cooldown label refreshes when the skill enters cooldown (writes=${cooldownTextWrites}, t=${player.skills[0].t}, cd=${player.skills[0].cd}, text=${cooldownText[0].textContent})`);
+  assert(cooldownStyleWrites > 0, 'cooldown overlay refreshes when the skill enters cooldown');
+  assert(cooldownText[0].textContent === (player.skills[0].t / 1000).toFixed(1) + 's', 'updated cooldown text is accurate');
+
+  const colorBeforeKill = plasmaStyle.color;
+  assert(win.__npQA.setKillCountForTest(10), 'QA hook can set a bounded kill count');
+  win.__npQA.refreshHudForTest();
+  assert(plasmaStyleWrites >= 2, 'plasma color and border refresh when resonance changes');
+  assert(plasmaStyle.color !== colorBeforeKill, 'plasma hue follows a new kill');
 });
 
 // ---------------------------------------------------------------------------

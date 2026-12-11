@@ -66,6 +66,9 @@ const __npStreakEl=document.getElementById('streak');
 // The caches are resolved lazily on first use (the HUD nodes exist at boot) and
 // survive the whole session; the markup is static so this cannot go stale.
 // ---------------------------------------------------------------------------
+// Fixed labels shared by desktop/mobile cooldown UI; updateHUD is hot and must
+// not allocate a new five-item array every animation frame.
+const __npSkillKeys=Object.freeze(['E','R','F','G','T']);
 const __npHudCdLayers=[];
 const __npHudKeyLayers=[];
 const __npMobileCdLayers=[];
@@ -89,6 +92,7 @@ const __npDashBtnState={ready:null,nomana:null};
 const __npHudLast={
   scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, wcdText:null,
   hpW:null, shieldW:null, mpW:null, xpW:null, comboKey:null,
+  skillCdTransform:[], skillCdText:[], plasmaResonance:null, plasmaColor:null,
 };
 let _prevScore=0,_prevHpLow=false;
 function updateHUD(){try{
@@ -192,13 +196,19 @@ function updateHUD(){try{
     if(__npSkillBtnState[i].ready!==isReady){el.classList.toggle('ready',isReady);__npSkillBtnState[i].ready=isReady;}
     if(__npSkillBtnState[i].nomana!==noMana){el.classList.toggle('nomana',noMana);__npSkillBtnState[i].nomana=noMana;}
     const cdLayer=__npHudCdLayers[i];
-    if(cdLayer)cdLayer.style.transform=isReady?'scaleY(0)':`scaleY(${ratio})`;
+    const cdTransform=isReady?'scaleY(0)':`scaleY(${ratio})`;
+    // Ready skills stay at scaleY(0) across frames. Avoid forcing a style
+    // invalidation for that unchanged overlay; the cached value is safe because
+    // these HUD nodes are static and this loop is their sole writer.
+    if(cdLayer&&__npHudLast.skillCdTransform[i]!==cdTransform){cdLayer.style.transform=cdTransform;__npHudLast.skillCdTransform[i]=cdTransform;}
     const cdEl=__npHudKeyLayers[i];
-    if(cdEl)cdEl.textContent=ready?(hasMana?['E','R','F','G','T'][i]:'NO MANA'):(sk.t/1000).toFixed(1)+'s';
+    const cdText=ready?(hasMana?__npSkillKeys[i]:'NO MANA'):(sk.t/1000).toFixed(1)+'s';
+    // Cooldown text is rounded to tenths, so it changes far less often than the
+    // frame rate. Keep the exact visible label while skipping redundant writes.
+    if(cdEl&&__npHudLast.skillCdText[i]!==cdText){cdEl.textContent=cdText;__npHudLast.skillCdText[i]=cdText;}
   }
 
   if (mobileMode) {
-    const skillKeys=['E','R','F','G','T'];
     for (let i = 0; i < player.skills.length; i++) {
       const sk = player.skills[i];
       if (!sk) continue;
@@ -218,7 +228,7 @@ function updateHUD(){try{
           __npSkillBtnState[i]
         );
         const letter = __npMobileLetterLayers[i];
-        if (letter && letter.textContent !== skillKeys[i]) letter.textContent = skillKeys[i];
+        if (letter && letter.textContent !== __npSkillKeys[i]) letter.textContent = __npSkillKeys[i];
       }
     }
     const mDashBtn = __npMobileDashBtn;
@@ -229,7 +239,14 @@ function updateHUD(){try{
       updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, 'NO MANA', __npMobileDashCdLayer, __npDashBtnState);
     }
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
-  if(_hud.sk[4]){const rc=plasmaColor(plasmaResonance());_hud.sk[4].style.color=rc.css;_hud.sk[4].style.borderColor=rc.css;}
+  if(_hud.sk[4]){
+    const resonance=plasmaResonance();
+    if(resonance!==__npHudLast.plasmaResonance){
+      const css=plasmaColor(resonance).css;
+      if(css!==__npHudLast.plasmaColor){_hud.sk[4].style.color=css;_hud.sk[4].style.borderColor=css;__npHudLast.plasmaColor=css;}
+      __npHudLast.plasmaResonance=resonance;
+    }
+  }
   updateComboUI();
 }catch(_){try{__npClearVignette();}catch(__){}}
 }

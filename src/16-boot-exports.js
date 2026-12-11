@@ -650,6 +650,9 @@ try {
       setComboState(count,timer){if(!Number.isFinite(count)||!Number.isFinite(timer))return false;comboState.count=Math.max(0,Math.floor(count));comboState.timer=Math.max(0,timer);return true;},
       setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);updateQuestUI();return true;},
       getPlayer(){return player;},
+      // Controlled input for HUD regression tests; no gameplay code uses this.
+      setKillCountForTest(kills){if(!stats||!Number.isSafeInteger(kills)||kills<0)return false;stats.kills=kills;return true;},
+      refreshHudForTest(){if(typeof updateHUD!=='function')return false;updateHUD();return true;},
       // Entity census for benchmarks/tests. Read-only, no gameplay effect.
       getCounts(){return {enemies:enemies?enemies.length:0,bullets:bullets?bullets.length:0,particles:particles?particles.length:0,orbs:orbs?orbs.length:0,turrets:turrets?turrets.length:0,ebullets:ebullets?ebullets.length:0,walls:walls?walls.length:0};},
       // Spatial-grid integrity: every live enemy must be findable exactly once.

@@ -223,20 +223,25 @@ function measureDomChurn(bundle, userOpts) {
   const state = { t: 0 };
   for (let i = 0; i < 80; i++) { state.t += 16; tickGame(win, state.t); }
 
-  // Instrument inline style writes + textContent writes on every HUD node the
-  // update pass touches. Property descriptors are per-object, so this catches
-  // every write regardless of which code path performs it.
+  // Instrument inline style/text writes on each HUD root AND every existing
+  // descendant. The old ID-only list missed the hot cooldown children (.cd/.kb
+  // and .mCd/.mLetter), understating per-frame HUD churn while updateHUD wrote
+  // directly to those nodes. The HUD subtree is static during this measurement;
+  // dedupe overlapping roots so one node is counted only once.
   const HUD_IDS = ['score', 'wave', 'timer', 'waveTimer', 'lvl', 'gold', 'materialsHud', 'weaponCD',
     'hpFill', 'shieldFill', 'mpFill', 'xpFill', 'comboWidget', 'comboTxt', 'comboFill',
     'sk0', 'sk1', 'sk2', 'sk3', 'sk4', 'mDash', 'mSkill1', 'mSkill2', 'mSkill3', 'mSkill4', 'mSkill5',
     'dpsMeter', 'killCount', 'phase', 'hud', 'bars', 'weapon', 'skills', 'hints', 'minimap', 'mobileUI'];
   const STYLE_PROPS = ['width', 'height', 'background', 'color', 'transform', 'clipPath', 'webkitClipPath',
     'display', 'opacity', 'pointerEvents', 'borderColor', 'filter', 'left', 'top', 'textShadow'];
-  const seen = new Set();
-  for (const id of HUD_IDS) {
-    const el = doc.getElementById(id);
-    if (!el || seen.has(el)) continue;
-    seen.add(el);
+  const roots = new Set(HUD_IDS.map((id) => doc.getElementById(id)).filter(Boolean));
+  const nested = new Set();
+  for (const root of roots) {
+    for (const child of origQsaE.call(root, '*')) nested.add(child);
+  }
+  const seen = new Set([...roots, ...nested]);
+  const trackedNestedHudNodes = nested.size;
+  for (const el of seen) {
     const st = el.style;
     for (const prop of STYLE_PROPS) {
       let cur = st[prop];
@@ -268,7 +273,12 @@ function measureDomChurn(bundle, userOpts) {
   // The window is intentionally NOT closed: a pending music promise can resolve
   // after teardown and touch document.*, which would surface as an unhandled
   // rejection. The process exits right after the measurement anyway.
-  return { perFrame, frames, counts: (win.__npQA && win.__npQA.getCounts) ? win.__npQA.getCounts() : null };
+  return {
+    perFrame,
+    frames,
+    trackedNestedHudNodes,
+    counts: (win.__npQA && win.__npQA.getCounts) ? win.__npQA.getCounts() : null,
+  };
 }
 
 /**
