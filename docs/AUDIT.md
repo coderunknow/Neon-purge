@@ -221,9 +221,9 @@ runs passed at 100/100 each; `npm run ci` passed (lint, browser-benchmark syntax
 sync, smoke 9/9, unit 100/100, DOM-churn, canvas-op, benchmark gate, build and version),
 `npm run audit` found zero vulnerabilities, and local Chromium E2E passed 9/9. The E2E
 used the available temporary Chromium 158 executable with Playwright video disabled
-because the sandbox lacks ffmpeg; it covers only the Chromium project locally. The six-
-project GitHub matrix and fresh CodeRabbit review remain to be refreshed on the pushed
-head before merge.
+because the sandbox lacks ffmpeg; it covers only the Chromium project locally. At this
+local-only checkpoint, the six-project GitHub matrix and fresh CodeRabbit review had not
+yet run on the pushed head; their later status is recorded in §3h below.
 
 The corrected 15-pair fixed/live A/A reports are now saved under
 `benchmarks/chromium-{fixed,live}-aa-baseline-f53d55d-corrected.json`. They use the same
@@ -238,9 +238,28 @@ mean is +0.0559 ms (95% CI −0.1666…+0.2227), `>33.3 ms` share −0.6689 perc
 these controls establish no runtime gain. Exact best/median per-metric values and complete
 configuration are in `BENCHMARK.md`.
 
+## 3h. Post-push validation and review status (2026-12-11 UTC)
+
+At PR head `3b911b9cbf633d4f43054cae21096bcef83acb41`, the corrected reports and audit
+updates were pushed without changing runtime source. Local `npm run ci` passed all gates;
+`npm run audit` found zero vulnerabilities. GitHub Actions passed on both the push run
+`48722526171` and pull-request run `48722531919`: lint/smoke/unit and performance/build
+checks passed, and all six Playwright projects (Chromium, Firefox, WebKit, mobile Chrome,
+mobile Safari, and iPad) passed. Vercel passed and reported no unresolved preview feedback;
+Supabase preview was skipped because this branch has no Supabase preview.
+
+A fresh `@coderabbitai review` request was posted at
+https://github.com/coderunknow/Neon-purge/pull/10#issuecomment-7611250797, but the resulting
+CodeRabbit check was **skipped** with “manual review required for this OSS repository.”
+The latest generated review therefore remains on `928fc7a`; its request to provide the
+corrected controls is answered by the reports and results above. The review was not
+refreshed automatically. After checks settled, PR #10 was open and GitHub reported it
+mergeable with merge state `CLEAN`; no merge was performed. Keep it open pending the
+manual review required by the review service and the mission criteria.
+
 ## 4. Blockers and open items
 
 1. **GitHub Pages is off by owner decision; this is not a CI blocker.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` now reports the disabled state and skips deployment, so the workflow stays green. Enable Pages only if the owner later chooses it. See docs/PAGES_RECOVERY.md.
-2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). It passed in both current full-matrix runs on `809f3ba` (push run `48679518328`; PR run `48679530547`), as well as earlier green runs. It failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
+2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). It passed on `3b911b9` in both the push and pull-request matrices (`48722526171`, `48722531919`), as well as earlier green runs. It failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
 3. **Performance:** no large, measurable runtime win was found in this sandbox. The remaining cost is spread across the combat loop and browser rendering, which the headless proxy cannot measure. This PR makes no speed claim.
 4. Dead-code cleanup (#9) and the E2E time-dependence (#5) are deliberately deferred.
