@@ -230,6 +230,59 @@ v2 reports predate per-run renderer metadata. The earlier exploratory eight-enem
 A/A (`chromium-live-aa-5fe4511.json`) sampled during adaptive low-quality mode and is
 not used for comparison.
 
+### Frozen repository-audit baseline — `f53d55d` (2026-12-11 UTC)
+
+Frozen before any implementation changes for the repository-wide audit. The exact branch
+HEAD is `f53d55df1f62ee9a6d131ae2c27bfbfff0bf4497`; its `index.html` raw SHA-256 is
+`d28b8dc8a75698dc88bb0b32104e0186fcfccb812d099f4ff083365c89c78ba1` and the harness-served
+bundle SHA-256 is `b2ad1c82e53edb4bba1a86a5a533ca0a9a8f969ead8ec52abb7a9ce61324395d`.
+The workspace was verified byte-for-byte against the fetched branch tip before freezing;
+source bytes match the previously measured `7e908e9` bundle, but the reports below name
+the current exact `f53d55d` commit. Subsequent A/Bs must use this frozen input, not an
+older arbitrary comparison.
+
+The two reports below are 15-pair, interleaved A/A controls (both arms are the exact same
+frozen HTML) and retain all raw per-run metrics, paired deltas, scene validation and
+browser errors:
+
+- Fixed: `benchmarks/chromium-fixed-aa-baseline-f53d55d.json`
+- Native-rAF live: `benchmarks/chromium-live-aa-baseline-f53d55d.json`
+
+Config: headless Chromium; 15 fresh-process pairs; seed `20261210`; 1280×720 at DPR 1;
+Hard Classic, GFX 2, reduced motion off, screen shake on, auto-fire off, 60 FPS cap,
+rain, first boss variant and at least four normal enemies; active 1-count combo against
+a 3-count side quest; 60 menu warmup, 180 menu frames, 1,000 ms combat warmup and 300
+combat frames. Fixed mode uses the precision-aware virtual 60 Hz step; live mode uses
+native rAF. Environment: Node `v22.22.3`, `@sparticuz/chromium` `158.0.1` / Chromium
+`158.0.8127.0`, Chromium executable SHA-256
+`78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121`, Intel Xeon @
+2.60 GHz, 2 logical cores, 4,131,278,848 bytes RAM, Linux `6.1.158+ x64`. Both reports
+had zero uncaught page errors; each emitted the known blocked CrazyGames SDK console
+error in all 15 runs.
+
+Best of the 15 baseline-arm runs (minimum) and the median of those 15 runs, in milliseconds
+except percentages. Metric order is shown in the first column; for frame-interval means,
+nominal 60 Hz is about 16.667 ms, so read cadence against that target rather than treating
+an arbitrarily lower mean as unlimited improvement. Bests are observed samples, not
+expected targets. Full per-run values, including max and over-budget rates, are in the
+JSON reports.
+
+| Mode / segment | Metric order | Best observed | Median of 15 runs |
+|---|---|---|---|
+| Fixed menu callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.0628 / 0.100 / 0.100 / 0.300 / 0.300 / 0 / 0 | 0.0683 / 0.100 / 0.200 / 0.400 / 0.700 / 0 / 0 |
+| Fixed combat callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.2750 / 0.200 / 0.500 / 0.700 / 2.200 / 0 / 0 | 0.2863 / 0.300 / 0.600 / 0.900 / 2.600 / 0 / 0 |
+| Live menu callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.1167 / 0.100 / 0.300 / 0.400 / 0.400 / 0 / 0 | 0.1628 / 0.100 / 0.400 / 0.500 / 0.600 / 0 / 0 |
+| Live menu rAF intervals | mean / p50 / p95 / p99 / max / >17 ms (%) / >33.3 ms (%) | 16.6654 / 16.700 / 16.700 / 16.800 / 16.800 / 0 / 0 | 16.6659 / 16.700 / 16.700 / 16.800 / 16.800 / 0 / 0 |
+| Live combat callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.5637 / 0.600 / 0.900 / 1.400 / 1.900 / 0 / 0 | 0.6453 / 0.600 / 1.100 / 1.700 / 3.300 / 0 / 0 |
+| Live combat rAF intervals | mean / p50 / p95 / p99 / max / >17 ms (%) / >33.3 ms (%) | 17.1676 / 16.700 / 16.800 / 33.300 / 33.400 / 3.010 / 0.3344 | 17.5579 / 16.700 / 33.300 / 33.400 / 33.400 / 5.3512 / 2.0067 |
+
+These controls confirm meaningful live-mode run variation: the same-bundle paired
+combat interval mean shifted +0.0562 ms (95% bootstrap CI −0.0552…+0.2231; p=0.4240),
+`>17 ms` share +0.3344 percentage points (CI −0.3344…+1.3378; p=0.2668), and callback
+p95 −0.100 ms (CI −0.100…+0.100; p=0.3877). Fixed combat callback-mean A/A shift was
++0.0033 ms (CI −0.0097…+0.0133; p=1.0000). These are noise controls, not changes.
+No performance claim is drawn from minimum runs or from this A/A replay.
+
 ### Reproduce a desktop headed timing run
 
 Run these commands **on the physical desktop being measured**, with the game window

@@ -160,6 +160,37 @@ and `48679530547`. The refreshed CodeRabbit check is still pending. GitHub curre
 reports `mergeable=true` with `mergeStateStatus=UNSTABLE`; post-merge deployment has not
 run. No merge is authorized yet.
 
+## 3f. Repository-wide audit baseline (2026-12-11 UTC)
+
+Frozen before new implementation work at exact branch commit
+`f53d55df1f62ee9a6d131ae2c27bfbfff0bf4497`. The benchmark input is the committed
+`index.html` (raw SHA-256 `d28b8dc8a75698dc88bb0b32104e0186fcfccb812d099f4ff083365c89c78ba1`;
+served bundle SHA-256 `b2ad1c82e53edb4bba1a86a5a533ca0a9a8f969ead8ec52abb7a9ce61324395d`).
+The 15-pair fixed and live same-bundle controls, exact configuration, environment,
+binary checksum and per-metric best/median observations are in `BENCHMARK.md` and
+`benchmarks/chromium-{fixed,live}-aa-baseline-f53d55d.json`. Future performance A/Bs
+must compare to this frozen HTML under that same workload; the earlier `4e8a6e0`→
+`7e908e9` comparison is prior context, not a substitute. No runtime source was changed
+before this freeze.
+
+Baseline diagnostics: `npm ci` and `npm run audit` completed with 0 reported
+vulnerabilities. The local `npm run ci` reached the unit suite but one of 100 checks
+failed: `a rebuilt arena invalidates the minimap bake even under the same runId`
+expected at least 3 same-count random arena rebuilds in 24 attempts and observed 2.
+The test boot does not seed its `Math.random`, while wall generation uses it; this is a
+sampling-dependent test threshold, not evidence that `restoreRunSnapshot()` returned
+false or that the cache-key assertions failed. The failure is recorded as a test
+reliability defect to fix and regress. GitHub CI had passed on `f53d55d`; the reproduced
+local failure means current verification is not green until the test is hardened.
+
+The current evidence does not identify a trustworthy large runtime win: fixed/live
+A/A variation is quantified in `BENCHMARK.md`; the live baseline's combat callback mean
+is 0.6453 ms and rAF p95/p99 medians are 33.3/33.4 ms in this headless SwiftShader
+sandbox. Those rAF intervals are not presented-frame telemetry. Any optimization must
+preserve the saved-run, quest, mobile-input, rendering, lifecycle and accessibility
+regressions and show a candidate-minus-frozen-baseline result; no speed claim is
+pre-authorized.
+
 ## 4. Blockers and open items
 
 1. **GitHub Pages is off by owner decision; this is not a CI blocker.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` now reports the disabled state and skips deployment, so the workflow stays green. Enable Pages only if the owner later chooses it. See docs/PAGES_RECOVERY.md.
