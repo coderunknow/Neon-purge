@@ -153,12 +153,16 @@ restored Chromium `158.0.8127.0` executable with video/trace disabled, local Chr
 passed 8/9 under the strict non-CI budget; only the existing real-browser timing test
 failed (151/240 frames over 16.67 ms). Re-running with the CI-relative threshold passed
 9/9 (149/240 over 16.67 ms). Treat these as shared-sandbox headless results, not desktop
-performance evidence. The full six-project GitHub matrix, refreshed CodeRabbit review,
-mergeability, and post-merge deployment are still pending; no merge is authorized yet.
+performance evidence. On commit `809f3babd61d980a55592c5bd3e9b86f5a4bc18d`, both
+push and pull-request CI runs passed the full six-project matrix (Chromium, Firefox,
+WebKit, mobile Chrome, mobile Safari, and iPad/tablet; 9/9 each): runs `48679518328`
+and `48679530547`. The refreshed CodeRabbit check is still pending. GitHub currently
+reports `mergeable=true` with `mergeStateStatus=UNSTABLE`; post-merge deployment has not
+run. No merge is authorized yet.
 
 ## 4. Blockers and open items
 
 1. **GitHub Pages is off by owner decision; this is not a CI blocker.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` now reports the disabled state and skips deployment, so the workflow stays green. Enable Pages only if the owner later chooses it. See docs/PAGES_RECOVERY.md.
-2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). Latest evidence: WebKit passed on `26242c2` and `77040e0` (push and PR runs). It failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
+2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). It passed in both current full-matrix runs on `809f3ba` (push run `48679518328`; PR run `48679530547`), as well as earlier green runs. It failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
 3. **Performance:** no large, measurable runtime win was found in this sandbox. The remaining cost is spread across the combat loop and browser rendering, which the headless proxy cannot measure. This PR makes no speed claim.
 4. Dead-code cleanup (#9) and the E2E time-dependence (#5) are deliberately deferred.
