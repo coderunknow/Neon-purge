@@ -225,6 +225,19 @@ because the sandbox lacks ffmpeg; it covers only the Chromium project locally. T
 project GitHub matrix and fresh CodeRabbit review remain to be refreshed on the pushed
 head before merge.
 
+The corrected 15-pair fixed/live A/A reports are now saved under
+`benchmarks/chromium-{fixed,live}-aa-baseline-f53d55d-corrected.json`. They use the same
+frozen game HTML at measurement commit `928fc7a42009fe50df19c540ad15bb16b808be68`, whose
+`index.html` SHA-256 matches the original `f53d55d` freeze. A malformed source-commit
+argument was caught during report validation; the final `sourceCommit` fields were
+reconciled to the verified checkout SHA after confirming the frozen input and current
+`index.html` bytes match. Raw samples were not modified. In the corrected A/A controls,
+fixed menu/combat callback-mean paired shifts are −0.0050/+0.0020 ms; live combat interval
+mean is +0.0559 ms (95% CI −0.1666…+0.2227), `>33.3 ms` share −0.6689 percentage points
+(CI −1.3378…0), and callback p99 +0.100 ms (CI −0.100…+0.400). All intervals include zero;
+these controls establish no runtime gain. Exact best/median per-metric values and complete
+configuration are in `BENCHMARK.md`.
+
 ## 4. Blockers and open items
 
 1. **GitHub Pages is off by owner decision; this is not a CI blocker.** Production is served by Vercel (project `neon-purge`, production branch `main`). `pages.yml` now reports the disabled state and skips deployment, so the workflow stays green. Enable Pages only if the owner later chooses it. See docs/PAGES_RECOVERY.md.

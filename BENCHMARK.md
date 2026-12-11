@@ -245,7 +245,7 @@ v2 reports predate per-run renderer metadata. The earlier exploratory eight-enem
 A/A (`chromium-live-aa-5fe4511.json`) sampled during adaptive low-quality mode and is
 not used for comparison.
 
-### Frozen repository-audit baseline — `f53d55d` (2026-12-11 UTC)
+### Frozen pre-change repository-audit baseline — `f53d55d` (original harness)
 
 Frozen before any implementation changes for the repository-wide audit. The exact branch
 HEAD is `f53d55df1f62ee9a6d131ae2c27bfbfff0bf4497`; its `index.html` raw SHA-256 is
@@ -273,7 +273,10 @@ native rAF. Environment: Node `v22.22.3`, `@sparticuz/chromium` `158.0.1` / Chro
 `78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121`, Intel Xeon @
 2.60 GHz, 2 logical cores, 4,131,278,848 bytes RAM, Linux `6.1.158+ x64`. Both reports
 had zero uncaught page errors; each emitted the known blocked CrazyGames SDK console
-error in all 15 runs.
+error in all 15 runs. These are retained as the original frozen pre-change A/A records;
+the live callback CPU includes the benchmark's quality snapshot because the end timestamp
+was read afterwards, and the setup metadata overstated quest preparation. The corrected
+same-source controls below supersede them for future live callback comparisons.
 
 Best of the 15 baseline-arm runs (minimum) and the median of those 15 runs, in milliseconds
 except percentages. Metric order is shown in the first column; for frame-interval means,
@@ -297,6 +300,56 @@ combat interval mean shifted +0.0562 ms (95% bootstrap CI −0.0552…+0.2231; p
 p95 −0.100 ms (CI −0.100…+0.100; p=0.3877). Fixed combat callback-mean A/A shift was
 +0.0033 ms (CI −0.0097…+0.0133; p=1.0000). These are noise controls, not changes.
 No performance claim is drawn from minimum runs or from this A/A replay.
+
+### Corrected same-source A/A — source `f53d55d`, harness commit `928fc7a`
+
+After correcting live callback timing and setup metadata, both arms were rerun from the
+same frozen HTML. The measurement checkout is `928fc7a42009fe50df19c540ad15bb16b808be68`;
+its `index.html` is byte-identical to the frozen `f53d55d` source (raw SHA-256
+`d28b8dc8a75698dc88bb0b32104e0186fcfccb812d099f4ff083365c89c78ba1`, served bundle SHA-256
+`b2ad1c82e53edb4bba1a86a5a533ca0a9a8f969ead8ec52abb7a9ce61324395d`). Both reports record
+that exact source commit and hash. The corrected live wrapper captures `performance.now()`
+right after the game callback, before `getQuality()`; setup metadata reports
+`controlsAvailable: true` and `prepareAndArmAt: "measurement boundary"`, while the actual
+quest/combo state is still checked at both capture boundaries.
+
+- Fixed: `benchmarks/chromium-fixed-aa-baseline-f53d55d-corrected.json`
+- Native-rAF live: `benchmarks/chromium-live-aa-baseline-f53d55d-corrected.json`
+
+The configuration and environment are unchanged from the original frozen A/A above:
+15 interleaved fresh-Chromium pairs, seed `20261210`, 1280×720/DPR 1, hard Classic,
+GFX 2, 4+ normal enemies and first boss, rain, active 1-count combo vs `0/3` side quest,
+60 menu warmup + 180 measured frames, 1,000 ms combat warmup + 300 measured frames;
+Node `v22.22.3`, headless Chromium `158.0.8127.0` with executable SHA-256
+`78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121`, Intel Xeon @
+2.60 GHz, 2 logical cores, Linux `6.1.158+ x64`. Each of the 60 runs had zero uncaught
+page errors and one expected `ERR_FAILED` console message for the network-isolated
+`https://sdk.crazygames.com/crazygames-sdk-v3.js` request; no other console error occurred.
+The combo probe remained active at count 1, timer positive, and `0/3` at both boundaries;
+fixed render counts were exactly 180/300 and live mode did not enter low-quality mode.
+
+Best baseline-arm run (minimum for these lower-is-better metrics) and median of its 15
+runs; rates are percentages. Full samples and pair-level differences are in the JSON.
+
+| Mode / segment | Metric order | Best observed | Median of 15 runs |
+|---|---|---|---|
+| Fixed menu callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.0644 / 0.100 / 0.100 / 0.200 / 0.400 / 0 / 0 | 0.0811 / 0.100 / 0.200 / 0.600 / 0.700 / 0 / 0 |
+| Fixed combat callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.2827 / 0.200 / 0.500 / 0.800 / 2.500 / 0 / 0 | 0.3013 / 0.300 / 0.600 / 0.900 / 2.700 / 0 / 0 |
+| Live menu callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.1239 / 0.100 / 0.300 / 0.400 / 0.600 / 0 / 0 | 0.2106 / 0.200 / 0.400 / 0.600 / 0.800 / 0 / 0 |
+| Live menu rAF intervals | mean / p50 / p95 / p99 / max / >17 ms (%) / >33.3 ms (%) | 16.6659 / 16.700 / 16.700 / 16.800 / 16.800 / 0 / 0 | 16.6659 / 16.700 / 16.700 / 16.800 / 16.800 / 0 / 0 |
+| Live combat callback CPU | mean / p50 / p95 / p99 / max / >8.33 ms (%) / >16.67 ms (%) | 0.6080 / 0.600 / 1.000 / 1.500 / 1.800 / 0 / 0 | 0.7007 / 0.700 / 1.300 / 1.900 / 3.700 / 0 / 0 |
+| Live combat rAF intervals | mean / p50 / p95 / p99 / max / >17 ms (%) / >33.3 ms (%) | 17.4465 / 16.700 / 16.800 / 33.400 / 33.400 / 4.6823 / 2.0067 | 18.0037 / 16.700 / 33.300 / 33.400 / 33.400 / 8.0268 / 3.0100 |
+
+These corrected same-source controls still show noise, not a performance change. Paired
+candidate-minus-baseline live combat interval mean was +0.0559 ms (95% bootstrap CI
+−0.1666…+0.2227; p=0.7905); `>17 ms` share was 0.000 percentage points (CI
+−1.0033…+1.6722; p=1.0000); `>33.3 ms` share was −0.6689 points (CI −1.3378…0.0000;
+p=0.1796). Native-rAF p95/p99 marginal medians stayed 33.3/33.4 ms. Live callback p95
+paired median was 0.000 ms (CI −0.200…+0.100; p=1.0000), while p99 was +0.100 ms
+(CI −0.100…+0.400; p=0.6072); marginal p99 medians were 1.9→2.1 ms, an adverse but
+inconclusive signal. Fixed callback-mean A/A shifts were −0.0050 ms for menu (CI
+−0.0144…+0.0017; p=0.3018) and +0.0020 ms for combat (CI −0.0133…+0.0090; p=0.6072).
+No runtime A/B or speed claim is supported by these controls.
 
 ### Reproduce a desktop headed timing run
 
