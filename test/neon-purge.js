@@ -4367,10 +4367,12 @@ test('a refused boss spawn shows no banner and leaves the encounter armed', () =
   assert(!d.getElementById('bossBar').classList.contains('show'),
     'the refused spawn did not show the boss bar');
 
-  // Scheduled path: startBossWave sets up a 1400 ms warning and only then asks for the
-  // boss. Run the callback synchronously so the refusal is observed where it happens.
+  // Scheduler path with a full list: the warning itself is an announcement, so it must
+  // not fire either — no timer, no DANGER flash — and the encounter flag is re-armed.
   const bar = d.getElementById('bossBar');
+  const danger = d.getElementById('danger');
   bar.classList.remove('show');
+  danger.classList.remove('show');
   win.__advBoss1Spawned = true;
   const realTimeout = win.setTimeout;
   const timers = [];
@@ -4380,16 +4382,34 @@ test('a refused boss spawn shows no banner and leaves the encounter armed', () =
   } finally {
     win.setTimeout = realTimeout;
   }
-  assert(timers.length === 1, 'the warning scheduled exactly one spawn callback, got ' + timers.length);
-  timers[0]();
-  assert(qa.getBossActive() === false, 'the scheduled spawn was refused too');
+  assert(timers.length === 0, 'no spawn timer is scheduled for a spawn that cannot happen');
+  assert(!danger.classList.contains('show'), 'the DANGER warning did not flash');
   assert(!bar.classList.contains('show'), 'no boss bar for a boss that was never created');
   assert(win.__advBoss1Spawned === false,
     'the refused encounter is re-armed, otherwise it is skipped for the rest of the run');
 
+  // And the deferred refusal: a slot was free when the warning started but the list filled
+  // during the 1400 ms. The callback must still re-arm and stay silent.
+  qa.clearEnemiesForTest();
+  win.__advBoss2Spawned = true;
+  const timers2 = [];
+  win.setTimeout = function (fn) { timers2.push(fn); return timers2.length; };
+  try {
+    qa.startBossWaveForTest(2);
+  } finally {
+    win.setTimeout = realTimeout;
+  }
+  assert(timers2.length === 1, 'a free slot does schedule the warning');
+  qa.fillEnemiesToCap();
+  timers2[0]();
+  assert(qa.getBossActive() === false, 'the deferred spawn was refused');
+  assert(!bar.classList.contains('show'), 'no boss bar on the deferred refusal');
+  assert(win.__advBoss2Spawned === false, 'the deferred refusal re-armed the encounter');
+
   // Positive control: with a free slot the same call DOES create the boss, so the guard
   // above cannot be passing because spawning is broken for an unrelated reason.
   qa.clearEnemiesForTest();
+  win.__advBoss1Spawned = true;
   assert(qa.getEnemyCount() === 0, 'the list is empty for the control');
   assert(qa.spawnBossNow(1) != null, 'spawnBoss succeeds with a free slot');
   assert(qa.getBossActive() === true, 'the boss is active in the control');

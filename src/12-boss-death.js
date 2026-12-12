@@ -1,4 +1,25 @@
-function startBossWave(encounter){const thisRun=runId;const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
+// Can a boss take a slot THIS frame? spawnAt refuses at CAP_ENEMIES but reclaims corpses,
+// so a full list is still fine when it holds dead enemies. This is a PRE-CHECK only: the
+// 1400 ms warning can outlive it, which is why the spawn callback re-tests the result.
+function __npBossSlotAvailable(){
+  if(!Array.isArray(enemies))return true;
+  if(enemies.length<CAP_ENEMIES)return true;
+  for(let i=0;i<enemies.length;i++)if(enemies[i]&&enemies[i].dead)return true;
+  return false;
+}
+function __npRearmBossEncounter(encounter){
+  if(encounter===1)window.__advBoss1Spawned=false;
+  else if(encounter===2)window.__advBoss2Spawned=false;
+}
+
+function startBossWave(encounter){
+  const thisRun=runId;
+  // The warning flash and the boss music are announcements; if the enemy list is already
+  // full there is nothing to announce, and the Adventure scheduler has set its *Spawned
+  // flag before calling here — so re-arm it instead of spending the encounter on a
+  // warning the player hears but never sees resolved.
+  if(!__npBossSlotAvailable()){__npRearmBossEncounter(encounter);return;}
+  const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
   // Cycle through boss variants based on kill count.
   const bossIdx=stats.bossKills||0;
   const variant=BOSS_VARIANTS[bossIdx%BOSS_VARIANTS.length];
@@ -16,11 +37,7 @@ function startBossWave(encounter){const thisRun=runId;const dg=document.getEleme
   const __spawnId=setTimeout(()=>{
     if(thisRun!==runId||(state!=='playing'&&state!=='levelup'&&state!=='paused'))return;
     const spawned=spawnBoss(variant.id,encounter);
-    if(!spawned){
-      if(encounter===1)window.__advBoss1Spawned=false;
-      else if(encounter===2)window.__advBoss2Spawned=false;
-      return;
-    }
+    if(!spawned){__npRearmBossEncounter(encounter);return;}
     (document.getElementById('bossBar')||__npNullEl).classList.add('show');
     document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';
   },1400);
