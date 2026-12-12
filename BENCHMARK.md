@@ -1501,12 +1501,17 @@ to ground instead of being dismissed:
    heap metric is unusable on this harness even seeded, per house policy.)
 
 **Verdict:** a small, reproducible seeded gap (+0.009 ms/frame, ≈3 %) exists
-between the frozen baseline bundle and this branch's bundle, but neither
-per-frame code change accounts for it (both ablate to zero) and the magnitude
-sits inside the harness's demonstrated same-bundle noise envelope. It is
-consistent with whole-bundle JIT/code-layout effects of the +7.5 KB bundle
-growth, which this proxy cannot separate from real cost at this resolution.
-Recorded as an unattributed small proxy delta — not claimed as equivalence,
-not claimed as a shipped-logic regression. The deterministic counters remain
-identical in every arm and record: DOM ops/frame 2.03, 0 combat frames over
-16.67 ms.
+between the frozen baseline bundle and this branch's bundle, and its cause is
+**unresolved**. The evidence narrows but does not close it: the waveText
+ablation CI excludes the gap's magnitude (−0.030…+0.002 ms), so that line is
+ruled out; the kill-order ablation CI reaches +0.009 ms
+(−0.014…+0.009) and therefore does **not** exclude a per-frame cause; the
+same-bundle A/A bounds the instrument's combat-mean envelope at about
+±0.014 ms, so the gap also sits at the edge of this proxy's resolution.
+Remaining candidates: the kill-order edit (not excluded), whole-bundle
+JIT/code-layout effects of the +7.5 KB growth, or instrument-level variation
+at its resolution edge. Recorded as an unattributed small proxy delta with an
+open cause — not claimed as equivalence, not claimed as a shipped-logic
+regression, and not claimed to have ruled out per-frame causes. The
+deterministic counters remain identical in every arm and record: DOM
+ops/frame 2.03, 0 combat frames over 16.67 ms.
