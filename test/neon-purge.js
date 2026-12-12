@@ -4025,6 +4025,33 @@ test('boss and miniboss spawns respect the cap and survive a null spawnAt', () =
 });
 
 // ---------------------------------------------------------------------------
+// 76. Offscreen-arrow geometry. The arrow used to be drawn into a rotated
+//     context (save/translate/rotate + 4 local points); it is now 4 points
+//     rotated arithmetically, which removed the per-arrow save/restore and
+//     translate/rotate entirely (5.7 state ops/frame at the 5-arrow cap -> 0).
+//     The rotated points must match the context-rotation result exactly.
+// ---------------------------------------------------------------------------
+test('offscreen arrow points equal the rotated-context geometry', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  for (const sz of [7, 12]){
+    for (const a of [0, 0.5, Math.PI / 2, -1.2, 2.7]){
+      const got = qa.arrowPointsForTest(sz, a);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      // Context rotation of local points, written out independently.
+      const local = [[sz, 0], [-0.6 * sz, -0.6 * sz], [-0.3 * sz, 0], [-0.6 * sz, 0.6 * sz]];
+      assert(got.length === 4, 'four arrow points, got ' + got.length);
+      for (let i = 0; i < 4; i++){
+        const want = { x: local[i][0] * ca - local[i][1] * sa, y: local[i][0] * sa + local[i][1] * ca };
+        assert(Math.abs(got[i].x - want.x) < 1e-9 && Math.abs(got[i].y - want.y) < 1e-9,
+          'point ' + i + ' at sz=' + sz + ' a=' + a.toFixed(2) + ': got (' + got[i].x + ',' + got[i].y + ') want (' + want.x + ',' + want.y + ')');
+      }
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

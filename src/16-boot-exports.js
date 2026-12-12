@@ -719,6 +719,8 @@ try {
       gfxMulsTable(){const saved=GFX,rows=[];for(let g=0;g<4;g++){GFX=g;rows.push([glowAlphaMul(),maxParticleMul()]);}GFX=saved;return rows;},
       tickParasiticMagnetForTest(dt){if(typeof updateParasiticMagnet==='function')updateParasiticMagnet(dt);},
       offscreenArrowsForTest(){updateOffscreenArrows();return offscreenArrows.slice(0,__npOffscreenArrowCount);},
+      arrowPointsForTest(sz,a){const pts=__npArrowPts(sz,Math.cos(a),Math.sin(a));
+        return pts.map(p=>({x:p[0],y:p[1]}));},
       // Test/bench hook: kill the player through the real damage path so the
       // death screen can be exercised without simulating combat.
       finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},

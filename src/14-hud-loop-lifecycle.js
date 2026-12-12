@@ -278,11 +278,38 @@ function updateOffscreenArrows(){__npOffscreenArrowCount=0;if(!player)return;
       let ar=offscreenArrows[__npOffscreenArrowCount];if(!ar){ar={};offscreenArrows[__npOffscreenArrowCount]=ar;}
       ar.x=edgeX;ar.y=edgeY;ar.a=a;ar.col=col;ar.big=e.type==='boss'||e.type==='miniboss';__npOffscreenArrowCount++;}}}
 
+// Each arrow is a 4-point polygon. It used to cost a save()/restore() pair plus a
+// translate+rotate per arrow (2 state + 2 transform ops each, 5.7 state ops per
+// frame at the 5-arrow cap). The points are now rotated arithmetically around
+// ar.x/ar.y, which needs no context state at all; geometry, alpha and paint
+// order are identical (one sin/cos per arrow instead of two matrix ops).
+// Extracted so the rotated polygon math is unit-testable: the pre-optimisation
+// path rotated the context and drew (sz,0) (-0.6sz,-0.6sz) (-0.3sz,0)
+// (-0.6sz,+0.6sz); this must produce the same points, in the same order.
+function __npArrowPts(sz,ca,sa){
+  const P=__npArrowPtsBuf;
+  P[0][0]=sz*ca;P[0][1]=sz*sa;
+  P[1][0]=-0.6*sz*ca+0.6*sz*sa;P[1][1]=-0.6*sz*sa-0.6*sz*ca;
+  P[2][0]=-0.3*sz*ca;P[2][1]=-0.3*sz*sa;
+  P[3][0]=-0.6*sz*ca-0.6*sz*sa;P[3][1]=-0.6*sz*sa+0.6*sz*ca;
+  return P;
+}
+const __npArrowPtsBuf=[[0,0],[0,0],[0,0],[0,0]];
 function drawOffscreenArrows(){if(__npOffscreenArrowCount===0)return;
-  for(let i=0;i<__npOffscreenArrowCount;i++){const ar=offscreenArrows[i];ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
-    const sz=ar.big?12:7;ctx.fillStyle=ar.col;ctx.globalAlpha=0.5+sin(gameTime*0.005)*0.2;
-    ctx.beginPath();ctx.moveTo(sz,0);ctx.lineTo(-sz*0.6,-sz*0.6);ctx.lineTo(-sz*0.3,0);ctx.lineTo(-sz*0.6,sz*0.6);ctx.closePath();ctx.fill();
-    ctx.globalAlpha=1;ctx.restore();}}
+  const a0=0.5+sin(gameTime*0.005)*0.2;
+  ctx.globalAlpha=a0;
+  for(let i=0;i<__npOffscreenArrowCount;i++){const ar=offscreenArrows[i];
+    const sz=ar.big?12:7;ctx.fillStyle=ar.col;
+    const ca=cos(ar.a),sa=sin(ar.a);
+    // Local points (sz,0) (-0.6sz,-0.6sz) (-0.3sz,0) (-0.6sz,+0.6sz) rotated by ar.a.
+    const pts=__npArrowPts(sz,ca,sa);
+    ctx.beginPath();
+    ctx.moveTo(ar.x+pts[0][0],ar.y+pts[0][1]);
+    ctx.lineTo(ar.x+pts[1][0],ar.y+pts[1][1]);
+    ctx.lineTo(ar.x+pts[2][0],ar.y+pts[2][1]);
+    ctx.lineTo(ar.x+pts[3][0],ar.y+pts[3][1]);
+    ctx.closePath();ctx.fill();}
+  ctx.globalAlpha=1;}
 
 function drawScreenFlash(){if(screenFlash.alpha<=0)return;
   ctx.fillStyle=screenFlash.color;ctx.globalAlpha=screenFlash.alpha;ctx.fillRect(0,0,VW,VH);ctx.globalAlpha=1;
