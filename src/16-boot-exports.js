@@ -805,6 +805,15 @@ try {
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
       applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
       fireGun(){if(typeof fireGun==='function')fireGun();},
+      // Cursor-trail ring: the renderer reuses 8 preallocated slots, so the observable
+      // contract is the ORDER of their contents, not object identity.
+      getCursorTrail(){
+        const tr=mouse.trail;if(!tr.slots||!tr.len)return [];
+        const out=[];const start=__npCursorTrailStart(tr);
+        for(let i=0;i<tr.len;i++){const p=tr.slots[(start+i)%8];out.push({x:p.x,y:p.y});}
+        return out;
+      },
+      setCursorForTest(x,y){mouse.x=x;mouse.y=y;},
       // Release hooks for the pool-idempotence test: a double release is the only way
       // to reach the aliasing bug the __pooled guard prevents.
       // Returns whether the call completed WITHOUT throwing — a hole in the bullet list

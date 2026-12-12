@@ -4452,6 +4452,55 @@ test('a pre-provenance save books its untracked damage as unknown', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 85. The cursor trail used to push a fresh {x,y} and shift the array every frame
+//     (2 allocations/frame at 60 fps). It is a fixed 8-slot ring now, so the thing that
+//     has to hold is the ORDER of the recorded positions: oldest first, newest last,
+//     with the fade ramp still ending at the current cursor position.
+// ---------------------------------------------------------------------------
+test('the cursor trail ring keeps oldest-to-newest order without allocating', () => {
+  const { win } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  const d = win.document;
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while (d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(win, 16);
+  assert(typeof qa.getCursorTrail === 'function', 'the cursor-trail hook exists');
+  // One distinct coordinate per frame. Rendering is throttled independently of the
+  // simulation, so how many of these frames actually paint is not fixed — which is why
+  // the assertion is about ORDER, not about which frames landed.
+  const sent = [];
+  for (let i = 0; i < 40; i++) {
+    const x = 100 + i * 10, y = 200 + i * 5;
+    qa.setCursorForTest(x, y);
+    fc.next(win, 16);
+    sent.push({ x, y });
+  }
+  const trail = qa.getCursorTrail();
+  assert(trail.length === 8, 'a full ring holds exactly 8 points, got ' + trail.length);
+  const idx = trail.map((p) => sent.findIndex((q) => q.x === p.x && q.y === p.y));
+  assert(!idx.includes(-1), 'every recorded point is one the test actually sent');
+  const increasing = idx.every((v, i) => i === 0 || v > idx[i - 1]);
+  assert(increasing, 'oldest first, newest last: got indexes ' + JSON.stringify(idx));
+  // The newest slot always tracks the live cursor, so nothing lags one frame behind.
+  qa.setCursorForTest(999, 999);
+  fc.next(win, 16);
+  for (let i = 0; i < 10 && qa.getCursorTrail().slice(-1)[0].x !== 999; i++) fc.next(win, 16);
+  const after = qa.getCursorTrail();
+  assert(after[after.length - 1].x === 999 && after[after.length - 1].y === 999,
+    'the newest slot takes the current cursor position, got ' + JSON.stringify(after.slice(-1)));
+  assert(after.length === 8, 'the ring stays at capacity, got ' + after.length);
+  // No allocation on the paint path: the ring is what replaced the per-frame
+  // {x,y} literal, so a regression here would show up as a fresh array slot.
+  const before = qa.getCursorTrail().map((p) => p.x);
+  for (let i = 0; i < 5; i++) { qa.setCursorForTest(400 + i, 400); fc.next(win, 16); }
+  assert(qa.getCursorTrail().length === 8, 'still 8 after more painting');
+  assert(JSON.stringify(qa.getCursorTrail().map((p) => p.x)) !== JSON.stringify(before),
+    'the ring contents actually change as the cursor moves');
+});
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

@@ -8957,13 +8957,32 @@ function render(){
   }
 }
 
+// One ring implementation for both the renderer and the tests: if the read index were
+// duplicated in a test hook, an off-by-one in the renderer would go unnoticed.
+function __npCursorTrailPush(x,y){
+  const tr=mouse.trail;
+  if(!tr.slots){tr.slots=new Array(8);for(let i=0;i<8;i++)tr.slots[i]={x:0,y:0};tr.head=0;tr.len=0;}
+  tr.head=(tr.head+1)%8;
+  if(tr.len<8)tr.len++;
+  const p=tr.slots[tr.head];
+  p.x=x;p.y=y;
+  return tr;
+}
+function __npCursorTrailStart(tr){return (tr.head-tr.len+1+8)%8;}
+
 function drawCursor(){
   if(state==='menu'||mobileMode)return;
   const playing=(state==='playing'||state==='levelup');
   const c=player&&player.weapon==='sword'?'#16c98a':(player&&player.weapon==='rocket'?'#ff7b00':(player&&player.weapon==='rail'?'#8dfcff':'#e0418a'));
-  mouse.trail.push({x:mouse.x,y:mouse.y});if(mouse.trail.length>8)mouse.trail.shift();
+  // The trail is a fixed 8-slot record (decide-and-paint in one pass, oldest first):
+  // pushing {x,y} and shifting every frame allocated 2 objects/frame at 60 fps. A
+  // ROTATING index keeps insertion order without moving elements; `len` distinguishes
+  // a partially filled ring (frames 1-8 of a run) from a full one, so the fade ramp
+  // still runs from oldest to the newest cursor position.
+  const tr=__npCursorTrailPush(mouse.x,mouse.y);
   ctx.globalCompositeOperation='lighter';
-  for(let i=0;i<mouse.trail.length;i++){const t=mouse.trail[i];const a=i/mouse.trail.length*0.35;glow(t.x,t.y,c,8,a);}
+  const start=__npCursorTrailStart(tr);
+  for(let i=0;i<tr.len;i++){const t=tr.slots[(start+i)%8];const a=i/tr.len*0.35;glow(t.x,t.y,c,8,a);}
   ctx.globalCompositeOperation='source-over';
   if(playing){const rot=gameTime*0.004;ctx.save();ctx.translate(mouse.x,mouse.y);ctx.strokeStyle=c;ctx.lineWidth=2;
     ctx.rotate(rot);for(let i=0;i<4;i++){ctx.beginPath();ctx.arc(0,0,12,i*TAU/4+0.3,i*TAU/4+TAU/4-0.3);ctx.stroke();}
@@ -11532,6 +11551,15 @@ try {
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
       applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
       fireGun(){if(typeof fireGun==='function')fireGun();},
+      // Cursor-trail ring: the renderer reuses 8 preallocated slots, so the observable
+      // contract is the ORDER of their contents, not object identity.
+      getCursorTrail(){
+        const tr=mouse.trail;if(!tr.slots||!tr.len)return [];
+        const out=[];const start=__npCursorTrailStart(tr);
+        for(let i=0;i<tr.len;i++){const p=tr.slots[(start+i)%8];out.push({x:p.x,y:p.y});}
+        return out;
+      },
+      setCursorForTest(x,y){mouse.x=x;mouse.y=y;},
       // Release hooks for the pool-idempotence test: a double release is the only way
       // to reach the aliasing bug the __pooled guard prevents.
       // Returns whether the call completed WITHOUT throwing — a hole in the bullet list
