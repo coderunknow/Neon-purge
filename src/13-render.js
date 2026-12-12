@@ -428,10 +428,21 @@ function drawWallRect(w,sx,sy,ww,wh){
   const hi=GFX>=2&&!lowQuality;
   const lw=Math.max(1.5,2*zoom);
   if(w.border){
-    ctx.fillStyle=borderWallGradient(w,ww,wh);ctx.fillRect(sx,sy,ww,wh);
+    // The cached gradient is anchored at this wall's own origin, so the border must be
+    // drawn translated to it: at absolute canvas coordinates the gradient samples outside
+    // its own range and paints a flat end colour. The trailing negative translate is the
+    // inverse op rather than a save()/restore() pair — same pixels, no stack push/pop.
+    ctx.translate(sx,sy);
+    ctx.fillStyle=borderWallGradient(w,ww,wh);ctx.fillRect(0,0,ww,wh);
     if(hi){ctx.shadowColor='#1fb6c9';ctx.shadowBlur=14*zoom;}
-    ctx.strokeStyle=__NP_WALL_BORDER_STROKE;ctx.lineWidth=lw;ctx.strokeRect(sx+1,sy+1,ww-2,wh-2);
-    return; // the outline is the last op, so the shadow never needs clearing
+    ctx.strokeStyle=__NP_WALL_BORDER_STROKE;ctx.lineWidth=lw;ctx.strokeRect(1,1,ww-2,wh-2);
+    ctx.translate(-sx,-sy);
+    // Clearing the blur is NOT optional: the old restore() discarded it, and borders are
+    // drawn before the interior walls, so an armed shadowBlur made the next obstacle's
+    // body fill glow teal. shadowColor is left stale on purpose — a colour with blur 0 is
+    // inert, and the interior path writes its own before arming one.
+    if(hi){ctx.shadowBlur=0;}
+    return;
   }
   ctx.fillStyle=w.crate?__NP_WALL_CRATE_FILL:__NP_WALL_OB_FILL;
   ctx.fillRect(sx,sy,ww,wh);
@@ -576,7 +587,9 @@ function render(){
   ctx.globalCompositeOperation='source-over';
   for(const e of enemies){if(e.dead||!vis(e.x,e.y,90))continue;const sx=w2sx(e.x),sy=w2sy(e.y);
     if(e.dive&&e.under){ctx.fillStyle='rgba(120,80,40,0.4)';ctx.beginPath();ctx.ellipse(sx,sy,e.r*zoom,e.r*0.5*zoom,0,0,TAU);ctx.fill();
-      ctx.strokeStyle='rgba(155,107,58,0.5)';ctx.beginPath();ctx.ellipse(sx,sy,(e.r+4)*zoom,(e.r*0.5+3)*zoom,0,0,TAU);ctx.stroke();continue;}
+      // Explicit width: this outline used to inherit whatever the previous scope left
+      // behind, and the plasma-targeting preview above now leaves 4*zoom there.
+      ctx.strokeStyle='rgba(155,107,58,0.5)';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(sx,sy,(e.r+4)*zoom,(e.r*0.5+3)*zoom,0,0,TAU);ctx.stroke();continue;}
     // Glow is drawn for enemies INSIDE the viewport only, while the shape below
     // is drawn with a 90 px margin — the two visibility balls are different, so
     // the narrower test stays. (Dropping it as "redundant" cost +3.6 blits and
@@ -658,6 +671,12 @@ function render(){
     ctx.stroke();
     ctx.globalAlpha=1;}
   ctx.globalCompositeOperation='source-over';
+  // The trail and slash passes paint with `round` caps/joins; a removed save()/restore()
+  // pair used to discard that. One reset here (not one per projectile) covers both, and
+  // it matters because the PLAYER hull polygon below strokes a closed path with no cap of
+  // its own — inside a save() that captures the leaked value, so its restore could not
+  // undo it.
+  ctx.lineCap='butt';ctx.lineJoin='miter';
 
   if(state!=='dead'){const flick=player.iframe>0&&Math.floor(player.iframe/3)%2===0&&player.skills[2].active<=0;
     if(!flick){const bobY=Math.sin(player.bob)*1.5;const sx=w2sx(player.x),sy=w2sy(player.y)+bobY*zoom;

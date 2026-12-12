@@ -708,8 +708,18 @@ function serializeStatsForSave(s){
   s=s||{};
   // dmgByCause rides along so the death screen can still rank incoming damage after a
   // checkpoint restore (a resumed run keeps the damage it already took in the table).
+  //
+  // MIGRATION: a v3 save written before this table existed carries dmgTaken but no
+  // causes. Leaving it at zero made the "KILLED BY · N%" row divide a partial table by
+  // the full total (100 historical damage + 10 bullet damage read "bullet · 9 %"). Any
+  // damage the saved causes cannot account for is booked as `unknown`, so the table
+  // always sums to dmgTaken and the percentage stays truthful.
   const causes=__npDmgTable();
   if(s.dmgByCause&&typeof s.dmgByCause==='object')for(const k of DMG_CAUSES){if(Number.isFinite(Number(s.dmgByCause[k])))causes[k]=Math.max(0,Number(s.dmgByCause[k]));}
+  let attributed=0;
+  for(const k of DMG_CAUSES)attributed+=causes[k];
+  const taken=__npToFinite(s.dmgTaken,0);
+  if(taken>attributed)causes.unknown=Math.max(0,taken-attributed);
   return {dmgDealt:__npToFinite(s.dmgDealt,0),dmgTaken:__npToFinite(s.dmgTaken,0),kills:__npToFinite(s.kills,0),bossKills:__npToFinite(s.bossKills,0),upgrades:clonePlainSmall(s.upgrades,{}),bossSkillUpgrades:clonePlainSmall(s.bossSkillUpgrades,{}),goldEarned:__npToFinite(s.goldEarned,0),maxCombo:__npToFinite(s.maxCombo,0),dmgByCause:causes};
 }
 function serializeTurretsForSave(list){

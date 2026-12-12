@@ -216,7 +216,7 @@ function spawnBoss(variantId,encounterOverride){
   const __advEncounter = (gameMode==='adventure' && Number.isFinite(encounterOverride) && encounterOverride>0) ? encounterOverride
     : (gameMode==='adventure' && window.__advBoss1Spawned && !window.__advBoss1Defeated) ? 1
     : (gameMode==='adventure' && window.__advBoss2Spawned && !window.__advBoss2Defeated) ? 2 : 0;
-  if(!player)return;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
+  if(!player)return null;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
   const D=DIFF[difficulty];const scale=1+waveNum*0.18;
   // spawnAt returns null at the enemy cap, so this deref can fail. Dead enemies
   // are only compacted at the END of update(), so when the list is full of live
@@ -231,7 +231,7 @@ function spawnBoss(variantId,encounterOverride){
     enemies.length=w;
     if(w<CAP_ENEMIES){e=spawnAt('grunt',player.x,player.y-700);}
   }
-  if(!e)return;
+  if(!e)return null;
   Object.assign(e,{type:'boss',advEncounter:__advEncounter,r:50,
     hp:1500*scale*D.boss*v.hpMul,
     maxHp:1500*scale*D.boss*v.hpMul,
@@ -240,7 +240,7 @@ function spawnBoss(variantId,encounterOverride){
     xp:120,phase:0,skillT:4000,keep:300,elite:false,
     bossVariant:v.id,bossState:{}});
   e.currentPhase=1;
-  bossActive=true;SFX.boss();
+  bossActive=true;SFX.boss();return e;
 }
 function spawnMiniBoss(){if(!player)return;const D=DIFF[difficulty];const scale=1+waveNum*0.12;const ang=rand(0,TAU),rad=600;const x=clamp(player.x+Math.cos(ang)*rad,100,WORLD-100),y=clamp(player.y+Math.sin(ang)*rad,100,WORLD-100);
   const e=spawnAt('grunt',x,y);

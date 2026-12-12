@@ -4258,6 +4258,200 @@ test('damage causes survive a save round-trip and the death screen reports the b
 });
 
 // ---------------------------------------------------------------------------
+// 82. Canvas STATE LEAK guards (CodeRabbit review of the save/restore removals).
+//     Removing a save()/restore() pair is safe only when every property the scoped
+//     block changed is restored explicitly. These guards replay the exact write order
+//     the renderer produced and assert what the NEXT draw call actually inherited —
+//     something the op counters cannot see, because restoring a property costs the
+//     same op either way.
+// ---------------------------------------------------------------------------
+function bootTraced(){
+  const { dom, win } = HARNESS.createWindow(BUNDLE, { desktop: true });
+  win.__npTraceCtx = true;
+  win.__npProbeCanvas = true;
+  const res = HARNESS.bootGame(win, BUNDLE, { desktop: true });
+  if (res.thrown) throw res.thrown;
+  const fc = desktopStartRun(win, win.document);
+  // The run starts behind a short gameplay hold; drive frames until the simulation
+  // actually advances (a fired bullet moves) so the trace covers real frames, not the
+  // frozen entry transition.
+  const qa = win.__npQA;
+  qa.fireGun();
+  for (let i = 0; i < 400; i++) {
+    fc.next(win, 16);
+    const b = qa.liveBullets()[0];
+    if (b && Math.abs(b.x - 1600) > 1) break;
+  }
+  assert(win.__npCtxLog.length > 2000, 'the traced context recorded real frames');
+  win.__npCtxLog.length = 0;
+  return { win, doc: win.document, fc, log: win.__npCtxLog };
+}
+
+test('a border wall fills under its own translate and clears the shadow it arms', () => {
+  const { win, fc } = bootTraced();
+  for (let i = 0; i < 20; i++) fc.next(win, 16);
+  const log = win.__npCtxLog;
+  assert(log && log.length > 0, 'the trace captured draw calls');
+  let borderFillsUnderTranslate = 0, shadowedFills = 0, fills = 0, sawShadowSet = false;
+  let translate = null, shadowBlur = 0;
+  for (const rec of log) {
+    if (rec.op === 'translate') translate = rec.args;
+    if (rec.op === 'set' && rec.key === 'shadowBlur') { shadowBlur = rec.value; if (rec.value > 0) sawShadowSet = true; }
+    if (rec.op === 'fillRect') {
+      fills++;
+      // A border wall is the only fill whose rect starts at (0,0) — it is drawn in the
+      // translated frame; everything else fills at absolute canvas coordinates.
+      if (rec.args[0] === 0 && rec.args[1] === 0) { if (translate) borderFillsUnderTranslate++; }
+      else if (shadowBlur > 0) shadowedFills++;
+    }
+  }
+  assert(fills > 100, 'the trace saw the wall pass, got ' + fills + ' fills');
+  assert(borderFillsUnderTranslate >= 4,
+    'every border wall fill runs under its origin translate, saw ' + borderFillsUnderTranslate);
+  assert(sawShadowSet, 'high GFX arms a shadow for the border glow (the probe must see it)');
+  assert(shadowedFills === 0, 'no wall body fill happens under an armed shadow, saw ' + shadowedFills);
+});
+
+test('the trail and slash passes reset the rounded line state they set', () => {
+  const { win, fc } = bootTraced();
+  const qa = win.__npQA;
+  const log = win.__npCtxLog;
+  let trailFrames = 0, roundFrames = 0;
+  // Give the trail cap time to fill: each projectile clears its own trail on its
+  // FIRST frame (life == maxLife) and only accrues points on the frames after it.
+  for (let i = 0; i < 120; i++) {
+    if (i % 20 === 0) qa.fireGun();
+    log.length = 0;
+    fc.next(win, 16);
+    if (qa.liveBullets().some(b => b.trail && b.trail.length > 0)) trailFrames++;
+    // The invariant is per frame: whatever the trail/slash passes set, the context the
+    // PLAYER hull polygon is drawn in (and the state the frame ends in) must not be round.
+    // Setting `round` again for the next projectile is idempotent and not a leak, so the
+    // check is on the LAST write of each property, not on the absence of writes.
+    let lastCap = null, lastJoin = null, roundStrokes = 0;
+    for (const rec of log) {
+      if (rec.op === 'set' && rec.key === 'lineCap') { lastCap = rec.value; }
+      if (rec.op === 'set' && rec.key === 'lineJoin') { lastJoin = rec.value; }
+      if (rec.op === 'stroke' && lastCap === 'round') roundStrokes++;
+    }
+    if (lastCap === 'round' || lastJoin === 'round') {
+      roundFrames++;
+    }
+  }
+  assert(trailFrames > 0, 'live bullets carry trail points, otherwise this guard tests nothing');
+  assert(roundFrames === 0,
+    'no frame ends (or reaches the player pass) with rounded line state, saw ' + roundFrames);
+});
+// ---------------------------------------------------------------------------
+// 83. A REFUSED boss spawn (enemy list at CAP_ENEMIES) must not announce a boss and
+//     must not consume an Adventure encounter. The scheduler sets its *Spawned flag
+//     before the 1400 ms warning, so the refusal has to roll that flag back or the
+//     encounter is skipped for the rest of the run.
+// ---------------------------------------------------------------------------
+test('a refused boss spawn shows no banner and leaves the encounter armed', () => {
+  const { win } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  const d = win.document;
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while (d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(win, 16);
+  qa.fillEnemiesToCap();
+  assert(qa.getEnemyCount() >= 160, 'the list is at the cap, got ' + qa.getEnemyCount());
+
+  // Direct refusal: nothing becomes active, nothing is announced.
+  assert(qa.spawnBossNow(1) == null, 'spawnBoss refuses when the list is full');
+  assert(qa.getBossActive() === false, 'no boss became active');
+  assert(!d.getElementById('bossBar').classList.contains('show'),
+    'the refused spawn did not show the boss bar');
+
+  // Scheduled path: startBossWave sets up a 1400 ms warning and only then asks for the
+  // boss. Run the callback synchronously so the refusal is observed where it happens.
+  const bar = d.getElementById('bossBar');
+  bar.classList.remove('show');
+  win.__advBoss1Spawned = true;
+  const realTimeout = win.setTimeout;
+  const timers = [];
+  win.setTimeout = function (fn) { timers.push(fn); return timers.length; };
+  try {
+    qa.startBossWaveForTest(1);
+  } finally {
+    win.setTimeout = realTimeout;
+  }
+  assert(timers.length === 1, 'the warning scheduled exactly one spawn callback, got ' + timers.length);
+  timers[0]();
+  assert(qa.getBossActive() === false, 'the scheduled spawn was refused too');
+  assert(!bar.classList.contains('show'), 'no boss bar for a boss that was never created');
+  assert(win.__advBoss1Spawned === false,
+    'the refused encounter is re-armed, otherwise it is skipped for the rest of the run');
+
+  // Positive control: with a free slot the same call DOES create the boss, so the guard
+  // above cannot be passing because spawning is broken for an unrelated reason.
+  qa.clearEnemiesForTest();
+  assert(qa.getEnemyCount() === 0, 'the list is empty for the control');
+  assert(qa.spawnBossNow(1) != null, 'spawnBoss succeeds with a free slot');
+  assert(qa.getBossActive() === true, 'the boss is active in the control');
+});
+
+// ---------------------------------------------------------------------------
+// 84. SAVE MIGRATION for the damage-cause table. A v3 checkpoint written before
+//     stats.dmgByCause existed carries dmgTaken and no causes. Restoring it must not
+//     divide a partial table by the full total: the untracked damage is booked as
+//     `unknown`, so the death screen's percentage stays truthful.
+// ---------------------------------------------------------------------------
+test('a pre-provenance save books its untracked damage as unknown', () => {
+  const { win } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  const d = win.document;
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while (d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(win, 16);
+  const snap = qa.buildRunSnapshot();
+  assert(snap && snap.stats, 'the run produced a snapshot');
+  // Simulate an OLD save: damage taken, no cause table at all.
+  snap.stats.dmgTaken = 100;
+  delete snap.stats.dmgByCause;
+  assert(qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snap))) === true, 'the legacy snapshot restores');
+  const causes = qa.getDmgByCause();
+  assert(causes, 'the restored run has a cause table');
+  for (const k of ['bullet', 'meteor', 'enemy', 'laser', 'tank', 'bomber', 'weather', 'twister']) {
+    assert(causes[k] === 0, 'no fabricated cause totals, ' + k + '=' + causes[k]);
+  }
+  assert(Math.abs(causes.unknown - 100) < 1e-9,
+    'the 100 untracked damage is booked as unknown, got ' + causes.unknown);
+  const total = Object.keys(causes).reduce((a, k) => a + causes[k], 0);
+  const taken = qa.getStatsDmgTaken();
+  assert(Math.abs(total - taken) < 1e-9,
+    'the table accounts for exactly the damage taken (' + total + ' vs ' + taken + ')');
+
+  // After another 10 points of attributed damage the ranking is honest: `unknown`
+  // dominates and the share is reported against the full total.
+  qa.damagePlayerForTest(10, 'bullet');
+  const c2 = qa.getDmgByCause();
+  const t2 = qa.getStatsDmgTaken();
+  assert(Math.abs((Object.keys(c2).reduce((a, k) => a + c2[k], 0)) - t2) < 1e-9,
+    'the invariant holds after fresh damage too');
+  const top = qa.topDamageCause();
+  assert(top && top.cause === 'unknown', 'the dominant cause is the migrating bucket, got ' + JSON.stringify(top));
+  const pct = Math.round((top.amount / t2) * 100);
+  assert(pct === 91, 'the share is reported against the full total, got ' + pct + ' %');
+
+  // A cause table that IS complete must be preserved verbatim (no double counting).
+  const snap2 = qa.buildRunSnapshot();
+  snap2.stats.dmgTaken = 50;
+  snap2.stats.dmgByCause = { bullet: 50 };
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snap2)));
+  const c3 = qa.getDmgByCause();
+  assert(c3.bullet === 50 && c3.unknown === 0,
+    'a complete table is kept as-is, got ' + JSON.stringify(c3));
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

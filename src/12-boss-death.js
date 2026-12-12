@@ -7,7 +7,23 @@ function startBossWave(encounter){const thisRun=runId;const dg=document.getEleme
   // during the 1.4s warning and then continued could have BOTH the original timer
   // and the resumed spawn fire, producing two bosses. Registering it with
   // __bossTimeouts lets clearBossTimeouts() cancel it on menu exit and on restore.
-  const __spawnId=setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id,encounter);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);
+  // A spawn can be REFUSED (the enemy list is at CAP_ENEMIES). spawnBoss returns
+  // null then, and nothing may run on the success path: no boss bar, no DANGER text,
+  // and — for the Adventure scheduler, which sets its *Spawned flag before the warning
+  // — the flag must be rolled back or the encounter is skipped for the rest of the run.
+  // The rollback is deliberately NOT done when this run id has ended (the callback's
+  // own guard would not have fired), so a stale timer cannot rewrite a later run's flags.
+  const __spawnId=setTimeout(()=>{
+    if(thisRun!==runId||(state!=='playing'&&state!=='levelup'&&state!=='paused'))return;
+    const spawned=spawnBoss(variant.id,encounter);
+    if(!spawned){
+      if(encounter===1)window.__advBoss1Spawned=false;
+      else if(encounter===2)window.__advBoss2Spawned=false;
+      return;
+    }
+    (document.getElementById('bossBar')||__npNullEl).classList.add('show');
+    document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';
+  },1400);
   if(!window.__bossTimeouts)window.__bossTimeouts=[];
   window.__bossTimeouts.push(__spawnId);
 }

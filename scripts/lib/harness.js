@@ -95,16 +95,27 @@ const STUBS = `(function installTestStubs(){
       const gradFactory=function(){counts.gradient++;counts.total++;return gradientStub;};
       const gradFns={createLinearGradient:gradFactory,createRadialGradient:gradFactory,
         createConicGradient:gradFactory,createPattern:gradFactory};
+      // Opt-in STATE TRACE (window.__npTraceCtx = true before boot): records the
+      // ORDER of state writes and the transform/geometry calls that consume them, so a
+      // test can assert what a draw call actually inherited instead of only how many
+      // calls ran. The op counters are blind to this: restoring a property costs the
+      // same op either way, only the VALUE carried into the next draw differs.
+      const TRACE=()=>window.__npTraceCtx===true;
+      const trace=window.__npCtxLog=(window.__npCtxLog||[]);
+      const TRACE_SETS={fillStyle:1,strokeStyle:1,lineWidth:1,globalAlpha:1,globalCompositeOperation:1,
+        shadowBlur:1,shadowColor:1,lineCap:1,lineJoin:1,font:1,textAlign:1,textBaseline:1};
+      const TRACE_CALLS={translate:1,rotate:1,scale:1,setTransform:1,save:1,restore:1,stroke:1,fill:1,
+        fillRect:1,strokeRect:1,arc:1,moveTo:1,lineTo:1,beginPath:1,ellipse:1};
       const proxy=new Proxy(target,{
         get:function(t,k){
           if(k==='then')return undefined;
           if(k==='canvas')return canvas;
           if(typeof k!=='string')return t[k];
-          if(PATH_OPS[k])return function(){counts.path++;record(counts);};
+          if(PATH_OPS[k])return function(){counts.path++;record(counts);if(TRACE()&&TRACE_CALLS[k]&&trace.length<200000)trace.push({op:k,args:Array.prototype.slice.call(arguments)});};
           if(TEXT_OPS[k])return function(){counts.text++;counts.draw++;record(counts);};
-          if(DRAW_OPS[k])return function(){counts.draw++;if(k==='drawImage')counts.blit++;record(counts);};
-          if(STATE_OPS[k])return function(){counts.state++;record(counts);};
-          if(TRANSFORM_OPS[k])return function(){counts.transform++;record(counts);};
+          if(DRAW_OPS[k])return function(){counts.draw++;if(k==='drawImage')counts.blit++;record(counts);if(TRACE()&&TRACE_CALLS[k]&&trace.length<200000)trace.push({op:k,args:Array.prototype.slice.call(arguments)});};
+          if(STATE_OPS[k])return function(){counts.state++;record(counts);if(TRACE()&&trace.length<200000)trace.push({op:k,args:[]});};
+          if(TRANSFORM_OPS[k])return function(){counts.transform++;record(counts);if(TRACE()&&trace.length<200000)trace.push({op:k,args:Array.prototype.slice.call(arguments)});};
           if(gradFns[k])return gradFns[k];
           if(DASH_OPS[k])return function(){counts.dash++;record(counts);return k==='getLineDash'?[]:undefined;};
           if(IMAGE_DATA_OPS[k])return function(){counts.imageData++;record(counts);return undefined;};
@@ -116,6 +127,7 @@ const STUBS = `(function installTestStubs(){
           if(typeof k==='string'&&STYLE_PROPS[k]){
             counts.style++;record(counts);
             if(k==='shadowBlur'&&Number(v)>0)counts.shadowOn++;
+            if(TRACE()&&TRACE_SETS[k]&&trace.length<200000)trace.push({op:'set',key:k,value:v});
           }
           t[k]=v;return true;
         }

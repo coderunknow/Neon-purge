@@ -629,7 +629,22 @@ try {
       },
       // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
       // observe the entity without waiting on jsdom timers.
-      spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
+      spawnBossNow(enc){return typeof spawnBoss==='function'?spawnBoss(BOSS_VARIANTS[0].id,enc):null;},
+      startBossWaveForTest(enc){if(typeof startBossWave==='function')startBossWave(enc);},
+      getEnemyCount(){return (enemies||[]).length;},
+      // Drops every enemy and rebuilds the grid: the only way to prove a spawn SUCCEEDS
+      // in the same run where the cap refused it (positive control).
+      clearEnemiesForTest(){if(Array.isArray(enemies)){enemies.length=0;rebuildEnemyGrid();}},
+      // Fill the enemy list to the cap with live (non-dead) entries so a boss spawn is
+      // refused exactly as it is in a crowded late-game frame. Returns how many it added.
+      fillEnemiesToCap(){
+        let added=0;
+        while(Array.isArray(enemies)&&enemies.length<CAP_ENEMIES){
+          const e=spawnAt('grunt',player?player.x:0,player?player.y:0);
+          if(!e)break;e.spd=0;added++;
+        }
+        return added;
+      },
       spawnMiniBossForTest(){if(typeof spawnMiniBoss!=='function')return false;spawnMiniBoss();return true;},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
