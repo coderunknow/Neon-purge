@@ -1424,3 +1424,33 @@ writes), `apply(arguments)` removal (~1.7 %), the r-neighbourhood restart in
 `circleVsWalls` (0 divergences in 400k samples but not provably equivalent), and
 the canvas pass's 6.7 % orb-reuse figure (an artefact of never collecting the
 drops it grants). See §3l for the measurements behind each rejection.
+
+## Continuation A/B — `arena/f048c9d7` vs frozen `3314e7f` (2026-12-12 UTC)
+
+Frozen baseline: commit `3314e7f200d344e054980cec654ee5e47a779eb3` (the merge tip
+this branch forked from), bundle extracted with `git show` and confirmed at
+713,080 bytes; candidate is the assembled `index.html` on this branch
+(720,654 bytes, `check:sync` green). Identical config on both arms:
+menu 300 frames, combat 600 frames, 15 update cycles, 16 ms step, hard Classic,
+50 warmup frames. Two independent interleaved A/B records of 5 paired reps each
+(`benchmarks/run-f048c9d7-ab-3314e7f-vs-candidate.json`,
+`benchmarks/run-f048c9d7-ab-rep2.json`), analysed with `scripts/ab-stats.js`
+(paired candidate-minus-baseline diffs, bootstrap 95 % CI of the median, exact
+sign test).
+
+**Verdict: every timing metric is within noise and flips sign between the two
+records** — run 1 favoured the candidate on combat mean/p95/p99 (−14.9/−19.4/
+−53.2 % medians) while run 2 disfavoured it (+13.3/+6.3/+51.7 %), and no metric
+reached `p < 0.05` on the paired sign test in both records (best was `p=0.0625`,
+contradictory across runs). No performance claim is made in either direction.
+The deterministic counters are unchanged and exact: DOM ops/frame 2.03
+(1.00 classList + 1.03 style/text) in every rep of both arms, 0 combat frames
+over 16.67 ms in both arms of both records. Heap-growth deltas (−26.1 % / +21.6 %)
+flip sign too and are discarded per the established A/A experience on this box.
+
+The one deterministic work-reduction claim in this branch does not rely on these
+timings: the boss-bar fill width was written every frame unconditionally
+(`bossFill.style.width = …` in both `updateBoss` branches) and is now
+change-guarded, mirroring the HUD bars — a steady boss costs 0 width writes per
+frame instead of 1. This is pinned by a width-setter spy (test "boss bar width
+writes are change-guarded") which counts actual DOM writes, not wall-clock.

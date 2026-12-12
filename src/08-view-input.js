@@ -339,6 +339,11 @@ new MutationObserver(muts=>{for(const m of muts){for(const n of m.addedNodes){if
 function saveSettings(){
   if(__npSuppressAutoSave) return;
   const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
+  // FEATURE: remember the last-chosen difficulty and game mode across sessions.
+  // Both are plain run-entry choices that previously reset to NORMAL/classic on
+  // every reload; restoreSessionPrefs() (src/15) validates them on boot.
+  settings.difficulty=difficulty;
+  settings.gameMode=gameMode;
   // Keep the OS default dynamic across reloads until the player explicitly chooses a motion setting.
   if(__npReduceMotionExplicit) settings.reduceMotion=reduceMotion;
   saveJSON(STORE.settings,settings);
@@ -415,11 +420,16 @@ function tickCombo(dt){if(comboState.count<=0)return;trackQuestEvent('combo',{re
   if(comboState.flash>0){comboState.flash-=dt*16.67;if(comboState.flash<=0)comboState.display=0;}
   if(comboState.display>0){comboState.display-=dt*16.67;if(comboState.display<0)comboState.display=0;}
   updateComboUI();}
-function attemptDash(dirX,dirY){if(!player)return false;if(player.dashCd>0)return false;trackQuestEvent('dash',{use:true});if(!(dirX||dirY))return false;
+function attemptDash(dirX,dirY){if(!player)return false;if(player.dashCd>0)return false;
+  // QUEST FIX: the 'DASH TRAINING' quest used to advance BEFORE the direction
+  // and mana checks, so spamming dash with no energy (or with no direction)
+  // completed the quest without ever dashing. Count only dashes that pay the
+  // mana cost and actually start.
+  if(!(dirX||dirY))return false;
   if(player.mana<MANA_COST.dash){SFX.nomana();player.dashCd=200;return false;}
   const DASH_SPD=11, DASH_FRAMES=7;
   const dashLen=DASH_SPD*DASH_FRAMES*(player.dashSpeed||1);
-  player.mana-=MANA_COST.dash;player.dashTime=DASH_FRAMES;player.dashCd=650;player.dashDir={x:dirX,y:dirY};player.iframe=Math.max(player.iframe,14);player.dashCount=(player.dashCount||0)+1;
+  player.mana-=MANA_COST.dash;trackQuestEvent('dash',{use:true});player.dashTime=DASH_FRAMES;player.dashCd=650;player.dashDir={x:dirX,y:dirY};player.iframe=Math.max(player.iframe,14);player.dashCount=(player.dashCount||0)+1;
   if(player.passives&&player.passives.grind_spd&&player.dashCount%5===0){player.speed+=0.05;floatText(player.x,player.y-42,'+0.05 SPD','#16c98a',false);}
   if(player.dashSiphon>0){
     const lv=player.dashSiphon;

@@ -498,3 +498,41 @@ A methodological note from this round: `index.html` in the working tree is what 
 counters measure, so a stale bundle silently invalidates a comparison. One earlier figure
 in this session was taken that way and has been corrected here; `--target`-based runs are
 now always compared against an explicit commit's bundle (`git show <sha>:index.html`).
+
+## 3o. Quest accounting, i18n leaks, session-pref durability, resume/boss readouts — `arena/f048c9d7` (2026-12-12 UTC)
+
+Baseline frozen before any edit: commit `3314e7f200d344e054980cec654ee5e47a779eb3`
+(full local CI green at that tip), jsdom bench config menu 300 / combat 600 /
+cycles 15 / step 16 ms / hard Classic, record `benchmarks/run-f048c9d7-baseline-3314e7f.json`.
+A/B methodology, paired statistics and verdict in `BENCHMARK.md`
+(§ "Continuation A/B"): all timing deltas within noise, deterministic DOM-op
+counters identical; the only work-reduction claim is the change-guarded boss-bar
+width write, proven by a DOM-write spy test, not by wall-clock.
+
+### Findings and fixes
+
+| # | Finding | Fix | Guard |
+|---|---|---|---|
+| 1 | `updRerollBtn` used literal `'GOLD ' + cost` except in adventure mode → `GOLD` leaked into the vi reroll button (all VI_TEXT gold strings use `VÀNG`) | label is `TT('GOLD')+' '+cost` on every path | test "reroll cost label and gameplay gold text translate in Vietnamese" |
+| 2 | `trGameplayText` translated only three fixed GOLD phrases; a standalone `GOLD` token in float text stayed English in vi | trailing `/GOLD/g → TT('GOLD')` pass, run AFTER the phrase replacements so phrase wording still wins | same test (includes phrase-precedence assertion) |
+| 3 | `updateHUD` adventure branch printed raw `MUTATED ZONE` / `ENDLESS SAHARA` map names in vi | `L('MAP_MUTATED_TITLE')` / `L('MAP_SAHARA_TITLE')` (also added `"BOSS":"BOSS"` to VI_TEXT so the new literal-TT-key checker stays happy) | test "adventure HUD wave label is translated per map" |
+| 4 | `attemptDash` fired `trackQuestEvent('dash')` BEFORE the direction/mana checks — DASH TRAINING (3 free dashes) completed without a single paid dash | event fires only on the paid path; the no-mana cooldown penalty is unchanged | test "failed dash attempts do not count for the DASH TRAINING quest" |
+| 5 | Difficulty and game mode were not part of `saveSettings` — a reload reset both, silently | persisted on every difficulty click / `selectGameMode`; boot-time `restoreSessionPrefs` applies both with a tamper guard (integer index in range; mode ∈ {classic, adventure}) and does NOT auto-open the map panel | test "difficulty and game mode persist across reloads" (incl. tamper case) |
+| 6 | CONTINUE resumed a run blind (no wave/time in the label) | `__npContinueLabel(meta)` renders `CONTINUE · (WAVE n \| map title) · mm:ss` from an extended `__npCompactSaveMeta` (gameTime/gameMode/selectedAdventureMap); single label writer (`updateContinueButton`) wired into backToMenu/die/applyLang (TDZ-safe at boot), label falls back to plain when the save dies | test "CONTINUE button shows the saved run summary" |
+| 7 | Boss bar had no health feedback; the fill width was written unconditionally every frame in both `updateBoss` branches, and the name was written by `startBossWave`'s timer (wrong for resume/QA spawn paths) | `refreshBossBar(e)` renders `DANGER <variant> · WAVE n · NN%` + width mirror with change guards; label lands in `spawnBoss` itself | tests "boss bar reports a live HP percentage", "boss bar width writes are change-guarded" |
+
+### Known issue (honest record)
+
+One unreproduced test failure: the first `npm test` run after reassembling
+`index.html` reported 132/133 (one FAIL line, name lost to output truncation).
+14 subsequent runs — including runs under deliberate CPU load and the extended
+140-check suite — were green. Not root-caused; no code state explains a rare
+single failure and the runner prints failures inline in the summary block, so
+any recurrence should be captured with `npm test > file` before debugging.
+Not re-labeled as a pass: this is an open, unresolved observation.
+
+### Verification
+
+- `npm run ci` green end-to-end locally (lint, smoke, 140 jsdom checks, DOM-churn, canvas-ops, bench gate, build, version, audit).
+- `npm run check:sync` green; `index.html` is the byte-accurate assembly of `src/00`–`src/16`.
+- Two interleaved 5-pair A/B records + paired sign tests (`scripts/ab-stats.js`), both stored under `benchmarks/run-f048c9d7-ab-*.json`.

@@ -158,11 +158,14 @@ function updateHUD(){try{
   if(gameMode==='adventure'){
     const rem=Math.max(0,360-s);
     timerText=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
-    waveText=(selectedAdventureMap==='mutated'?'MUTATED ZONE':'ENDLESS SAHARA')+(bossActive?' · BOSS':'');
+    // I18N FIX: the map name used raw English literals ('MUTATED ZONE' /
+    // 'ENDLESS SAHARA') and a raw 'BOSS' tag, so the Vietnamese HUD showed
+    // untranslated labels. Route both through the translation tables.
+    waveText=(selectedAdventureMap==='mutated'?L('MAP_MUTATED_TITLE'):L('MAP_SAHARA_TITLE'))+(bossActive?' · '+TT('BOSS'):'');
     waveTimerText=L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):rem+'s');
   }else{
     timerText=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
-    waveText=L('WAVE')+' '+waveNum+(bossActive?' · BOSS':'');
+    waveText=L('WAVE')+' '+waveNum+(bossActive?' · '+TT('BOSS'):'');
     const remainingSecs = Math.ceil(Math.max(0, WAVE_LEN - waveTime) / 1000);
     waveTimerText= L('TIME_LEFT')+': '+(bossActive?L('BOSS_ACTIVE'):remainingSecs+'s');
   }
@@ -467,22 +470,33 @@ window.closeAdventureMapDetail = function(){
 
 __npSetAdventureMapOpen(false);
 __npSetAdventureMapDetailOpen(false);
-window.selectGameMode = function(mode) {
-  gameMode = mode;
+// Mode-button styling only — split out of selectGameMode so the boot-time
+// preference restore (src/15) can reflect the saved mode WITHOUT opening the
+// adventure map panel as a side effect.
+function applyGameModeStyles(mode){
   const btnC = document.getElementById('btnClassicMode');
   const btnA = document.getElementById('btnAdventureMode');
+  if (mode === 'classic') {
+    if(btnC){ btnC.style.borderColor = '#16c98a'; btnC.style.color = '#16c98a'; }
+    if(btnA){ btnA.style.borderColor = 'rgba(31,182,201,0.4)'; btnA.style.color = '#cde'; }
+  } else {
+    if(btnC){ btnC.style.borderColor = 'rgba(31,182,201,0.4)'; btnC.style.color = '#cde'; }
+    if(btnA){ btnA.style.borderColor = '#ff7b00'; btnA.style.color = '#ff7b00'; }
+  }
+}
+window.selectGameMode = function(mode) {
+  gameMode = mode;
+  applyGameModeStyles(mode);
   const diffEl = document.getElementById('diff');
   if(diffEl){ diffEl.classList.remove('show'); diffEl.setAttribute('aria-hidden','true'); }
   __npSetAdventureMapDetailOpen(false);
   if (mode === 'classic') {
     __npSetAdventureMapOpen(false);
-    if(btnC){ btnC.style.borderColor = '#16c98a'; btnC.style.color = '#16c98a'; }
-    if(btnA){ btnA.style.borderColor = 'rgba(31,182,201,0.4)'; btnA.style.color = '#cde'; }
   } else {
     __npSetAdventureMapOpen(true);
-    if(btnC){ btnC.style.borderColor = 'rgba(31,182,201,0.4)'; btnC.style.color = '#cde'; }
-    if(btnA){ btnA.style.borderColor = '#ff7b00'; btnA.style.color = '#ff7b00'; }
   }
+  // FEATURE: remember the chosen mode across sessions (see saveSettings).
+  if(typeof window.saveSettings==='function')window.saveSettings();
 };
 
 function openDifficultyPanel(){
@@ -697,7 +711,24 @@ function clonePlainSmall(obj,fallback={}){
 function __npToFinite(n,fb){n=Number(n);return Number.isFinite(n)?n:fb;}
 function __npCompactSaveMeta(snap){
   if(!snap)return null;
-  return {v:snap.v,t:snap.t,state:snap.state,dead:!!snap.dead,score:snap.score,waveNum:snap.waveNum,player:{hp:snap.player&&snap.player.hp,level:snap.player&&snap.player.level,skills:snap.player&&snap.player.skills?snap.player.skills:[]}};
+  // gameTime/gameMode/selectedAdventureMap are included for the CONTINUE
+  // summary label (__npContinueLabel); everything else mirrors the validator.
+  return {v:snap.v,t:snap.t,state:snap.state,dead:!!snap.dead,score:snap.score,waveNum:snap.waveNum,gameTime:snap.gameTime,gameMode:snap.gameMode,selectedAdventureMap:snap.selectedAdventureMap,player:{hp:snap.player&&snap.player.hp,level:snap.player&&snap.player.level,skills:snap.player&&snap.player.skills?snap.player.skills:[]}};
+}
+// FEATURE: the CONTINUE button states what it will resume —
+// 'CONTINUE · WAVE 3 · 04:12' for Classic (the wave counter is meaningful
+// there), or the map title for Adventure (its wave counter stays at 1 while
+// the 6-minute timer runs, so a bare 'WAVE 1' would mislead). Pure formatting
+// over the compact meta: no DOM, no storage reads.
+function __npContinueLabel(meta){
+  const base=TT('CONTINUE');
+  if(!meta)return base;
+  const totalSecs=Math.max(0,Math.floor((Number(meta.gameTime)||0)/1000));
+  const tm=String(Math.floor(totalSecs/60)).padStart(2,'0')+':'+String(totalSecs%60).padStart(2,'0');
+  const where=(meta.gameMode==='adventure')
+    ? (meta.selectedAdventureMap==='sahara'?L('MAP_SAHARA_TITLE'):L('MAP_MUTATED_TITLE'))
+    : L('WAVE')+' '+Math.max(1,Math.floor(Number(meta.waveNum)||1));
+  return base+' · '+where+' · '+tm;
 }
 function __npIsValidSaveMeta(meta){
   return !!meta&&meta.v===__npRunSaveVersion&&meta.dead!==true&&meta.state==='playing'&&Number(meta.waveNum)>=1&&Number(meta.score)>=0&&meta.player&&Number(meta.player.hp)>0;
@@ -813,6 +844,10 @@ function updateContinueButton(){
   btn.style.display=(hasSave&&state!=='dead')?'inline-block':'none';
   btn.disabled=!hasSave;
   btn.setAttribute('aria-hidden',hasSave?'false':'true');
+  // Single writer of the button label: it carries the saved-run summary, so it
+  // must be rebuilt whenever the cached meta changes (and on language change).
+  const label=__npContinueLabel(hasSave?__npSavedSnapshotCache:null);
+  if(btn.textContent!==label)btn.textContent=label;
 }
 function loadSavedRunSnapshot(){
   const raw=loadJSON(__npRunSaveKey,null);
