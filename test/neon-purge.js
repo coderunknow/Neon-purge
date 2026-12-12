@@ -4803,6 +4803,417 @@ test('boss bar width writes are change-guarded', () => {
   }
 });
 // ---------------------------------------------------------------------------
+// 141. Boot-time settings schema guard. A literal `null` in np_settings_v3
+//     made `savedSettings.lang` throw and killed boot; finite-but-hostile
+//     numbers installed values real browsers reject (volume) or cannot index
+//     (GFX). The guard normalises once, before any consumer reads the blob.
+// ---------------------------------------------------------------------------
+test('a hostile settings blob cannot crash boot or install out-of-range values', () => {
+  const cases = [
+    ['null', 'null'],
+    ['number', '42'],
+    ['array', '[1,2]'],
+    ['text', '"hello"'],
+    ['hostile', JSON.stringify({vol:9,sfxVol:-3,gfx:99,fpsCap:-5,colorIntensity:1e9,textScale:-8,mobileCombatScale:1e6,mobileOpacity:-4})],
+    ['null-fields', JSON.stringify({gfx:null,vol:null,sfxVol:null,fpsCap:null,colorIntensity:null,textScale:null,mobileCombatScale:null,mobileOpacity:null})],
+  ];
+  for(const [label, json] of cases){
+    const { win } = HARNESS.createWindow(BUNDLE, {desktop:true, settingsJson:json});
+    try{
+      const r = HARNESS.bootGame(win, BUNDLE, {desktop:true});
+      assert(!r.thrown, label + ': boot threw ' + r.thrown);
+      const s = win.__npQA.getSettingsForTest();
+      assert(Number.isInteger(s.gfx) && s.gfx >= 0 && s.gfx <= 3, label + ': gfx in range, got ' + s.gfx);
+      assert([30,60,90,120].includes(s.fpsCap), label + ': fpsCap is an allowed preset, got ' + s.fpsCap);
+      assert(s.vol >= 0 && s.vol <= 1 && s.sfxVol >= 0 && s.sfxVol <= 1, label + ': volumes in [0,1]');
+      assert(s.colorIntensity >= 0.75 && s.colorIntensity <= 1.25, label + ': colour clamped');
+      assert(s.textScale >= 0.85 && s.textScale <= 1.25, label + ': text scale clamped');
+      assert(s.mobileCombatScale >= 0.5 && s.mobileCombatScale <= 2, label + ': mobile scale clamped');
+      assert(s.mobileOpacity >= 0.2 && s.mobileOpacity <= 1, label + ': mobile opacity clamped');
+      assert(win.__npQA.getQuality().GFX === s.gfx, label + ': the live renderer uses the sanitised GFX');
+      if(label==='null-fields'){
+        assert(s.gfx === 2 && s.vol === 0.45 && s.sfxVol === 0.5, 'null fields keep the documented defaults, got ' + JSON.stringify(s));
+        assert(s.fpsCap === 60 && s.colorIntensity === 1 && s.textScale === 1, 'null fields do not coerce to 0');
+      }
+    } finally { win.close(); }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 142. HUD i18n: gold/LVL/cooldown/NO MANA labels were English literals and
+//     their string cache never noticed a language change, so a Vietnamese
+//     session kept "GOLD 0 / LVL 1 / RELOAD" on screen indefinitely.
+// ---------------------------------------------------------------------------
+test('HUD gold, level, weapon and skill labels follow the language and refresh live', () => {
+  const { win } = HARNESS.createWindow(BUNDLE, {desktop:true, settings:{lang:'vi'}});
+  const doc = win.document;
+  try{
+    const res = HARNESS.bootGame(win, BUNDLE, {desktop:true});
+    assert(!res.thrown, 'vi boot threw ' + res.thrown);
+    const fc = desktopStartRun(win, doc);
+    // The entry wipe holds gameplay for 1200 ms; updateHUD only runs after it
+    // releases, so drive past it before asserting the rendered labels.
+    fc.run(win, 100, 16);
+    const qa = win.__npQA;
+    assert(doc.body.dataset.state === 'playing', 'vi run reaches playing');
+    assert(/^VÀNG \d+$/.test(doc.getElementById('gold').textContent), 'vi gold label, got ' + JSON.stringify(doc.getElementById('gold').textContent));
+    assert(/^CẤP \d+$/.test(doc.getElementById('lvl').textContent), 'vi level label, got ' + JSON.stringify(doc.getElementById('lvl').textContent));
+    const p = qa.getPlayer();
+    p.fireTimer = 100; qa.refreshHudForTest();
+    assert(doc.getElementById('weaponCD').textContent === 'ĐANG NẠP', 'vi RELOAD label, got ' + doc.getElementById('weaponCD').textContent);
+    p.fireTimer = 0; p.mana = 0; qa.refreshHudForTest();
+    assert(doc.querySelector('.skill .kb').textContent === 'HẾT NĂNG LƯỢNG', 'vi NO MANA label, got ' + doc.querySelector('.skill .kb').textContent);
+    assert(doc.getElementById('deathRetryHint').textContent === 'R · THỬ LẠI', 'vi retry hint, got ' + doc.getElementById('deathRetryHint').textContent);
+    // Live language switch must repaint EVERY cached label, not just the ones
+    // whose numeric value happened to change.
+    doc.getElementById('langToggle').click();
+    fc.run(win, 3, 16);
+    assert(/^GOLD \d+$/.test(doc.getElementById('gold').textContent), 'en gold after switch, got ' + JSON.stringify(doc.getElementById('gold').textContent));
+    assert(/^LVL \d+$/.test(doc.getElementById('lvl').textContent), 'en level after switch');
+    assert(doc.querySelector('.skill .kb').textContent === 'NO MANA', 'en NO MANA after switch');
+    assert(doc.getElementById('deathRetryBtn').textContent === 'RETRY', 'en retry button after switch');
+    doc.getElementById('langToggle').click();
+    fc.run(win, 3, 16);
+    assert(/^VÀNG \d+$/.test(doc.getElementById('gold').textContent), 'vi gold restored on the second switch');
+    assert(doc.querySelector('.skill .kb').textContent === 'HẾT NĂNG LƯỢNG', 'vi NO MANA restored');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 143. Deterministic hot-path counter: composing 'GOLD n', 'LVL n',
+//     'scaleY(r)' and '1.2s' on every frame used to allocate ~10 short-lived
+//     strings per frame. Numeric mirrors compose only on a real change.
+// ---------------------------------------------------------------------------
+test('steady HUD frames compose zero labels while changed values still repaint', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    const qa = win.__npQA;
+    qa.refreshHudForTest();
+    const before = qa.getHudFormatCount();
+    for(let i=0;i<25;i++) qa.refreshHudForTest();
+    assert(qa.getHudFormatCount() === before, '25 steady HUD refreshes compose no labels, got ' + (qa.getHudFormatCount()-before));
+    const p = qa.getPlayer();
+    p.level = 9; qa.refreshHudForTest();
+    assert(doc.getElementById('lvl').textContent === 'LVL 9', 'level change repaints the HUD');
+    const afterLevel = qa.getHudFormatCount();
+    assert(afterLevel > before, 'a real level change composes a label');
+    p.fireTimer = 100; qa.refreshHudForTest();
+    assert(doc.getElementById('weaponCD').textContent === 'RELOAD', 'weapon state change repaints the HUD');
+    assert(qa.getHudFormatCount() > afterLevel, 'a real weapon-state change composes a label');
+    for(let i=0;i<25;i++) qa.refreshHudForTest();
+    const steady = qa.getHudFormatCount();
+    fc.run(win, 30, 16);
+    assert(qa.getHudFormatCount() === steady, '30 live steady frames compose no labels, got ' + (qa.getHudFormatCount()-steady));
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 144. FEATURE: bounded, tamper-proof run archive (top-5 leaderboard).
+// ---------------------------------------------------------------------------
+test('the run archive is bounded, sorted, tamper-proof and persisted under one key', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const qa = win.__npQA;
+    qa.clearRunArchiveForTest();
+    assert(qa.getRunArchive().length === 0, 'archive starts empty');
+    assert(doc.getElementById('runArchive').classList.contains('hidden'), 'empty archive panel is hidden');
+    for(const s of [120,900,450,2000,50,700]) qa.recordRunForTest({score:s,wave:3,kills:10,time:42,mode:'classic',map:'mutated',difficulty:2,victory:false,cause:'laser'});
+    const list = qa.getRunArchive();
+    assert(list.length === 5, 'at most five entries, got ' + list.length);
+    assert(list.map(r=>r.score).join(',') === '2000,900,700,450,120', 'score-desc order, got ' + list.map(r=>r.score));
+    assert(doc.querySelectorAll('#runArchiveBody .archRow').length === 5, 'five rows rendered');
+    const raw = JSON.parse(win.localStorage.getItem('np_run_archive_v1'));
+    assert(raw.length === 5 && raw[0].score === 2000, 'the real storage key carries the sorted list');
+    // Non-array blob, non-numeric score, out-of-range fields and markup are all
+    // discarded/sanitised by the SAME loader a corrupt save would hit on boot.
+    qa.setRunArchiveForTest('{"score":1}');
+    assert(qa.getRunArchive().length === 0, 'an object blob is not an archive');
+    qa.setRunArchiveForTest([{score:'<img src=x onerror=alert(1)>',wave:-5,mode:'evil',difficulty:99,cause:'<script>'},{score:5}]);
+    const hostile = qa.getRunArchive();
+    assert(hostile.length === 1 && hostile[0].score === 5, 'only the valid entry survives, got ' + JSON.stringify(hostile));
+    assert(hostile[0].difficulty === 1 && hostile[0].wave === 1 && hostile[0].mode === 'classic', 'out-of-range fields are normalised');
+    assert(!/<img|onerror|<script/i.test(doc.getElementById('runArchiveBody').innerHTML), 'no markup reaches innerHTML');
+    qa.clearRunArchiveForTest();
+    assert(win.localStorage.getItem('np_run_archive_v1') === null, 'clear-data removes the archive key');
+    assert(qa.getRunArchive().length === 0 && qa.getLastRunRank() === 0, 'cache and rank are reset too');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 145. Death/victory both archive a run; the death screen reports its rank and
+//     the upgraded top-3 damage breakdown (all shares of the same dmgTaken).
+// ---------------------------------------------------------------------------
+test('death and victory archive runs, rank them and show the damage breakdown', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    const qa = win.__npQA;
+    qa.clearRunArchiveForTest();
+    qa.damagePlayerForTest(9,'hazard');
+    qa.damagePlayerForTest(4,'laser');
+    qa.setScoreForTest(321);
+    qa.dieForTest();
+    assert(doc.body.dataset.state === 'dead', 'the run ended');
+    assert(qa.getLastRunRank() === 1, 'first completed run ranks #1');
+    const list = qa.getRunArchive();
+    assert(list.length === 1 && list[0].score === 321 && list[0].victory === false, 'death recorded, got ' + JSON.stringify(list));
+    const html = doc.getElementById('deathStats').innerHTML;
+    assert(html.includes('ARCHIVE RANK') && html.includes('#1'), 'death screen states the archive rank');
+    assert(html.includes('DAMAGE BREAKDOWN') && html.includes('hazard') && html.includes('laser'), 'top causes are listed');
+    assert(html.includes('KILLED BY'), 'the original killer row survives the upgrade');
+    fc.run(win, 90, 16);
+  } finally { win.close(); }
+  const v = bootDesktop();
+  try{
+    v.win.__npQA.clearRunArchiveForTest();
+    v.win.__npQA.setScoreForTest(888);
+    v.win.__npQA.winAdventureModeForTest();
+    const list = v.win.__npQA.getRunArchive();
+    assert(list.length === 1 && list[0].victory === true && list[0].score === 888, 'victory archives a flagged win, got ' + JSON.stringify(list));
+    // A run that does not place in the top five reports no rank.
+    for(const s of [9000,8000,7000,6000,5000]) v.win.__npQA.recordRunForTest({score:s,wave:9,time:10});
+    v.win.__npQA.recordRunForTest({score:1,wave:1,time:10});
+    assert(v.win.__npQA.getLastRunRank() === 0, 'an unplaced run reports rank 0');
+  } finally { v.win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 146. FEATURE: R retries from the death screen. Guards must keep it from
+//     firing during play, during the death wipe, or behind a platform lock.
+// ---------------------------------------------------------------------------
+test('R retries only from a settled death screen', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    const qa = win.__npQA;
+    const pressR = () => win.dispatchEvent(new win.KeyboardEvent('keydown',{key:'r',code:'KeyR',bubbles:true,cancelable:true}));
+    pressR();
+    assert(doc.body.dataset.state === 'playing', 'R during play is a skill key, not a restart');
+    qa.damagePlayerForTest(99999,'hazard');
+    assert(doc.body.dataset.state === 'dead', 'lethal damage ends the run');
+    pressR();
+    assert(doc.body.dataset.state === 'dead', 'R during the death wipe is ignored');
+    win.__cgInputLocked = true;
+    for(let i=0;i<100;i++) fc.next(win,16);
+    pressR();
+    assert(doc.body.dataset.state === 'dead', 'R behind a platform input lock is ignored');
+    win.__cgInputLocked = false;
+    pressR();
+    assert(doc.body.dataset.state === 'playing', 'R on the settled death screen starts a fresh run');
+    assert(qa.getLastRunRank() === 0, 'the fresh run clears the previous archive rank');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 147. The leaderboard panel is localized, collapsible, and never touched by
+//     the per-frame loop (menu frames must not rewrite its body).
+// ---------------------------------------------------------------------------
+test('the leaderboard panel is localized and costs no per-frame DOM work', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const qa = win.__npQA;
+    qa.clearRunArchiveForTest();
+    qa.recordRunForTest({score:100,wave:2,time:33,mode:'classic',map:'mutated',difficulty:1,victory:false,cause:''});
+    const box = doc.getElementById('runArchive');
+    assert(!box.classList.contains('hidden'), 'a non-empty archive is shown');
+    assert(doc.getElementById('runArchiveTitle').textContent === 'TOP RUNS', 'EN title');
+    const before = doc.getElementById('runArchiveBody').innerHTML;
+    const fc = HARNESS.frameClock();
+    fc.run(win, 60, 16);
+    assert(doc.getElementById('runArchiveBody').innerHTML === before, '60 menu frames do not rewrite the leaderboard');
+    doc.getElementById('runArchiveToggle').click();
+    assert(box.classList.contains('expanded') && doc.getElementById('runArchiveToggle').getAttribute('aria-expanded') === 'true', 'toggle expands');
+    doc.getElementById('langToggle').click();
+    assert(doc.getElementById('runArchiveTitle').textContent === 'LƯỢT CHƠI HÀNG ĐẦU', 'vi title after language switch');
+    assert(doc.getElementById('runArchiveBody').innerHTML.includes('CỔ ĐIỂN'), 'vi row labels after language switch');
+    assert(box.classList.contains('expanded'), 'a language switch preserves the expanded state');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 148. Static wiring guards: the archive key must be cleared with the rest of
+//     the profile and migrated to the platform data module; HUD labels must
+//     keep routing through the translation table.
+// ---------------------------------------------------------------------------
+test('static guards pin the archive wiring and localized HUD labels', () => {
+  const src3 = fs.readFileSync(path.join(REPO,'src','03-storage-i18n-graphics.js'),'utf8');
+  const src14 = fs.readFileSync(path.join(REPO,'src','14-hud-loop-lifecycle.js'),'utf8');
+  const src16 = fs.readFileSync(path.join(REPO,'src','16-boot-exports.js'),'utf8');
+  assert(/__npSanitizeSettings\(loadJSON\(STORE\.settings/.test(src3), 'the settings loader goes through the schema guard');
+  assert(/__npRunArchiveKey/.test(src3) && /__npClearRunArchive\(\)/.test(src14), 'archive key is owned and cleared with profile data');
+  assert(/__npRunArchiveKey,'np_next_revive_ad_ts'/.test(src14), 'archive key is migrated to the platform data module');
+  assert(/TT\('GOLD'\)\+' '\+gold/.test(src14) && /TT\('LVL'\)\+' '\+player\.level/.test(src14), 'HUD gold/level use the translation table');
+  assert(/TT\('NO MANA'\)/.test(src14), 'the skill no-mana label uses the translation table');
+  assert(/__npRetryFromDeath/.test(src16), 'the keyboard retry path is installed');
+  assert(/id="runArchive"/.test(HTML) && /id="deathRetryHint"/.test(HTML), 'the new markup is present in the shipped single file');
+  // CodeRabbit review round (PR #14): archive commit/restore, revive identity,
+  // cooldown rounding, victory guard and mobile clip caching.
+  const src0 = fs.readFileSync(path.join(REPO,'src','00-bootstrap.js'),'utf8');
+  assert(/if\(!saveJSON\(__npRunArchiveKey,next\)\)/.test(src3), 'a failed archive write aborts the commit');
+  assert(/__npDiscardProvisionalArchive/.test(src3) && (src16.match(/__npDiscardProvisionalArchive\(\)/g)||[]).length >= 3, 'both revive paths and the QA hook withdraw provisional rows');
+  assert(/const cdTenths=ready\?-1:Math\.round\(sk\.t\/100\)/.test(src14), 'cooldown key and text share one rounding rule');
+  assert(/ov\.classList\.contains\('show'\)/.test(src16), 'retry requires the death overlay');
+  assert(/__npClipTop/.test(src0), 'mobile clip strings are quantised and cached');
+});
+
+// ---------------------------------------------------------------------------
+// 149. Root-cause regression: a death during the 1200 ms entry wipe used to be
+//     undone ~1 s later by the stale SceneManager 'playing' commit. The death
+//     and victory paths must discard pending transitions like backToMenu does.
+// ---------------------------------------------------------------------------
+test('a death inside the entry transition stays dead through the wipe', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    assert(doc.body.dataset.state === 'playing', 'the run reports playing at frame 0 of the wipe');
+    assert(!win.__npQA.isInputReady(), 'the entry transition is still holding gameplay input');
+    win.__npQA.damagePlayerForTest(99999,'hazard');
+    assert(doc.body.dataset.state === 'dead', 'the lethal hit ends the run');
+    for(let i=0;i<100;i++) fc.next(win,16);
+    assert(doc.body.dataset.state === 'dead', 'the run is STILL dead 1.6 s later (no stale commit), got ' + doc.body.dataset.state);
+    assert(win.__npQA.getHp() === 0, 'the player stays at zero hull');
+    assert(doc.getElementById('deathOverlay').classList.contains('show'), 'the death screen remains visible');
+  } finally { win.close(); }
+});
+test('an Adventure victory discards a pending scene transition too', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    win.__npQA.winAdventureModeForTest();
+    assert(doc.body.dataset.state === 'dead', 'victory ends the run');
+    for(let i=0;i<100;i++) fc.next(win,16);
+    assert(doc.body.dataset.state === 'dead', 'victory is not undone by a stale commit, got ' + doc.body.dataset.state);
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 150. CodeRabbit finding: a failed archive write must not publish a rank or
+//     mutate the cached top five (the record would vanish after reload).
+// ---------------------------------------------------------------------------
+test('a failed archive write publishes no rank and leaves the cached top five intact', () => {
+  const { win } = bootDesktop();
+  try{
+    const qa = win.__npQA;
+    qa.clearRunArchiveForTest();
+    assert(qa.recordRunForTest({score:100,wave:2,time:10}) === 1, 'first record persists');
+    const before = qa.getRunArchive().map(r=>r.score).join(',');
+    const provisionalBefore = qa.hasProvisionalArchiveForTest();
+    const proto = Object.getPrototypeOf(win.localStorage);
+    const orig = proto.setItem;
+    // jsdom's Storage is a Proxy: defineProperty on the instance is ignored,
+    // so fail the prototype method (the exact path __cgSetUserData uses).
+    Object.defineProperty(proto,'setItem',{configurable:true,writable:true,value:()=>{throw new Error('QuotaExceededError');}});
+    try{
+      assert(qa.recordRunForTest({score:9999,wave:9,time:1}) === 0, 'a failed write returns no rank');
+      assert(qa.getLastRunRank() === 0, 'no rank is published to the death screen');
+      assert(qa.getRunArchive().map(r=>r.score).join(',') === before, 'the cached archive is unchanged');
+      assert(qa.hasProvisionalArchiveForTest() === provisionalBefore, 'the provisional entry is not replaced by a failed write');
+    } finally {
+      Object.defineProperty(proto,'setItem',{configurable:true,writable:true,value:orig});
+    }
+    assert(qa.recordRunForTest({score:9999,wave:9,time:1}) === 1, 'the next successful write ranks normally');
+    assert(qa.getRunArchive()[0].score === 9999, 'the committed list is sorted');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 151. CodeRabbit finding: a gold/ad revive returns the SAME run to play, so
+//     the death's provisional row must be withdrawn to avoid two slots.
+// ---------------------------------------------------------------------------
+test('a revived run keeps exactly one archive row', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    const qa = win.__npQA;
+    qa.clearRunArchiveForTest();
+    win.eval('gold = 100'); // the tamper-guarded global setter accepts a small legitimate write
+    qa.setScoreForTest(555);
+    qa.dieForTest();
+    assert(qa.getRunArchive().length === 1 && qa.hasProvisionalArchiveForTest(), 'death records a provisional row');
+    doc.getElementById('goldReviveBtn').click(); // the REAL gold-revive path
+    assert(doc.body.dataset.state === 'playing', 'gold revive resumes the run');
+    assert(qa.getRunArchive().length === 0 && !qa.hasProvisionalArchiveForTest(), 'the provisional row is withdrawn');
+    qa.damagePlayerForTest(99999,'hazard');
+    assert(doc.body.dataset.state === 'dead', 'the revived run can die again');
+    assert(qa.getRunArchive().length === 1, 'the completed run occupies exactly one slot');
+    // A genuinely new run (RETRY) keeps completed rows but is not a revive.
+    doc.getElementById('deathRetryBtn').click();
+    assert(doc.body.dataset.state === 'playing', 'retry starts a fresh run');
+    assert(qa.getRunArchive().length === 1, 'completed rows survive a fresh run');
+    assert(!qa.hasProvisionalArchiveForTest(), 'the fresh run has no provisional row');
+    fc.run(win, 5, 16);
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 152. CodeRabbit finding: the cooldown cache key and the displayed text must
+//     use ONE rounding rule (1160 -> 1150 ms exposed the mismatch).
+// ---------------------------------------------------------------------------
+test('cooldown text and its cache key share one rounding rule', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    desktopStartRun(win, doc);
+    const qa = win.__npQA;
+    const p = qa.getPlayer();
+    p.mana = p.maxMana;
+    const sk = p.skills[0];
+    const label = () => doc.querySelector('.skill .kb').textContent;
+    // 1150 ms FIRST: the old two-rule code formatted 11.5 with toFixed as
+    // "1.1s" while its cache key rounded to 1.2, so the stale/mismatched
+    // label is visible on the very first sample.
+    for(const t of [1150,1160,1149,1050,999,1000,101,1]){
+      sk.t = t;
+      qa.refreshHudForTest();
+      const expected = (Math.max(0,Math.round(t/100))/10).toFixed(1) + 's';
+      assert(label() === expected, `t=${t} ms shows ${expected}, got ${label()}`);
+    }
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 153. CodeRabbit finding: Adventure victory uses state='dead' but shows the
+//     splash summary, not the death screen; R must not dismiss those results.
+// ---------------------------------------------------------------------------
+test('R does not dismiss Adventure victory results', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    win.__npQA.winAdventureModeForTest();
+    assert(doc.body.dataset.state === 'dead', 'victory ends the run');
+    assert(!doc.getElementById('deathOverlay').classList.contains('show'), 'victory does not show the death overlay');
+    fc.run(win, 100, 16);
+    win.dispatchEvent(new win.KeyboardEvent('keydown',{key:'r',code:'KeyR',bubbles:true,cancelable:true}));
+    assert(doc.body.dataset.state === 'dead', 'R is ignored while victory results are visible');
+    assert(!doc.getElementById('splash').classList.contains('hide'), 'the victory summary stays on screen');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 154. CodeRabbit finding: the mobile HUD also composed cooldown labels every
+//     frame. Both label paths are now cached and counted.
+// ---------------------------------------------------------------------------
+test('mobile HUD label paths compose zero strings on steady frames', () => {
+  const { win } = HARNESS.createWindow(BUNDLE, {});
+  const doc = win.document;
+  try{
+    const res = HARNESS.bootGame(win, BUNDLE, {});
+    assert(!res.thrown, 'mobile boot threw ' + res.thrown);
+    const qa = win.__npQA;
+    assert(qa.getQuality().mobileMode === true, 'this window boots in mobile mode');
+    const fc = desktopStartRun(win, doc);
+    fc.run(win, 100, 16);
+    qa.refreshHudForTest();
+    const before = qa.getHudFormatCount();
+    for(let i=0;i<25;i++) qa.refreshHudForTest();
+    assert(qa.getHudFormatCount() === before, '25 steady mobile HUD refreshes compose no labels, got ' + (qa.getHudFormatCount()-before));
+    const p = qa.getPlayer();
+    p.skills[0].t = 1234; qa.refreshHudForTest();
+    assert(qa.getHudFormatCount() > before, 'a real cooldown change composes labels');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

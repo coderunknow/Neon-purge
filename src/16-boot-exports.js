@@ -250,6 +250,9 @@ function __cgRevivePlayer() {
   }
 
   state = 'playing';
+  // A revived run is not completed: withdraw the death's provisional archive
+  // row so a later death/victory records the run exactly once.
+  try{__npDiscardProvisionalArchive();}catch(_){}
   hideRewardAdUI();
   hideDeathOverlay&&hideDeathOverlay();
 
@@ -488,6 +491,32 @@ const __rewardBtn=document.getElementById('rewardReviveBtn');
 if(__rewardBtn)__rewardBtn.onclick=()=>window.requestReviveAd();
 
 const __deathRetryBtn=document.getElementById('deathRetryBtn');if(__deathRetryBtn)__deathRetryBtn.onclick=()=>{hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();window.startFreshRun();};
+// FEATURE: instant retry from the death screen with R. The RETRY button already
+// exists; keyboard users had to tab to it. Guarded so an ad, a confirm dialog,
+// an unfinished scene wipe, or a hard-data-wipe reload cannot start a run from
+// a stale keypress. R is a skill key during play, so this only arms at death.
+function __npRetryFromDeath(){
+  if(state!=='dead')return false;
+  if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||window.__cgResuming)return false;
+  if(__npTransitionGameplayHold||transitionTimer>0)return false;
+  if(__npSuppressAutoSave)return false;
+  // Adventure victory also uses state='dead' but shows the splash summary, not
+  // the death screen; R must not discard those results.
+  const ov=document.getElementById('deathOverlay');
+  if(!ov||!ov.classList.contains('show'))return false;
+  const dlg=document.getElementById('npConfirmOverlay');
+  if(dlg&&dlg.classList.contains('show'))return false;
+  hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();
+  window.startFreshRun();
+  return true;
+}
+window.__npRetryFromDeath=__npRetryFromDeath;
+addEventListener('keydown',e=>{
+  if(e.repeat||e.isComposing||e.key==='Process'||e.keyCode===229)return;
+  if(isEditableTarget(e.target)||state!=='dead'||keyId(e)!=='r')return;
+  if(__npRetryFromDeath())e.preventDefault();
+});
+
 const __deathMenuBtn2=document.getElementById('deathMenuBtn2');if(__deathMenuBtn2)__deathMenuBtn2.onclick=()=>{hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();window.backToMenu();};
 const __goldRewardBtn=document.getElementById('goldReviveBtn');
 if(__goldRewardBtn)__goldRewardBtn.onclick=()=>{
@@ -505,6 +534,7 @@ if(__goldRewardBtn)__goldRewardBtn.onclick=()=>{
     player.revivesUsed = (player.revivesUsed || 0) + 1;
   }
   state = 'playing';
+  try{__npDiscardProvisionalArchive();}catch(_){}
   hideRewardAdUI();
   hideDeathOverlay&&hideDeathOverlay();
   const __spGold=document.getElementById('splash');if(__spGold)__spGold.classList.add('hide');
@@ -790,6 +820,9 @@ try {
       // data-state alone returns while keys are still being discarded. E2E uses
       // this to wait for genuine input readiness instead of guessing.
       isInputReady(){return state==='playing'&&!__npTransitionGameplayHold&&!(typeof transitionTimer==='number'&&transitionTimer>0);},
+      // Exposes the wipe state so browser E2E can wait on the game's own clock
+      // instead of a wall-clock guess (software-rendered WebKit is ~2 fps).
+      getTransitionState(){return {timer:transitionTimer,hold:__npTransitionGameplayHold,nextState:SceneManager.nextState,state:state};},
       // World->screen transform, for equivalence tests against the reference
       // formula. Returns the cached coefficients alongside the mapping.
       w2s(x,y){return {x:w2sx(x),y:w2sy(y),z:__npW2Sx,ox:__npW2Sox,oy:__npW2Soy};},
@@ -847,6 +880,20 @@ try {
       checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},
       forceSave(){return saveRunState({force:true});},
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
-      restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;}
+      restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
+      // Boot-time settings guard + HUD hot-path counters (deterministic probes).
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,lang:currentLang};},
+      getHudFormatCount(){return __npHudFormatCount;},
+      // Run archive: exact storage path, no synthetic state. setRunArchiveForTest
+      // writes the REAL key and drops the cache, so hostile-blob tests exercise
+      // the same load/sanitize path a corrupt save would hit on boot.
+      getRunArchive(){return __npLoadRunArchive().map(r=>Object.assign({},r));},
+      recordRunForTest(run){return __npRecordCompletedRun(run);},
+      setRunArchiveForTest(v){__cgSetUserData(__npRunArchiveKey,typeof v==='string'?v:JSON.stringify(v));__npRunArchiveCache=null;renderRunArchive();return true;},
+      clearRunArchiveForTest(){__npClearRunArchive();return true;},
+      discardProvisionalArchiveForTest(){return __npDiscardProvisionalArchive();},
+      hasProvisionalArchiveForTest(){return !!__npProvisionalArchiveEntry;},
+      winAdventureModeForTest(){if(typeof winAdventureMode==='function')winAdventureMode();},
+      getLastRunRank(){return __npLastRunRank;}
     };
   }catch(_){}

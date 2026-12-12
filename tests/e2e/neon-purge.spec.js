@@ -427,3 +427,35 @@ test.describe('performance (real browser frame timing)', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('run archive + keyboard retry', () => {
+  test('a completed run is archived and R retries from the settled death screen', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+    await startClassicRun(page);
+    await page.evaluate(() => {
+      window.__npQA.clearRunArchiveForTest();
+      window.__npQA.setScoreForTest(4321);
+      window.__npQA.dieForTest();
+    });
+    await expect(page.locator('#deathOverlay')).toHaveClass(/show/);
+    await expect(page.locator('#deathStats')).toContainText('ARCHIVE RANK');
+    expect(await page.evaluate(() => window.__npQA.getLastRunRank())).toBe(1);
+    expect(await page.locator('#runArchiveBody .archRow').count()).toBe(1);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('np_run_archive_v1') || '[]'));
+    expect(stored.length).toBe(1);
+    expect(stored[0].score).toBe(4321);
+
+    // R is deliberately ignored during the 1200 ms death wipe. Wait on the
+    // game's own transition state: a software-rendered runner can take many
+    // wall-clock seconds to advance those 1200 ms of game time.
+    await page.waitForFunction(() => {
+      const t = window.__npQA && window.__npQA.getTransitionState();
+      return !!t && t.timer <= 0 && !t.hold;
+    }, null, { timeout: 30000 });
+    await page.keyboard.press('r');
+    await page.waitForFunction(() => document.body.dataset.state === 'playing', null, { timeout: 30000 });
+    expect(await page.evaluate(() => window.__npQA.getLastRunRank())).toBe(0);
+    expect(errors).toEqual([]);
+  });
+});

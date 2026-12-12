@@ -51,11 +51,18 @@ window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,
     // When usable (ready) => overlay hidden => clip 100% from top
     // When cooling (ratio=1 => full overlay) => clip 0% => fully visible
     const topClip = usable ? 100 : (1 - safeRatio) * 100;
-    const clip = `inset(${topClip.toFixed(1)}% 0 0 0)`;
+    // Quantise to 0.1% and cache on the node: composing this CSS string for
+    // five buttons + dash every mobile frame was pure churn. A smaller delta
+    // is invisible, and the ready state pins a single shared value.
+    const clipQ = Math.round(topClip * 10) / 10;
     if(cd.style.transform!=='none')cd.style.transform = 'none';
-    if(cd.style.clipPath!==clip)cd.style.clipPath = clip;
-    // Fallback for older browsers that use -webkit-clip-path
-    if(cd.style.webkitClipPath!==clip)cd.style.webkitClipPath = clip;
+    if(cd.__npClipTop!==clipQ){
+      const clip = `inset(${clipQ.toFixed(1)}% 0 0 0)`;
+      cd.__npClipTop = clipQ;
+      if(cd.style.clipPath!==clip)cd.style.clipPath = clip;
+      // Fallback for older browsers that use -webkit-clip-path
+      if(cd.style.webkitClipPath!==clip)cd.style.webkitClipPath = clip;
+    }
   }
   let cdAttr = null;
   if(usable)cdAttr=null;
@@ -96,6 +103,7 @@ window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,
   try{if(typeof openTutorial==='function')window.openTutorial=openTutorial;}catch(_){}
   try{if(typeof closeTutorial==='function')window.closeTutorial=closeTutorial;}catch(_){}
   try{if(typeof toggleSplashStats==='function')window.toggleSplashStats=toggleSplashStats;}catch(_){}
+  try{if(typeof toggleRunArchive==='function')window.toggleRunArchive=toggleRunArchive;}catch(_){}
   try{if(typeof clearAllGameData==='function')window.clearAllGameData=clearAllGameData;}catch(_){}
   try{if(typeof die==='function')window.die=die;}catch(_){}
 })();

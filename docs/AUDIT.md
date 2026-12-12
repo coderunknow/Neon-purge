@@ -560,3 +560,138 @@ Not re-labeled as a pass: this is an open, unresolved observation.
 - `npm run ci` green end-to-end locally (lint incl. doc-count sync, smoke, 140 jsdom checks, DOM-churn, canvas-ops, bench gate, build, version). Note: `npm run ci` does NOT run the dependency audit — `npm run audit` is a separate command (`package.json`), run separately here and green (0 vulnerabilities at `--audit-level=moderate`). The GitHub workflow runs it as its own step.
 - `npm run check:sync` green; `index.html` is the byte-accurate assembly of `src/00`–`src/16`.
 - Two interleaved 5-pair A/B records + paired sign tests (`scripts/ab-stats.js`), both stored under `benchmarks/run-f048c9d7-ab-*.json`.
+
+## Audit continuation — `arena/e8de8006` (2026-12-12 UTC)
+
+Scope: all shipped runtime modules (`src/00`–`src/16`), the single-file
+`index.html` shell, the local gates, the benchmark harness, and both CI/CD
+workflows at the merged tip `e50e9db5aeb37874a0a5c5e10a3540078d682945`. This is
+a fresh run; historical results above are not reused as this run's baseline.
+
+### Phases (all executed)
+
+1. **Freeze.** Verified `HEAD=e50e9db`, `index.html` sha256 `9dc45e27…`, all 17
+   modules in sync, and `npm run ci` green BEFORE any source edit. Recorded the
+   exact seeded config and the best/median value of every metric in
+   `BENCHMARK.md` ("Frozen baseline"), plus a 10-pair same-bundle A/A noise
+   floor. The immediately preceding run's merged tip is the baseline; no older
+   or arbitrary historical record was substituted.
+2. **Audit.** Static scan (duplicate keys, `TT`/`L` key coverage, workflow
+   script validation, DOM-id wiring) plus runtime probes for boot with hostile
+   storage, Vietnamese HUD output, the hidden-tab loop, death-state ownership,
+   and the new feature paths. Every finding below has a reproduction.
+3. **Fix + harden.** Implemented the fixes/features below, added 15 regression
+   tests (140 → 155) and one real-browser E2E spec. Eleven single-edit mutants of
+   the shipped bundle were each proven to fail the intended new test (M1 stale
+   transition → "a death inside the entry transition stays dead"; M2 no settings
+   guard → hostile-settings test; M3 literal GOLD → HUD i18n test; M4 neutered
+   archive clear → archive test; M5 disabled R listener → retry test; M6 forced
+   per-frame label composition → HUD format-counter test; plus five more
+   mutants for the CodeRabbit round below).
+4. **Optimize.** Macro: cancelled stale scene transitions (removes a whole
+   class of post-death resurrections) and bounded the new archive to five
+   validated records with O(1)-per-frame cost. Micro: numeric/state mirrors in
+   `updateHUD()` remove ~13 short-lived string compositions per frame while
+   preserving the exact change-guarded DOM-write contract.
+5. **Measure.** Three interleaved seeded A/B records against the SAME frozen
+   bundle (15, 10, 10 pairs) on the FINAL reviewed candidate, workload
+   equivalence checked, paired bootstrap CIs and exact sign tests, deterministic
+   DOM/canvas counters, and an explicit same-bundle A/A noise floor. Full
+   numbers, adverse medians and the unresolved boot outlier in `BENCHMARK.md`
+   ("Candidate A/B").
+6. **Verify + document.** Full local `npm run ci` chain, mutation tests, docs
+   count sync, CHANGELOG/README/ROADMAP/BENCHMARK/TESTING updates, then PR,
+   CodeRabbit review, CI matrix and CD verification.
+
+### Findings (verified defects)
+
+| # | Area | Defect + reproduction | Fix |
+|---|---|---|---|
+| 1 | Lifecycle | Dying inside the 1200 ms entry wipe left `SceneManager.nextState='playing'` armed; `tickSceneTransition()` committed it ~1 s later and the corpse returned to `playing`. Reproduced: death at frame 0 → `state='dead'`, frame 60 → `state='playing'` with no input. `backToMenu()` already discarded these fields with a comment describing the same class of bug. | `die()` and `winAdventureMode()` discard `nextState`/`onCommit`, clear the hold, and victory cancels its pending wipe. Two guards + the retry test. |
+| 2 | Boot/persistence | `np_settings_v3` = `null` threw `Cannot read properties of null (reading 'lang')` and killed boot; finite hostile values installed `vol 9` (throws `IndexSizeError` on a real `HTMLMediaElement.volume`), `gfx 99` (undefined glow multipliers), `fpsCap -5` (render throttle disabled). | `__npSanitizeSettings()` runs once before every consumer; clamps ranges, whitelists FPS presets, keeps unknown keys, leaves `difficulty`/`gameMode` to the existing null-rejecting restore. |
+| 3 | i18n | A Vietnamese session rendered `GOLD 0`, `LVL 1`, `RELOAD`, `NO MANA` in English; a mid-run language switch never repainted them because the cache key ignored locale. | All six HUD labels route through `TT()`/`L()`, with per-label and per-skill locale mirrors. |
+| 4 | Hot path | `updateHUD()` composed ~13 label strings per frame only to compare them to the previous string. | Numeric/state mirrors compose only on a real change; `__npHudFormatCount()` proves 0 compositions over 25 steady refreshes / 30 live frames. |
+
+### Features / upgrades (≥2)
+
+- **Top-5 run archive** — bounded, tamper-guarded leaderboard of completed runs
+  (death + victory), localized collapsible menu panel, `ARCHIVE RANK #n` on the
+  death screen, one storage key integrated with clear-all-data and CrazyGames
+  migration, zero per-frame DOM work.
+- **Instant keyboard retry** — `R` on a settled death screen, with guards for
+  ads, input locks, dialogs, the death wipe and data wipes; localized hint.
+- **Top-3 damage breakdown** — upgrade of the single `KILLED BY` row, shares of
+  the same `dmgTaken` total.
+- **Boot settings schema guard** — see finding 2.
+
+### Negative / unresolved signals (kept visible)
+
+- All three final seeded A/B records are **inconclusive for timing/memory**:
+  every sign test `p >= 0.1094`, and boot/menu/p95/cycle/heap flip sign between
+  records. Rep1 arm medians were adverse (combat p99 +17.5 %, cycle mean +4.4 %,
+  boot +2.2 %) and are reported, not discarded. Rep1 flagged cycle mean as
+  "worse (CI only)" and rep1/rep2 flagged heap as "better (CI only)"; rep3
+  flips the cycle signal and every paired median difference is inside that
+  metric's same-bundle A/A interval, so neither is a real effect. The one
+  outlier kept explicit: rep1 boot (+13.008 ms) exceeds the A/A upper endpoint
+  (+9.368 ms) but flips sign in rep2/rep3 with a wide CI. Rep3's
+  menu/combat-mean "better (CI only)" is NOT claimed as a speedup (inside the
+  A/A envelope, not significant elsewhere). No speedup or regression claim.
+- `scripts/canvas-ops.js` menu `path`/`total` is non-deterministic in BOTH arms
+  (sky-phase drift); only the bit-identical combat buckets are compared.
+- Hidden-tab loop duplication was probed and **rejected as a finding**: the
+  single `setTimeout → requestAnimationFrame` continuation keeps exactly one
+  pending chain (probe: 1 queued rAF before hide, 1 pending wakeup timer, 1
+  after wake, 1 re-queued). No speculative change was made.
+- Physical-device rendering, GPU/paint cost and the real-browser E2E matrix are
+  not executable in this sandbox (`cdn.playwright.dev` is outside the network
+  allowlist). CI executes the six-project Playwright matrix; the CD check is
+  reported separately. No desktop FPS claim is made.
+
+### CodeRabbit review round (PR #14)
+
+Requested `@coderabbitai review`; the bot returned eight inline findings
+(minor severity). Each was verified against the shipped code before changing
+anything; all eight were valid and fixed:
+
+1. `BENCHMARK.md` documented `--step`, `--warmup` and `--dom-churn-seed` CLI
+   flags that `scripts/bench.js` does not accept. Replaced with the real
+   command and a note that those values are harness constants in the report's
+   `config` object.
+2. The claim "all deltas sit inside the A/A floor" was false (run 2 boot
+   +12.215 ms > +9.368 ms; run 1 combat p95 +0.017 ms > +0.016 ms; run 2
+   combat mean +0.005 ms > +0.003 ms). Corrected in BENCHMARK.md, this audit
+   and the PR body; the A/A floor is a 10-pair estimate, not a hard bound, and
+   the inconclusive verdict is unchanged.
+3. Mobile cooldown labels/clip strings were still composed per frame, so the
+   zero-composition claim was too broad. Both paths are now cached and the
+   label counter covers them; the doc distinguishes labels from quantised CSS
+   clip values.
+4. The candidate canvas record was attributed to the baseline commit. Final
+   records now carry the measured candidate commit SHA via `--commit`.
+5. **A revived run could occupy two archive slots** — both revive paths now
+   withdraw the death's provisional row; a fresh run drops the reference but
+   keeps genuinely completed rows.
+6. **A failed storage write still published a rank** — the next top-five array
+   is committed only after `saveJSON` succeeds.
+7. **Cooldown key/text rounding mismatch** (1160 → 1150 ms) — both derive from
+   one integer-tenths value.
+8. **Victory results were dismissible with `R`** — retry now requires
+   `#deathOverlay.show`.
+
+Five more guards (tests 150–154) plus extended static wiring checks; five
+additional mutants fail exactly those guards. Suite 155/155; CI matrix green.
+
+### Final verification state
+
+- `npm run ci` green: lint (155 unit / 9 smoke doc-count sync), smoke 9/9,
+  155/155 unit checks, DOM-churn budget, canvas-op budget, benchmark gate,
+  production build, version consistency; `npm run audit` 0 vulnerabilities.
+- 11 single-edit mutants each fail their intended new guard; six from the
+  initial fix round, five from the CodeRabbit round.
+- CI on PR #14: lint/unit job pass; Playwright E2E pass on all six projects
+  (chromium, firefox, webkit, mobile-chrome, mobile-safari, tablet-ipad);
+  CodeRabbit review pass with all 8 inline findings resolved; Vercel preview
+  pass.
+- Final A/B + canvas records attribute the candidate to commit `d1fe982` and
+  the frozen baseline to its exact SHA-256, with three paired records.

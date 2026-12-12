@@ -1515,3 +1515,120 @@ open cause — not claimed as equivalence, not claimed as a shipped-logic
 regression, and not claimed to have ruled out per-frame causes. The
 deterministic counters remain identical in every arm and record: DOM
 ops/frame 2.03, 0 combat frames over 16.67 ms.
+
+## Frozen baseline — `arena/e8de8006` (2026-12-12 UTC, pre-change)
+
+**Verified pre-change commit:** `e50e9db5aeb37874a0a5c5e10a3540078d682945`
+(merge of PR #13; this is the immediately preceding run's merged tip, not an
+arbitrary historical commit). Raw `index.html` SHA-256
+`9dc45e274bf0a43d6381d9c033fef0f9e667eb34ce5683b1fc508efebcf0cbcd`, extracted
+with `git show HEAD:index.html` into `/tmp/np-e8de8006/baseline-e50e9db.html`
+and hash-matched against the working tree. `npm run check:sync` green (all 17
+`src/` modules in sync); `npm run ci` green at this commit.
+
+**Frozen config (identical for baseline and every later candidate A/B arm):**
+`node scripts/bench.js --target /tmp/np-e8de8006/baseline-e50e9db.html
+--repeat 15 --menu-frames 300 --combat-frames 600 --cycles 15 --seed 20261212
+--commit e50e9db5aeb37874a0a5c5e10a3540078d682945 --json <record>`; the A/B arm
+used the same flags with `--ab <frozen bundle> index.html`. `stepMs: 16`,
+`warmupFrames: 60`, `mode: 'classic'`, `difficulty: 'hard'` and
+`domChurnSeed: 20261210` are harness constants recorded in each report's
+`config` object — they are **not** CLI flags. Node v22.22.3, 2 vCPU, 3.8 GB,
+Linux 6.1.158+. Records: `benchmarks/run-e8de8006-baseline-e50e9db.json`
+(15 seeded reps), `benchmarks/run-e8de8006-aa-seeded.json` (10 interleaved
+same-bundle pairs). Lower is better for every metric.
+
+| metric | frozen median | frozen best (min over 15 reps) |
+|---|---:|---:|
+| boot (ms) | 404.634 | 355.091 |
+| menu mean (ms) | 0.0845 | 0.0676 |
+| combat mean (ms) | 0.2166 | 0.1848 |
+| combat p95 (ms) | 0.3632 | 0.2962 |
+| combat p99 (ms) | 1.0198 | 0.5305 |
+| cycle mean (ms) | 12.5345 | 11.3203 |
+| heap growth (MB) | 5.382 | −9.456 |
+| DOM ops/frame (exact) | 2.033 | — |
+| combat frames > 16.67 ms | 0 | — |
+
+End-state equivalence: `enemies 12, particles 62, walls 38, state dead`.
+Same-bundle A/A paired noise floor (10 pairs, seed 20261212): boot −11.6 ms
+[−58.4, +9.4], menu mean −0.004 ms [−0.012, +0.005], combat mean −0.019 ms
+[−0.031, +0.003], combat p95 −0.048 ms [−0.075, +0.016], combat p99
++0.025 ms [−0.154, +0.230], cycle mean −0.143 ms [−0.554, +0.942]; no metric
+significant (`p >= 0.34`). No A/B claim is made from a delta inside these
+intervals. This is a jsdom logic/DOM proxy, not browser FPS.
+
+### Candidate A/B — `arena/e8de8006` vs frozen `e50e9db` (2026-12-12 UTC)
+
+**Final candidate:** commit `d1fe9829d5d0b233c4fd2eec667717f677f1ef6c`
+(after the CodeRabbit review round), assembled `index.html` SHA-256
+`90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84`
+(729,769 bytes). Frozen baseline bundle is the file recorded above; all three
+records below were produced from these exact two files. Every A/B arm ran under
+the **identical** frozen config (interleaved pairs, seed `20261212`, 300 menu
+frames, 600 combat frames, 15 cycles, fresh child process per repetition);
+`stepMs 16`, `warmupFrames 60`, classic/hard and DOM-churn seed `20261210` are
+harness constants in each report's `config`. `--commit <candidate SHA>` records
+the measured source commit. Workload equivalence holds: both arms of the
+15-pair record end `dead` with `enemies 12, particles 62, walls 38`, zero
+combat frames over 16.67 ms and **2.03 DOM ops/frame**.
+
+Records: `benchmarks/run-e8de8006-ab-e50e9db-vs-candidate.json` (15 pairs),
+`...-rep2.json` and `...-rep3.json` (10 pairs each), with matching
+`...-stats.json` paired analyses (4,000 bootstrap resamples, seed `20261210`,
+exact two-sided sign test). Paired median differences, candidate minus
+immediately preceding baseline, negative = faster:
+
+| metric | rep1 (15) diff [95% CI] | rep2 (10) diff [95% CI] | rep3 (10) diff [95% CI] | A/A median-diff CI |
+|---|---|---|---|---|
+| boot (ms) | +13.008 [−18.761, 36.832], 7/15, p=1.0000 | −0.314 [−16.683, 49.727], 5/10, p=1.0000 | −15.728 [−24.574, 7.261], 7/10, p=0.3438 | [−58.352, 9.368] |
+| menu mean (ms) | +0.001 [−0.004, 0.014], 7/15, p=1.0000 | −0.006 [−0.009, 0.006], 7/10, p=0.3438 | −0.006 [−0.013, −0.001], 8/10, p=0.1094 | [−0.012, 0.005] |
+| combat mean (ms) | −0.003 [−0.008, 0.002], 11/15, p=0.1185 | −0.003 [−0.008, 0.015], 6/10, p=0.7539 | −0.011 [−0.024, −0.001], 8/10, p=0.1094 | [−0.031, 0.003] |
+| combat p95 (ms) | +0.001 [−0.018, 0.022], 7/15, p=1.0000 | +0.003 [−0.011, 0.034], 3/10, p=0.3438 | −0.018 [−0.040, 0.003], 7/10, p=0.3438 | [−0.075, 0.016] |
+| combat p99 (ms) | +0.041 [−0.056, 0.329], 6/15, p=0.6072 | −0.015 [−0.164, 0.404], 6/10, p=0.7539 | −0.024 [−0.180, 0.159], 6/10, p=0.7539 | [−0.154, 0.230] |
+| cycle mean (ms) | +0.262 [0.126, 1.321], 4/15, p=0.1185 | +0.408 [−0.674, 1.249], 3/10, p=0.3438 | −0.164 [−0.913, 0.525], 6/10, p=0.7539 | [−0.554, 0.942] |
+| heap growth (MB) | −1.771 [−2.514, −0.381], 11/15, p=0.1185 | −1.239 [−1.979, −0.064], 8/10, p=0.1094 | −1.687 [−3.502, 4.261], 8/10, p=0.1094 | [−8.071, 6.760] |
+
+**Verdict: no timing or memory claim is made in either direction.** Every
+sign test is non-significant (`p >= 0.1094`); the two "CI only" flags in rep1
+(cycle mean worse, heap better) and rep2/rep3 (heap/menu/combat better) do NOT
+replicate as significant effects, and every paired median difference above is
+inside that metric's same-bundle A/A median-diff interval — including rep1's
+cycle mean (+0.262 in [−0.554, 0.942]) and all three heap deltas (inside
+[−8.071, 6.760]). One exception is kept explicit: rep1 boot (+13.008 ms)
+exceeds the A/A upper endpoint (+9.368 ms), but boot flips sign in rep2/rep3
+and its own CI is [−18.761, 36.832]. Adverse arm medians are also kept visible:
+rep1 printed combat p99 +17.5 %, cycle mean +4.4 %, boot +2.2 %; rep2 printed
+combat p99 +19.3 %, cycle mean +3.8 %; rep3 printed combat p99 −32.3 %.
+Rep3's menu/combat-mean "better (CI only)" is **not** claimed as a speedup:
+those deltas sit inside the A/A envelope, the other two records do not reach
+significance, and jsdom timing is a logic/DOM proxy, not browser FPS. The
+previously published unresolved +0.009 ms seeded gap (PR #13, `3314e7f`
+baseline) is not reproduced relative to the merged `e50e9db` tip: combat-mean
+paired deltas are −0.003/−0.003/−0.011 ms with no significant sign test.
+
+**Exact deterministic counters (the only work-reduction claim):** DOM ops/frame
+`2.03` (1.00 classList + 1.03 style/text) in both arms, 0 combat frames over
+16.67 ms. `scripts/canvas-ops.js --seed 20261210` against both bundles:
+`combat.total 781.344` ops/frame in both, every combat bucket bit-identical
+(`path 416.3, draw 116.883, text 1.428, state 9.111, transform 20.867,
+gradient 0.006, style 218.178, shadowOn 6, blit 25.128`). Records:
+`benchmarks/run-e8de8006-canvas-baseline-e50e9db.json` (external target,
+`commit: "unknown"`) and `benchmarks/run-e8de8006-canvas-candidate.json`
+(`commit: d1fe982…`). The menu `path`/`total` is **not** deterministic in
+either arm (baseline 217.55–221.30 path across four runs, candidate
+217.20–220.27); it drifts with the sky phase, so no menu draw claim is made.
+
+The candidate's HUD no longer composes `GOLD n`, `LVL n`, `scaleY(r)`, `1.2s`
+or the desktop/mobile cooldown labels on steady frames. `__npHudFormatCount()`
+is an exact counter over the INSTRUMENTED LABEL paths: 25 steady `updateHUD()`
+refreshes and 30 live steady frames compose **zero** labels in desktop mode,
+and the mobile label paths are cached and counted as well (tests "steady HUD
+frames compose zero labels while changed values still repaint" and "mobile HUD
+label paths compose zero strings on steady frames"). CSS clip-path strings in
+`updateMobileCooldownButton` are quantised and cached separately and are not
+part of this label counter. A real level/weapon-state change composes exactly
+one label each. This is a deterministic work-count reduction (≈13 short-lived
+strings/frame removed by source inspection on the desktop path, plus 6 mobile
+labels), **not** a measured wall-clock speedup; the timing A/B above is
+inconclusive, so no speed claim is attached.
