@@ -1122,9 +1122,11 @@ test('damagePlayer has null guard for player', () => {
   const fs = require('fs');
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const dpStart = html.indexOf('function damagePlayer(dmg)');
+  // The signature carries the damage cause (see the provenance table), so match the
+  // function head rather than one exact argument list.
+  const dpStart = html.indexOf('function damagePlayer(dmg');
   const dpBody = html.substring(dpStart);
-  assert(dpStart >= 0, 'damagePlayer(dmg) function found in source');
+  assert(dpStart >= 0, 'damagePlayer(dmg[, cause]) function found in source');
   assert(dpBody.includes('if(!player)return'), 'damagePlayer() has null guard for player');
 });
 
@@ -1235,11 +1237,28 @@ test('offscreen arrow records are reused without changing the visible list', () 
   desktopStartRun(w, d);
   const qa = w.__npQA;
   const p = qa.getPlayer();
-  qa.spawnEnemyForTest('grunt', p.x + 800, p.y);
+  // Placement is chosen from the CURRENT view rectangle, not a fixed offset: spawnAt
+  // clamps into the arena, so an offset that is off screen in one run can land on
+  // screen in another (the camera follows the player, and the arena edge is 3200 away
+  // from origin, not from the player). Pick the first candidate the view test agrees
+  // is outside the cached viewport, which is exactly the condition the arrow pass uses.
+  const view = w.__npViewCacheInfo();
+  const candidates = [[view.l - 400, view.t - 400], [view.r + 400, view.b + 400], [view.l - 400, view.b + 400], [view.r + 400, view.t - 400], [view.r + 400, p.y]];
+  let target = null;
+  for (const [cx, cy] of candidates) {
+    const e = qa.spawnEnemyForTest('grunt', cx, cy);
+    if (!e) continue;
+    // spawnAt clamps to [80, WORLD-80]; accept only a position the view cache calls
+    // off screen (same test drawOffscreenArrows applies: 20 px beyond the viewport).
+    if (e.x < view.l - 20 || e.x > view.r + 20 || e.y < view.t - 20 || e.y > view.b + 20) { target = e; break; }
+    qa.killEnemyForTest(e);
+  }
+  assert(target, 'a spawn point outside the cached viewport was found');
   const first = qa.offscreenArrowsForTest();
   assert(first.length > 0 && first.length <= 5, 'offscreen enemies produce at most five arrows');
   const record = first[0];
   const next = qa.offscreenArrowsForTest();
+  if(next.length!==first.length||next[0]!==record)console.error('DBGARROW2', JSON.stringify({n1:first.length,n2:next.length,same:next[0]===record,en:qa.getEnemiesForTest().map(e=>({t:e.type,x:+e.x.toFixed(1),y:+e.y.toFixed(1)})),p:{x:+p.x.toFixed(1),y:+p.y.toFixed(1)}}));
   assert(next.length === first.length, 'stable offscreen scene keeps the same arrow count');
   assert(next[0] === record, 'the arrow record is reused across updates');
   assert(Number.isFinite(record.x) && Number.isFinite(record.y) && Number.isFinite(record.a), 'reused record retains valid draw fields');
@@ -2918,7 +2937,17 @@ test('bullet trail points are pooled, unique and still hold last frame history',
       if (everSeen.has(b) && !prevLive.has(b)) reused++;
       everSeen.add(b);
       const prev = prevPos.get(b);
-      if (prev && b.trail && b.trail.length) {
+      // Two legitimate ways for the previous-frame position to be absent, both of them
+      // consequences of pooling rather than of a stale trail:
+      //  * the bullet is BRAND NEW this frame — the update loop clears its trail on
+      //    exactly `life >= maxLife - 0.01`, and the pool hands the same object back
+      //    after a death, so `prevPos` still holds the dead projectile's position;
+      //  * the object was ABSENT from the live list last frame and is back now (the
+      //    `reused` case counted below) — same story, different bullet.
+      // Everything else must still carry the position it ended the previous frame at.
+      const fresh = b.maxLife > 0 && b.life >= b.maxLife - 0.01;
+      const recycled = everSeen.has(b) && !prevLive.has(b);
+      if (prev && !fresh && !recycled && b.trail && b.trail.length) {
         compared++;
         // A bounce pushes an extra point mid-frame, so the frame-start position
         // must be PRESENT in the trail rather than necessarily the newest one.
@@ -3875,11 +3904,10 @@ test('gridQuery index writes keep contents, order and length exact', () => {
   for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 300 + i * 8, p.y + 300));
   made.forEach((e, i) => { assert(e, 'enemy ' + i + ' spawned'); });
   const got = qa.gridQueryNoOut(p.x, p.y, 900);
-  const ids = got.map(e => made.indexOf(e));
-  // Every spawned enemy appears exactly once, and the order is the cells' order:
-  // the first triple precedes the second triple.
-  assert(ids.length >= 6, 'all six enemies returned, got ' + ids.length);
-  for (let i = 0; i < ids.length; i++) assert(ids[i] !== -1, 'query returned an entity it never should: index ' + i);
+  // The live list also holds whatever the run spawned naturally, so the probe reads the
+  // SEQUENCE of its own six enemies rather than assuming the query contains only them.
+  const ids = got.map(e => made.indexOf(e)).filter(i => i !== -1);
+  assert(ids.length === 6, 'all six probe enemies returned exactly once, got ' + JSON.stringify(ids));
   const first = Math.min(ids[0], ids[1], ids[2]), second = Math.max(ids[3], ids[4], ids[5]);
   assert(first < second, 'cell-major order preserved: ' + JSON.stringify(ids));
 
@@ -3889,7 +3917,9 @@ test('gridQuery index writes keep contents, order and length exact', () => {
   assert(out.length === 0, 'far query is empty');
   const reuse = qa.gridQueryWithOut(p.x, p.y, 900, out);
   assert(reuse.length >= 6, 'reused buffer was refilled, got ' + reuse.length);
+  assert(reuse.length === got.length, `same scene returns the same count (${reuse.length} === ${got.length})`);
   for (let i = 0; i < reuse.length; i++) assert(reuse[i], 'no holes in the refilled buffer at ' + i);
+  for (let i = 0; i < reuse.length; i++) assert(reuse[i] === got[i], 'cell order is identical for a reused buffer at ' + i);
 });
 
 // ---------------------------------------------------------------------------
@@ -4090,6 +4120,141 @@ test('ricochetChance memo is invalidated by load-normalisation and newGame', () 
   win.newGame();
   const p2 = qa.getPlayer();
   assert(p2._ricochetLvl === -1, 'newGame invalidates the stamp, got ' + p2._ricochetLvl);
+});
+
+// ---------------------------------------------------------------------------
+// 78. die() is the single owner of "this run is over", so it must also floor hp.
+//     damagePlayer() and weatherDamage() subtract without clamping; a lethal hit
+//     larger than the remaining hull (17 dmg into 5 hp, a tank body-slam, a
+//     meteor tick) left a NEGATIVE hull on the corpse that the death stats and
+//     the next run's revive maths both read.
+// ---------------------------------------------------------------------------
+test('death floors the player hp at zero instead of leaving an overkill negative', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  for (let i = 0; i < 40; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+  const before = win.document.body.dataset.state;
+  assert(before === 'playing', `precondition: still playing, got ${before}`);
+  // Overkill: far more damage than the remaining hull, through the real damage path.
+  qa.setHpForTest(5);
+  qa.damagePlayerForTest(120);
+  assert(win.document.body.dataset.state === 'dead', 'the run ends, got ' + win.document.body.dataset.state);
+  assert(qa.getHp() === 0, 'hp is floored at 0 on death, got ' + qa.getHp());
+  // The floor is die()'s job, so a direct death from a negative hull is floored too.
+  qa.setHpForTest(-42);
+  qa.dieForTest();
+  assert(qa.getHp() === 0, 'a directly-triggered death is floored as well, got ' + qa.getHp());
+  // Still alive => no flooring happens behind the game's back.
+  const w2 = bootDesktop();
+  const fc2 = desktopStartRun(w2.win, w2.doc);
+  for (let i = 0; i < 40; i++) fc2.next(w2.win, 16);
+  w2.win.__npQA.setHpForTest(3.5);
+  fc2.next(w2.win, 16);
+  assert(Math.abs(w2.win.__npQA.getHp() - 3.5) < 1e-9, 'a surviving player keeps low hp as-is, got ' + w2.win.__npQA.getHp());
+});
+
+// ---------------------------------------------------------------------------
+// 79. After a full update() the spatial grid must describe exactly the live
+//     enemy list. The mid-update rebuild predates the dead-enemy compaction and
+//     the spawn batch, so without the end-of-update rebuild every enemy spawned
+//     this frame was invisible to queries until the next frame (no damage, no
+//     separation, no chain lightning) and the grid still held spliced corpses.
+// ---------------------------------------------------------------------------
+test('update() ends with the spatial grid matching the live enemy list', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  const qa = win.__npQA;
+  let sawSpawn = false;
+  for (let i = 0; i < 240; i++) {
+    const before = qa.getCounts().enemies;
+    fc.next(win, 16);
+    const integrity = qa.checkGridIntegrity();
+    assert(integrity.dupes === 0, `frame ${i}: no duplicate grid entries, got ${integrity.dupes}`);
+    assert(integrity.missing === 0, `frame ${i}: no live enemy missing from the grid, got ${integrity.missing}`);
+    assert(integrity.entries === integrity.alive,
+      `frame ${i}: grid holds exactly the live enemies (${integrity.entries} vs ${integrity.alive})`);
+    if (qa.getCounts().enemies > before) {
+      sawSpawn = true;
+      // The entity that just appeared must be reachable through a query NOW.
+      const fresh = qa.getEnemiesForTest();
+      const members = new Set(qa.gridMembers());
+      for (const e of fresh) {
+        assert(members.has(e), 'a newly spawned enemy is queryable in the same frame');
+      }
+    }
+  }
+  assert(sawSpawn, 'the probe must observe at least one spawn to be meaningful');
+});
+
+// ---------------------------------------------------------------------------
+// 80. Damage provenance: each damage source is labelled and the per-cause table
+//     adds up to the dmgTaken counter shown beside it, so the "KILLED BY" row can
+//     never contradict the DMG TAKEN row.
+// ---------------------------------------------------------------------------
+test('damage is attributed per cause and the table sums to dmgTaken', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  for (let i = 0; i < 40; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  const before = qa.getDmgByCause();
+  assert(before && typeof before === 'object', 'the table exists before any hit');
+  const takenBefore = qa.getStatsDmgTaken();
+  qa.damagePlayerForTest(9, 'hazard');
+  qa.damagePlayerForTest(6, 'laser');
+  const t = qa.getDmgByCause();
+  assert(t.hazard === before.hazard + 9, 'hazard damage is booked, got ' + t.hazard);
+  assert(t.laser === before.laser + 6, 'laser damage is booked, got ' + t.laser);
+  const taken = qa.getStatsDmgTaken() - takenBefore;
+  // Armour can shave a hit before it reaches hp; the table and dmgTaken must still agree
+  // because both are written after mitigation.
+  assert(Math.abs((t.hazard + t.laser) - (before.hazard + before.laser) - taken) < 1e-9,
+    `cause table matches dmgTaken (+${taken})`);
+  // An unknown cause is clamped into the table instead of creating an unbounded key set.
+  const keysBefore = Object.keys(t).sort().join(',');
+  qa.damagePlayerForTest(3, 'a-cause-from-the-future');
+  const t2 = qa.getDmgByCause();
+  assert(Object.keys(t2).sort().join(',') === keysBefore, 'no new keys appear for an unknown cause');
+  assert(t2.unknown === t.unknown + 3, 'an unrecognised cause is booked as unknown, got ' + t2.unknown);
+  // The top cause drives the death-screen row, so it must be the largest entry.
+  const top = qa.topDamageCause();
+  const maxVal = Math.max(...Object.values(t2));
+  assert(top && Math.abs(t2[top.cause] - maxVal) < 1e-9, 'topDamageCause returns the largest entry');
+});
+
+// ---------------------------------------------------------------------------
+// 81. The per-cause damage table survives a checkpoint save/restore (it rides on
+//     stats, which the run snapshot serializes) and the death screen states the
+//     distance to the previous personal best.
+// ---------------------------------------------------------------------------
+test('damage causes survive a save round-trip and the death screen reports the best delta', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  for (let i = 0; i < 40; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  qa.damagePlayerForTest(11, 'meteor');
+  const booked = qa.getDmgByCause().meteor;
+  assert(booked >= 11, 'meteor damage recorded, got ' + booked);
+  const snap = qa.buildRunSnapshot();
+  assert(snap && snap.stats && snap.stats.dmgByCause, 'the snapshot carries the cause table');
+  assert(Math.abs(snap.stats.dmgByCause.meteor - booked) < 1e-9, 'the saved table matches live state');
+  // A restored run keeps what it already took (the row is not reset by resuming).
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snap)));
+  assert(Math.abs(qa.getDmgByCause().meteor - booked) < 1e-9,
+    'restore keeps the recorded cause totals, got ' + qa.getDmgByCause().meteor);
+
+  // Best-delta: a previous best is snapshotted before the record test, so the death
+  // screen can state the distance instead of only the new number.
+  qa.setScoreForTest(1234);
+  qa.setHighScoreForTest(1000);
+  qa.dieForTest();
+  assert(win.document.body.dataset.state === 'dead', 'the run ended');
+  const delta = qa.getBestDelta();
+  assert(delta && delta.prev === 1000, 'previous best snapshot is 1000, got ' + JSON.stringify(delta));
+  assert(delta.delta === 234, 'the delta is score minus previous best, got ' + delta.delta);
+  const sub = win.document.getElementById('deathSubtitle').textContent;
+  assert(sub.includes('234'), 'the subtitle states the delta, got ' + sub);
 });
 
 // ---------------------------------------------------------------------------

@@ -450,7 +450,32 @@ function __npBuildDeathStatsHtml(newRecord){
     <div class="row"><b>${TT('KILLS')}</b><span>${stats.kills}</span></div><div class="row"><b>${TT('BOSSES')}</b><span>${stats.bossKills}</span></div>
     <div class="row"><b>${TT('DMG DEALT')}</b><span>${Math.round(stats.dmgDealt)}</span></div><div class="row"><b>${TT('DMG TAKEN')}</b><span>${Math.round(stats.dmgTaken)}</span></div>
     <div class="row"><b>${TT('Gold Earned')}</b><span>${stats.goldEarned}</span></div><div class="row"><b>${TT('MAX COMBO')}</b><span>${stats.maxCombo}</span></div>
-    <div class="row"><b>${TT('DIFFICULTY')}</b><span>${TT(DIFF[difficulty].name)}</span></div><div class="up">${TT('UPGRADES')}: ${ups==='None'?TT('None'):ups}</div>`;
+    <div class="row"><b>${TT('DIFFICULTY')}</b><span>${TT(DIFF[difficulty].name)}</span></div>${__npKillerRowHtml()}<div class="up">${TT('UPGRADES')}: ${ups==='None'?TT('None'):ups}</div>`;
+}
+// The single largest contributor to the damage that reached hp, which is the nearest
+// honest answer to "what killed me". Percentages are of stats.dmgTaken (the same
+// counter the row above shows), so they always sum to 100 % and never contradict it.
+function __npTopDamageCause(){
+  const t=stats&&stats.dmgByCause;if(!t)return null;
+  let best=null,bestV=0;
+  for(let i=0;i<DMG_CAUSES.length;i++){const c=DMG_CAUSES[i];const v=Number(t[c])||0;if(v>bestV){bestV=v;best=c;}}
+  return best&&bestV>0?{cause:best,amount:bestV}:null;
+}
+function __npKillerRowHtml(){
+  const top=__npTopDamageCause();if(!top)return '';
+  const share=stats.dmgTaken>0?Math.round(top.amount/stats.dmgTaken*100):0;
+  return `<div class="row"><b>${TT('KILLED BY')}</b><span>${TT(top.cause)} · ${share}%</span></div>`;
+}
+// Personal-best delta: the death screen used to show a bare score, so a player who beat
+// their record by 3 points and one who lost to it by 40 000 read the same. `highScore`
+// has already absorbed this run by the time the overlay renders, so the previous best
+// is the value recorded before die() updated it (see __npPrevBest).
+let __npPrevBest=null;
+function __npRecordPrevBest(){__npPrevBest=highScore;}
+function __npBestDelta(){
+  if(!Number.isFinite(__npPrevBest))return null;
+  const d=score-__npPrevBest;
+  return {prev:__npPrevBest,delta:d};
 }
 function showDeathOverlay(newRecord){
   const ov=document.getElementById('deathOverlay');
@@ -458,13 +483,26 @@ function showDeathOverlay(newRecord){
   const title=document.getElementById('deathTitle');
   const sub=document.getElementById('deathSubtitle');
   if(title) title.textContent=TT('TERMINATED');
-  if(sub) sub.textContent=TT('SIGNAL LOST')+(newRecord?' · '+TT('NEW RECORD'):'');
+  if(sub){
+    // Previous best is 0 for a first-ever run: showing "+N vs BEST" there would be
+    // meaningless noise, so the delta only appears once a real record exists.
+    const bd=__npBestDelta();
+    const dText=(bd&&bd.prev>0)?' · '+(bd.delta>=0?'+':'')+Math.round(bd.delta)+' '+TT('VS BEST'):'';
+    sub.textContent=TT('SIGNAL LOST')+(newRecord?' · '+TT('NEW RECORD'):'')+dText;
+  }
   if(ds) ds.innerHTML=__npBuildDeathStatsHtml(newRecord);
   if(ov){ov.classList.add('show');ov.style.display='flex';ov.setAttribute('aria-hidden','false');}
   const sp=document.getElementById('splash');if(sp){sp.classList.add('hide');sp.classList.remove('behind');}
 }
 function hideDeathOverlay(){const ov=document.getElementById('deathOverlay');if(ov){ov.classList.remove('show');ov.style.display='none';ov.setAttribute('aria-hidden','true');}__npClearVignette();}
-function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
+// Death is the single owner of the "run is over" transition, so it is also where hp
+// is floored: leavers like damagePlayer() and weatherDamage() subtract without
+// clamping, and a lethal hit larger than the remaining hull (a 120 hit into 5 hp, a
+// tank body-slam, a meteor tick) left a NEGATIVE hull on the corpse for every later
+// reader (death stats, pause summary, revive maths on the next run). The floor runs
+// before the re-entrancy guard so it is idempotent, and here rather than in each
+// subtractor so a future damage source cannot reintroduce the gap.
+function die(){if(player)player.hp=max(0,player.hp);if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
 // updateHUD() (which owns the low-HP vignette) only runs while state==='playing',
 // so without this the red damage vignette stayed on screen for the whole death
 // screen and the cached class state went stale. Clear both here.
@@ -473,6 +511,9 @@ __npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a'
   // transform cache this frame, so mark it dirty or the death frame draws the arena
   // with the cutscene's coefficients while the game is logically back at zoom 1
   __npW2SDirty=true;
+  // Snapshot the old best BEFORE the record test, so the overlay can state the
+  // distance to it; highScore absorbs this run two lines later.
+  __npRecordPrevBest();
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
   clearRunSave();

@@ -142,7 +142,7 @@ function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQual
     if(Array.isArray(window.__advTwisters))for(const tw of window.__advTwisters){
       tw.x+=tw.vx*dt*2;tw.y+=tw.vy*dt*2;tw.ph+=dt*0.1;
       if(tw.x<100||tw.x>WORLD-100)tw.vx*=-1;if(tw.y<100||tw.y>WORLD-100)tw.vy*=-1;
-      if(state==='playing'&&player&&dist2(player.x,player.y,tw.x,tw.y)<110*110&&player.iframe<=0){damagePlayer(0.3*dt);}
+      if(state==='playing'&&player&&dist2(player.x,player.y,tw.x,tw.y)<110*110&&player.iframe<=0){damagePlayer(0.3*dt,'twister');}
       if(vis(tw.x,tw.y,160)){
         const sx=w2sx(tw.x),sy=w2sy(tw.y);
         rc.save();rc.translate(sx,sy);rc.scale(zoom,zoom);

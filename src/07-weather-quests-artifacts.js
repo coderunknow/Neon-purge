@@ -13,10 +13,10 @@ function __npSetSlowVignette(on){
 let _prevWeather='';
 const WEATHER_NAMES={clear:'WEATHER CLEAR',rain:'NEON RAIN',fog:'DENSE FOG',storm:'ION STORM',meteor:'METEOR STORM',snow:'SNOWFALL',blizzard:'BLIZZARD',thunderstorm:'THUNDERSTORM',acidrain:'ACID RAIN'};
 function weatherColor(w){return w==='acidrain'?'#7bd13a':(w==='snow'||w==='blizzard'?'#bff7ff':(w==='thunderstorm'||w==='storm'?'#8dfcff':'#1fb6c9'));}
-function weatherDamage(amount){if(!player||amount<=0)return;if(player.shield>0){const a=Math.min(player.shield,amount);player.shield-=a;amount-=a;}if(amount>0){player.hp-=amount;stats.dmgTaken+=amount;waveDmgTaken+=amount;if(player.hp<=0)die();}}
+function weatherDamage(amount){if(!player||amount<=0)return;if(player.shield>0){const a=Math.min(player.shield,amount);player.shield-=a;amount-=a;}if(amount>0){player.hp-=amount;stats.dmgTaken+=amount;waveDmgTaken+=amount;__npNoteDamage('weather',amount);if(player.hp<=0)die();}}
 function weatherLightningStrike(x,y){x=clamp(x,60,WORLD-60);y=clamp(y,60,WORLD-60);lightningFlash=Math.max(lightningFlash,0.75);flashScreen('#dff8ff',0.22,0.04);ring(x,y,'#8dfcff',10,145,22);burst(x,y,'#8dfcff',28,10,36);tracers.push({x1:x,y1:Math.max(0,y-700),a:PI/2,len:700,life:180,maxLife:180,col:'rgba(210,250,255,.95)',width:7});shake(11);SFX.rail();
   if(!player)return; // defensive null guard — skip damage logic without player
-  if(dist2(player.x,player.y,x,y)<115*115&&player.iframe<=0)damagePlayer(16);
+  if(dist2(player.x,player.y,x,y)<115*115&&player.iframe<=0)damagePlayer(16,'lightning');
   for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(dist2(e.x,e.y,x,y)<150*150){hurtEnemy(e,player.dmg*1.6,0,0,false);if(e.dead||e.hp<=0)killEnemy(e);}}}
 function updateWeather(dt){
   weatherTimer-=dt*16.67;if(lightningFlash>0)lightningFlash=Math.max(0,lightningFlash-dt*0.06);

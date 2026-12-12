@@ -440,3 +440,26 @@ Rejected in this pass: dropping `drawEnemyShape`'s save/restore via
 would leave `fillStyle`/`strokeStyle`/`lineWidth`/`globalAlpha`/
 `globalCompositeOperation` live for every later consumer to re-set. Reverted; the
 reasoning is in the code.
+
+## 3m. Randomised soak audit — `arena/fb67a535` (2026-12-12 UTC)
+
+Method: a seeded jsdom soak (`/tmp/fuzz/soak2.js`, harness frame clock, 4 000–5 000
+frames per seed, random keyboard/mouse input) that asserted four invariants after every
+frame: every live enemy is in the spatial grid exactly once, no entity carries a
+non-finite field, no pooled object sits in a pool unmarked, and the pooled query pool
+never falls back to allocating. Ten seeds; two defects found and fixed.
+
+| # | Finding | Root cause | Fix / evidence |
+|---|---|---|---|
+| 1 | `checkGridIntegrity()` reported `missing=1` on the first spawn frame, every run (reproduced at frame 62 of seed 11) | the grid rebuild in the enemy pass runs BEFORE the dead-enemy compaction and the spawn batch; a freshly spawned enemy stays unqueryable until the next frame and the grid can still hold spliced corpses | end-of-`update()` rebuild. Soak seeds 11/12/13/14 went from 1–3 violations to 0. Guard: test 79 (fails on a mutant that drops the rebuild) |
+| 2 | player hp read −10.4 / −17.3 on the corpse after a lethal hit | `damagePlayer()` and `weatherDamage()` subtract without clamping | floor at the top of `die()` (before the re-entrancy guard). Guard: test 78 (fails on a mutant that drops the floor) |
+
+Four pre-existing guards were also intermittently failing (1-in-5 to 1-in-25 runs). Each
+was a test defect and each is root-caused in `CHANGELOG.md`: the bullet-trail guard
+compared a recycled pooled object against the previous owner's position, the offscreen
+arrow guard depended on a spawn point that `spawnAt` clamps, the `gridQuery` guard
+assumed a live run stops spawning, and the `damagePlayer` shape guard pinned an exact
+argument list. After the repairs: 20 consecutive full-suite runs, 128/128 each.
+
+Deterministic canvas counters are UNCHANGED by this section (combat total 767.34,
+state 9.11 ops/frame) — the fixes add no per-frame drawing work.

@@ -703,6 +703,24 @@ try {
       // Enemy-cap contract: spawnAt() owns the cap and returns null past it, and
       // CAP_ENEMIES is exposed so a test asserts the real constant, not a copy.
       getCapEnemies(){return CAP_ENEMIES;},
+      // Death-path invariant: die() floors hp at 0. Leavers subtract without
+      // clamping, so a lethal overkill used to leave a negative hull on the corpse
+      // for every later reader (death stats, revive maths) to trip over.
+      damagePlayerForTest(d,cause){if(typeof damagePlayer!=='function')return false;damagePlayer(d,cause);return true;},
+      dieForTest(){if(typeof die!=='function')return false;die();return true;},
+      getHp(){return player&&Number.isFinite(player.hp)?player.hp:null;},
+      setHpForTest(v){if(!player||!Number.isFinite(v))return false;player.hp=v;return true;},
+      // Spatial-grid freshness probe: after a full update() the grid must describe
+      // exactly the live list. spawnWaveBatch runs AFTER the mid-update rebuild, so
+      // without the end-of-update rebuild a fresh spawn is invisible to queries.
+      gridMembers(){const out=[];for(let gy=0;gy<GRID_W;gy++)for(let gx=0;gx<GRID_W;gx++){let e=spatialGrid[gy*GRID_W+gx];while(e){out.push(e);e=e._gnext;}}return out;},
+      // Damage provenance + death-screen surfaces (see __npNoteDamage / __npKillerRowHtml).
+      getDmgByCause(){return stats&&stats.dmgByCause?Object.assign({},stats.dmgByCause):null;},
+      getStatsDmgTaken(){return stats&&Number.isFinite(stats.dmgTaken)?stats.dmgTaken:-1;},
+      topDamageCause(){return typeof __npTopDamageCause==='function'?__npTopDamageCause():null;},
+      getBestDelta(){return typeof __npBestDelta==='function'?__npBestDelta():null;},
+      setScoreForTest(v){if(!Number.isFinite(v))return false;score=v;return true;},
+      setHighScoreForTest(v){if(!Number.isFinite(v)||v<0)return false;highScore=v;return true;},
       normalizePlayerAfterLoadForTest(){if(typeof normalizePlayerAfterLoad==='function')normalizePlayerAfterLoad();return true;},
       // Live enemy list (not a copy): tests need a real entity to kill through the
       // genuine kill path rather than a stub.
