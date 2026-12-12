@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-10T07:57:05.598Z",
-  "commit": "c45d4547e4b5e7e2b0dbc2e8568a700d9cd2b0c1",
+  "generatedAt": "2026-12-12T05:11:58.307Z",
+  "commit": "d47e782f54966c8053496420b2b2d85a5de8e8bf",
   "target": "index.html",
-  "sha256": "913059a9d9e1cb16bdca1e2e65a35e257f017101b0c6640f71f4a4331d7b1889",
+  "sha256": "15823f402ce1346a9e43e3dac9259187f0e3c9716aa2a7b55d86d1265aa1f9e8",
   "config": {
     "menuFrames": 120,
     "combatFrames": 180,
@@ -15,7 +15,7 @@
     "seed": 20261210
   },
   "metrics": {
-    "menu.path": 218.783,
+    "menu.path": 217.6,
     "menu.draw": 60.25,
     "menu.text": 0,
     "menu.state": 8,
@@ -24,18 +24,18 @@
     "menu.style": 49,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 338.033,
+    "menu.total": 336.85,
     "menu.canvasAllocs": 0,
-    "combat.path": 421.3,
-    "combat.draw": 121.883,
+    "combat.path": 416.3,
+    "combat.draw": 116.883,
     "combat.text": 1.428,
-    "combat.state": 31.522,
-    "combat.transform": 23.211,
+    "combat.state": 19.522,
+    "combat.transform": 19.211,
     "combat.gradient": 0.006,
-    "combat.style": 219.489,
+    "combat.style": 214.489,
     "combat.shadowOn": 6,
     "combat.blit": 25.128,
-    "combat.total": 817.411,
+    "combat.total": 786.411,
     "combat.canvasAllocs": 0.006,
     "combat.enemies": 4,
     "combat.bullets": 1,
@@ -49,7 +49,11 @@
     "orbsFresh": 28,
     "orbsReused": 2,
     "trailsFresh": 13,
-    "trailsReused": 3798
+    "trailsReused": 3798,
+    "ghostsFresh": 0,
+    "ghostsReused": 0,
+    "ebulletsFresh": 0,
+    "ebulletsReused": 0
   },
   "detail": {
     "menu": {
@@ -69,7 +73,7 @@
         "total": 90
       },
       "bg": {
-        "path": 26254,
+        "path": 26112,
         "draw": 6960,
         "text": 0,
         "state": 960,
@@ -81,7 +85,7 @@
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 40294
+        "total": 40152
       },
       "transitionCanvas": {
         "path": 0,
@@ -150,8 +154,8 @@
         "path": 36052,
         "draw": 18299,
         "text": 257,
-        "state": 5674,
-        "transform": 4178,
+        "state": 3514,
+        "transform": 3458,
         "gradient": 0,
         "dash": 0,
         "imageData": 0,
@@ -159,7 +163,7 @@
         "shadowOn": 1080,
         "blit": 4343,
         "other": 0,
-        "total": 100138
+        "total": 97258
       },
       "bg": {
         "path": 0,
@@ -192,19 +196,19 @@
         "total": 180
       },
       "rainCanvas": {
-        "path": 39240,
-        "draw": 1620,
+        "path": 38340,
+        "draw": 720,
         "text": 0,
         "state": 0,
         "transform": 0,
         "gradient": 0,
         "dash": 0,
         "imageData": 0,
-        "style": 1980,
+        "style": 1080,
         "shadowOn": 0,
         "blit": 0,
         "other": 0,
-        "total": 42840
+        "total": 40140
       },
       "minimap": {
         "path": 540,

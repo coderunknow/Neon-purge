@@ -376,3 +376,38 @@ the final candidate's combat loop issues zero pooled queries (all loop sites use
 dedicated buffers). Suite: 116/116 local, mutation evidence 9 guards failing on the
 frozen pre-change bundle. CI green on PR #11 (lint/smoke/unit + six Playwright
 projects), Vercel preview green, CodeRabbit check pass.
+
+## 3l. Defect hunt after the hot-path PR (branch `arena/fb67a535-neon-purge`, baseline `84414cf`)
+
+Method: repro scripts against the frozen pre-change bundle (`/tmp/baseline-84414cf.html`,
+sha256 `3faba3d7…487a2`), then a fix, then a test that fails against an injected mutant of
+that fix. Timing A/B is interleaved and seeded; **every timing delta landed inside the
+established A/A noise floor** (two 15-rep same-source runs: boot −6.4 %, menu −1.9 %,
+cycle −4.0 %), so no timing claim is made from them — it is recorded as noise.
+
+| # | Class | Finding (measured, pre-fix) | Fix | Guard |
+|---|---|---|---|---|
+| 1 | Correctness (critical) | `CAP_ENEMIES` enforced at 2 of 4 `spawnAt` sites; six splitter generations → **434 live enemies vs cap 160** | cap moved into `spawnAt`, returns `null` | test 70 + mutant (guard removed → fail) |
+| 2 | Correctness (critical) | splitter death at the cap dereferenced `null` → `TypeError` inside `killEnemy` | `if(!se)break` in the split loop | test 70 + mutant |
+| 3 | Correctness (critical) | moving the cap made boss/miniboss spawns able to return `null`; both dereferenced it | miniboss declines; boss reclaims corpse slots with one in-place O(n) pass | test 75 + mutant (throws from `spawnBoss`) |
+| 4 | Allocation | `glowAlphaMul`/`maxParticleMul` built a 4-element literal per call (0.170 B/call) | module constant tables | test 71 (all 4 levels × both platform branches) + mutant |
+| 5 | Allocation | score difficulty multiplier literal per kill | module constant | covered by 71's table pin |
+| 6 | Speed | `gridQuery` inner `push()` | index writes + one `length` trim, −24 % on a 4M-append micro-benchmark (median of 7 GC-isolated runs ×2) | test 72 pins contents/order/length for both buffer forms |
+| 7 | Speed | `drawWallRect` 12 state ops/frame (per-call `save/restore`) + style-literal churn | save/restore removed (no-op translate), literals hoisted, loop centralised | canvas-ops gate (state 31.52 → 19.52) |
+| 8 | Speed | rain: one `stroke()` per alpha band × 24 | 8 bands (238 → 223 ops/frame; path ops are per-drop geometry, not bands) | test 74 (one path per band, every drop in exactly one band) |
+| 9 | Speed | separation loop computed `sqrt` before the compare | squared compare first, cached `e.r`, indexed loop; `e.x/e.y` kept live per push | existing separation tests |
+| 10 | Observability | `__npPoolSizes` omitted the orb pool | reported | test 73 (real kill + collect paths) |
+
+Measured non-issues (recorded so they are not "re-discovered" as bugs):
+
+- **Orb pool 6.7 % reuse** in the canvas pass is a measurement artefact, not a bypass: that pass never collects the drops it grants (orbs are evicted only at the 280-orb cap). Through the real collect path the pool grows exactly as designed (test 73).
+- **`--heap-prof` on the bundle** allocates almost nothing in game code; its top site is jsdom's `insertText` (2.0 MB of the trace). Allocation claims must come from `getCounts()`/`poolSizes()`/`poolStats()`, not from a heap profile of a jsdom run.
+- **Night-eye glow merging** (`drawEnemyShape`) is a NET LOSS — `rgba()` string construction + re-parse per enemy per frame costs more than four numeric `globalAlpha` writes. Reverted; the reasoning is kept in the code.
+- **`apply(arguments)` in the `update` wrapper** measured 219.0/220.2 ns vs 215.4/211.1 ns per call (≈1.7 %), not worth the churn.
+- **r-neighbourhood restart inside `circleVsWalls`**: restricting the post-push re-scan to walls within `r` of the input showed 0 divergences in 400,000 randomised samples, and was still REJECTED — the `inside` branch teleports the circle to `w.x-r-1`, not to the wall surface, so a wall far outside that neighbourhood can be entered and then resolved. Equivalence is not provable, so the O(walls) restart stays.
+
+Exact, deterministic canvas evidence (`benchmarks/canvas-candidate.json`, identical config,
+counters are noise-free by construction): combat ops/frame **817.41 → 786.41 (−3.79 %)**,
+state 31.52 → 19.52 (−38.1 %), transform 23.21 → 19.21 (−17.2 %), draw 121.88 → 116.88
+(−4.1 %), style 219.49 → 214.49 (−2.3 %), path 421.30 → 416.30 (−1.2 %), blit unchanged.
+Suite 122/122, CI green.

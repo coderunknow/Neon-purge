@@ -1314,3 +1314,60 @@ wall-index rebuild coherence, and the material-pity counter for both kill forms.
 jsdom headless proxies (logic + GC pressure), not browser FPS or paint cost. The
 rAF-cadence and presented-FPS claims remain unmeasurable in this sandbox; see the
 prior A/A sections for the live-rAF limitations that still stand.
+
+## Runtime audit pass, branch `arena/fb67a535-neon-purge` (baseline `84414cf`)
+
+Config is identical for both arms and is recorded in the artefacts:
+`--repeat 15 --seed 20261210`, classic/hard, rain, 120 menu / 180 combat frames,
+60 warmup, 900 ramp frames, 16 ms step. Baseline bundle frozen at
+`84414cf`, sha256 `3faba3d7…487a2`.
+
+### Timing: no claim (all inside the A/A noise floor)
+
+`benchmarks/ab-d47e782-runtime.json` (interleaved A/B, 15 reps): boot +3.2 %,
+menu −5.2 %, combat mean −0.3 %, p95 −1.3 %, p99 +4.0 %, cycle −0.5 %. The
+same-source noise floor measured in this session is boot −6.4 %, menu −1.9 %,
+cycle −4.0 %, p95 −1.0 %, p99 −1.2 % — every delta above sits inside it, so the
+file is archived as **inconclusive for timing** and nothing is claimed from it.
+Heap growth swung −3.2 MB → +6.6 MB with identical allocations in the counters,
+which is jsdom GC scheduling, not retention.
+
+### Exact canvas operations: the evidence
+
+`benchmarks/canvas-candidate.json` (candidate) vs the frozen baseline measured
+with the same command and config. These counters are deterministic — no
+repetitions, no noise floor.
+
+| metric (combat, ops/frame) | baseline | candidate | Δ |
+|---|---:|---:|---:|
+| total | 817.41 | **786.41** | **−3.79 %** |
+| path | 421.30 | 416.30 | −1.19 % |
+| draw | 121.88 | 116.88 | −4.10 % |
+| state (save/restore) | 31.52 | **19.52** | **−38.07 %** |
+| transform | 23.21 | 19.21 | −17.23 % |
+| style | 219.49 | 214.49 | −2.28 % |
+| blit | 25.13 | 25.13 | 0 % |
+| menu total | 336.46 | 336.85 | +0.12 % (sky-phase drift; unchanged path) |
+
+Attribution of the reduction: the wall pass (`drawWallRect`) drops the per-wall
+`save()/restore()` pair and 12.0 state + 4.0 transform ops per frame, and the
+rain layer drops 9 `stroke()` rasterisations per frame (24 → 8 alpha bands,
+238 → 223 ops). The wall pass was re-measured at 23 path / 43 style / 17 draw
+ops per frame across 51 visible walls — the single hottest site in the renderer.
+
+### Defects fixed in this pass
+
+Cap bypass (434 live enemies vs cap 160 across six splitter generations),
+splitter `null` deref inside `killEnemy`, boss/miniboss `null` deref introduced
+by moving the cap into `spawnAt`, per-call array literals in
+`glowAlphaMul`/`maxParticleMul`/the kill score multiplier, and the `gridQuery`
+`push()` append loop (−24 % on a 4M-append micro-benchmark). Full table with
+mutation evidence: `docs/AUDIT.md` §3l. Suite 122/122.
+
+### Negative results kept
+
+Night-eye glow merging (rgba strings cost more than numeric `globalAlpha`
+writes), `apply(arguments)` removal (~1.7 %), the r-neighbourhood restart in
+`circleVsWalls` (0 divergences in 400k samples but not provably equivalent), and
+the canvas pass's 6.7 % orb-reuse figure (an artefact of never collecting the
+drops it grants). See §3l for the measurements behind each rejection.
