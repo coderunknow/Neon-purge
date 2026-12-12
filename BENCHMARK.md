@@ -1471,3 +1471,42 @@ timings: the boss-bar fill width was written every frame unconditionally
 change-guarded, mirroring the HUD bars — a steady boss costs 0 width writes per
 frame instead of 1. This is pinned by a width-setter spy (test "boss bar width
 writes are change-guarded") which counts actual DOM writes, not wall-clock.
+
+### Seeded follow-up (2026-12-12 UTC) — controlled record and a negative result kept visible
+
+A controlled seeded A/B answers the review's workload-equivalence point: 10
+interleaved pairs, seed `20261212`, same config otherwise
+(`benchmarks/run-f048c9d7-ab-seeded.json`; candidate sha256 `9dc45e274bf0…`
+includes the review fixes). Counts and end state match across arms
+(enemies 12, particles 62, walls 38; both arms end `dead`), so the seeded
+workloads are equivalent.
+
+The paired sign test flagged `combat mean` as **worse (REGRESSED)**: median
++0.009 ms (≈ +3 %), 95 % CI [0.005, 0.015], 1/10 pairs better, `p=0.0215`.
+`combat p99` was worse (CI only), +0.318 ms. This negative signal was chased
+to ground instead of being dismissed:
+
+1. **Hot-line ablation** — the only edited expression in the per-frame path is
+   `updateHUD`'s `waveText` (the `TT('BOSS')` ternary). A measurement-only
+   bundle with just that line reverted (`/tmp/abl-wave.html`, sha `0934ec67…`)
+   vs the full candidate: combat mean −0.005 ms [−0.030, 0.002] — **within
+   noise; the line is not the cause**.
+2. **Kill-path ablation** — the other hot-path touch is the `killEnemy`
+   guard reorder. Reverting just that call order (`/tmp/abl-kill.html`) vs the
+   full candidate: +0.000 ms [−0.014, 0.009], 5/10 — **within noise**.
+3. **Seeded same-bundle A/A** (both arms the identical candidate file): combat
+   mean +0.002 ms [−0.014, 0.014], 4/10, `p=0.75` — the instrument's combat-mean
+   resolution at n=10 seeded is about ±0.014 ms, and there is no second-arm
+   order bias. (Same-bundle heap growth medians were 5.00 vs 1.12 MB — the
+   heap metric is unusable on this harness even seeded, per house policy.)
+
+**Verdict:** a small, reproducible seeded gap (+0.009 ms/frame, ≈3 %) exists
+between the frozen baseline bundle and this branch's bundle, but neither
+per-frame code change accounts for it (both ablate to zero) and the magnitude
+sits inside the harness's demonstrated same-bundle noise envelope. It is
+consistent with whole-bundle JIT/code-layout effects of the +7.5 KB bundle
+growth, which this proxy cannot separate from real cost at this resolution.
+Recorded as an unattributed small proxy delta — not claimed as equivalence,
+not claimed as a shipped-logic regression. The deterministic counters remain
+identical in every arm and record: DOM ops/frame 2.03, 0 combat frames over
+16.67 ms.

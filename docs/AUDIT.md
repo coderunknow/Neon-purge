@@ -541,6 +541,10 @@ a DOM-write spy test, not by wall-clock.
 - **Verified, no change:** the custom confirm dialog's keydown listener is already a single managed listener (removed on close, re-added on open behind a null guard) — the "duplicate closure" note was stale. The `e.dead||e.hp<=0` attribution sites in src/11 CAN overwrite a corpse's `lastHitSource` (dead enemies stay in the list until the end-of-frame compaction, so a later damage pass in the same frame re-processes them), but the overwrite is unobservable: `lastHitSource` is only consumed inside `killEnemy`'s kill path, which early-returns on dead entities, so no quest/source bookkeeping re-fires. Left as-is rather than touch the hot loop for an invisible state change.
 - Test-runner hardening: FAIL lines are now duplicated to `stderr` in addition to the summary stdout, so output-window truncation cannot hide the failing test's name again (exactly how the one-off flake below lost its identity).
 
+### Seeded follow-up and negative-result investigation (same day)
+
+A controlled seeded A/B (10 pairs, seed `20261212`, workload equivalence verified by matching counts/end state) flagged a combat-mean "REGRESSED" signal (+0.009 ms, CI [0.005, 0.015], p=0.0215). It was not dismissed: two measurement-only ablations (the `updateHUD` waveText line; the `killEnemy` call reorder) each measured within noise against the full candidate, and a seeded same-bundle A/A placed the instrument's combat-mean envelope at ±0.014 ms with no second-arm order bias. The residual +3 % gap is unattributable to any per-frame code change and consistent with JIT/code-layout effects of the bundle growth; recorded as an unattributed small proxy delta with the full evidence chain in BENCHMARK.md ("Seeded follow-up").
+
 ### Known issue (honest record)
 
 One unreproduced test failure: the first `npm test` run after reassembling
