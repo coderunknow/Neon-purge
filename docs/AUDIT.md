@@ -481,9 +481,11 @@ when its fix is reverted (mutation-checked in this session, not assumed).
 
 Also fixed: v3 checkpoints that predate `stats.dmgByCause` restored with every cause at
 zero, so `KILLED BY · N%` divided a partial table by the full total (100 historical + 10
-bullet read 9 % for bullet). Untracked damage is now booked as `unknown` during restore,
-keeping the table's sum equal to `dmgTaken`. Guard: test 84 (also asserts a complete table
-is preserved verbatim, not double counted).
+bullet read 9 % for bullet). Untracked damage is now booked as `unknown` during restore —
+ADDED to the bucket the save already had, not assigned over it (a second review pass caught
+that: `{bullet:20, unknown:30}` against `dmgTaken=100` totals 70 and oscillates 30↔50 across
+round-trips). The invariant is `sum(causes) === dmgTaken`. Guard: test 84 (partial table,
+idempotence, and a complete table preserved verbatim).
 
 Cost of the render fixes, measured deterministically (same config, frozen `84414cf`
 baseline): combat ops/frame 767.34 → 781.34 (+1.82 %; transform +8, style +6). That is the
