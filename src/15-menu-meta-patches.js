@@ -544,7 +544,7 @@ window.backToMenu=function(){const r=__npOriginalBackToMenu.apply(this,arguments
 const __npOriginalDie=die;
 die=function(){const r=__npOriginalDie.apply(this,arguments); updateContinueButton(); return r;};
 const __npOriginalNewGame=window.newGame;
-window.newGame=function(){const r=__npOriginalNewGame.apply(this,arguments); if(player){player.matrixLevel=player.matrixLevel||0;player.matrixCd=player.matrixCd||0;player.parasiticLevel=player.parasiticLevel||0;player.parasiticCd=player.parasiticCd||0;player.ricochetLevel=player.ricochetLevel||0;player.ricochetChance=player.ricochetChance||0.25;player.overdriveLevel=player.overdriveLevel||0;player._overdriveActive=false;} updateContinueButton(); return r;};
+window.newGame=function(){const r=__npOriginalNewGame.apply(this,arguments); if(player){player.matrixLevel=player.matrixLevel||0;player.matrixCd=player.matrixCd||0;player.parasiticLevel=player.parasiticLevel||0;player.parasiticCd=player.parasiticCd||0;player.ricochetLevel=player.ricochetLevel||0;player.ricochetChance=player.ricochetChance||0.25;player._ricochetLvl=-1;player.overdriveLevel=player.overdriveLevel||0;player._overdriveActive=false;} updateContinueButton(); return r;};
 const __npOriginalUpdate=update;
 update=function(dt){
   tickMenuSky(dt);

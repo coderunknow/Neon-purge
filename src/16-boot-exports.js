@@ -703,6 +703,7 @@ try {
       // Enemy-cap contract: spawnAt() owns the cap and returns null past it, and
       // CAP_ENEMIES is exposed so a test asserts the real constant, not a copy.
       getCapEnemies(){return CAP_ENEMIES;},
+      normalizePlayerAfterLoadForTest(){if(typeof normalizePlayerAfterLoad==='function')normalizePlayerAfterLoad();return true;},
       // Live enemy list (not a copy): tests need a real entity to kill through the
       // genuine kill path rather than a stub.
       getEnemiesForTest(){return enemies?enemies.slice():[];},

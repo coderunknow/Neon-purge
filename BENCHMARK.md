@@ -1340,14 +1340,16 @@ repetitions, no noise floor.
 
 | metric (combat, ops/frame) | baseline | candidate | Δ |
 |---|---:|---:|---:|
-| total | 817.41 | **786.41** | **−3.79 %** |
+| total | 817.41 | **767.34** | **−6.13 %** |
 | path | 421.30 | 416.30 | −1.19 % |
 | draw | 121.88 | 116.88 | −4.10 % |
-| state (save/restore) | 31.52 | **19.52** | **−38.07 %** |
-| transform | 23.21 | 19.21 | −17.23 % |
-| style | 219.49 | 214.49 | −2.28 % |
+| text | 1.43 | 1.43 | 0 % |
+| state (save/restore) | 31.52 | **9.11** | **−71.10 %** |
+| transform | 23.21 | 12.87 | −44.57 % |
+| style | 219.49 | 212.18 | −3.33 % |
+| shadowOn / gradient | 6.00 / 0.006 | 6.00 / 0.006 | 0 % |
 | blit | 25.13 | 25.13 | 0 % |
-| menu total | 336.46 | 336.85 | +0.12 % (sky-phase drift; unchanged path) |
+| menu total | 336.78 | 336.24 | −0.16 % (sky-phase drift; unchanged path) |
 
 Attribution of the reduction: the wall pass (`drawWallRect`) drops the per-wall
 `save()/restore()` pair and 12.0 state + 4.0 transform ops per frame, and the
@@ -1362,7 +1364,7 @@ splitter `null` deref inside `killEnemy`, boss/miniboss `null` deref introduced
 by moving the cap into `spawnAt`, per-call array literals in
 `glowAlphaMul`/`maxParticleMul`/the kill score multiplier, and the `gridQuery`
 `push()` append loop (−24 % on a 4M-append micro-benchmark). Full table with
-mutation evidence: `docs/AUDIT.md` §3l. Suite 122/122.
+mutation evidence: `docs/AUDIT.md` §3l. Suite 124/124.
 
 ### Negative results kept
 

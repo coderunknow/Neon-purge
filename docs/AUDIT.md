@@ -393,7 +393,7 @@ cycle −4.0 %), so no timing claim is made from them — it is recorded as nois
 | 4 | Allocation | `glowAlphaMul`/`maxParticleMul` built a 4-element literal per call (0.170 B/call) | module constant tables | test 71 (all 4 levels × both platform branches) + mutant |
 | 5 | Allocation | score difficulty multiplier literal per kill | module constant | covered by 71's table pin |
 | 6 | Speed | `gridQuery` inner `push()` | index writes + one `length` trim, −24 % on a 4M-append micro-benchmark (median of 7 GC-isolated runs ×2) | test 72 pins contents/order/length for both buffer forms |
-| 7 | Speed | `drawWallRect` 12 state ops/frame (per-call `save/restore`) + style-literal churn | save/restore removed (no-op translate), literals hoisted, loop centralised | canvas-ops gate (state 31.52 → 19.52) |
+| 7 | Speed | `drawWallRect` 12 state ops/frame (per-call `save/restore`) + style-literal churn | save/restore removed (no-op translate), literals hoisted, loop centralised | canvas-ops gate (state 31.52 → 9.11) |
 | 8 | Speed | rain: one `stroke()` per alpha band × 24 | 8 bands (238 → 223 ops/frame; path ops are per-drop geometry, not bands) | test 74 (one path per band, every drop in exactly one band) |
 | 9 | Speed | separation loop computed `sqrt` before the compare | squared compare first, cached `e.r`, indexed loop; `e.x/e.y` kept live per push | existing separation tests |
 | 10 | Observability | `__npPoolSizes` omitted the orb pool | reported | test 73 (real kill + collect paths) |
@@ -407,10 +407,10 @@ Measured non-issues (recorded so they are not "re-discovered" as bugs):
 - **r-neighbourhood restart inside `circleVsWalls`**: restricting the post-push re-scan to walls within `r` of the input showed 0 divergences in 400,000 randomised samples, and was still REJECTED — the `inside` branch teleports the circle to `w.x-r-1`, not to the wall surface, so a wall far outside that neighbourhood can be entered and then resolved. Equivalence is not provable, so the O(walls) restart stays.
 
 Exact, deterministic canvas evidence (`benchmarks/canvas-candidate.json`, identical config,
-counters are noise-free by construction): combat ops/frame **817.41 → 786.41 (−3.79 %)**,
-state 31.52 → 19.52 (−38.1 %), transform 23.21 → 19.21 (−17.2 %), draw 121.88 → 116.88
-(−4.1 %), style 219.49 → 214.49 (−2.3 %), path 421.30 → 416.30 (−1.2 %), blit unchanged.
-Suite 122/122, CI green.
+counters are noise-free by construction): combat ops/frame **817.41 → 767.34 (−6.13 %)**,
+state 31.52 → 9.11 (−71.1 %), transform 23.21 → 12.87 (−44.6 %), draw 121.88 → 116.88
+(−4.1 %), style 219.49 → 212.18 (−3.3 %), path 421.30 → 416.30 (−1.2 %), text/blit
+unchanged. Suite 124/124, CI green.
 
 ### Exact per-bucket delta vs the frozen baseline (independent runs, same config)
 

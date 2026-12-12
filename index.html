@@ -9594,6 +9594,10 @@ function normalizePlayerAfterLoad(){
   player.matrixLevel=__npToFinite(player.matrixLevel,0);player.matrixCd=__npToFinite(player.matrixCd,0);player.matrixCount=__npToFinite(player.matrixCount,0);
   player.parasiticLevel=__npToFinite(player.parasiticLevel,0);player.parasiticCd=__npToFinite(player.parasiticCd,0);player.parasiticActive=__npToFinite(player.parasiticActive,0);
   player.ricochetLevel=__npToFinite(player.ricochetLevel,0);player.ricochetChance=__npToFinite(player.ricochetChance,0.25);player.ricochetExplosion=__npToFinite(player.ricochetExplosion,1);
+  // ricochetChance is memoised on ricochetLevel (see updatePassiveBoosts). Clearing
+  // the stamp here forces the next frame to recompute, so a chance written by a
+  // save/load path can never be shadowed by a stale stamp.
+  player._ricochetLvl=-1;
   player.overdriveLevel=__npToFinite(player.overdriveLevel,0);player._matCalcTick=player._matCalcTick||0;
 }
 function isValidSavedRunSnapshot(snap){
@@ -10509,7 +10513,7 @@ window.backToMenu=function(){const r=__npOriginalBackToMenu.apply(this,arguments
 const __npOriginalDie=die;
 die=function(){const r=__npOriginalDie.apply(this,arguments); updateContinueButton(); return r;};
 const __npOriginalNewGame=window.newGame;
-window.newGame=function(){const r=__npOriginalNewGame.apply(this,arguments); if(player){player.matrixLevel=player.matrixLevel||0;player.matrixCd=player.matrixCd||0;player.parasiticLevel=player.parasiticLevel||0;player.parasiticCd=player.parasiticCd||0;player.ricochetLevel=player.ricochetLevel||0;player.ricochetChance=player.ricochetChance||0.25;player.overdriveLevel=player.overdriveLevel||0;player._overdriveActive=false;} updateContinueButton(); return r;};
+window.newGame=function(){const r=__npOriginalNewGame.apply(this,arguments); if(player){player.matrixLevel=player.matrixLevel||0;player.matrixCd=player.matrixCd||0;player.parasiticLevel=player.parasiticLevel||0;player.parasiticCd=player.parasiticCd||0;player.ricochetLevel=player.ricochetLevel||0;player.ricochetChance=player.ricochetChance||0.25;player._ricochetLvl=-1;player.overdriveLevel=player.overdriveLevel||0;player._overdriveActive=false;} updateContinueButton(); return r;};
 const __npOriginalUpdate=update;
 update=function(dt){
   tickMenuSky(dt);
@@ -11311,6 +11315,7 @@ try {
       // Enemy-cap contract: spawnAt() owns the cap and returns null past it, and
       // CAP_ENEMIES is exposed so a test asserts the real constant, not a copy.
       getCapEnemies(){return CAP_ENEMIES;},
+      normalizePlayerAfterLoadForTest(){if(typeof normalizePlayerAfterLoad==='function')normalizePlayerAfterLoad();return true;},
       // Live enemy list (not a copy): tests need a real entity to kill through the
       // genuine kill path rather than a stub.
       getEnemiesForTest(){return enemies?enemies.slice():[];},

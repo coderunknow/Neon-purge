@@ -4052,6 +4052,47 @@ test('offscreen arrow points equal the rotated-context geometry', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 77. ricochetChance is memoised on ricochetLevel (ee08172). Pre-optimisation code
+//     recomputed the formula unconditionally every frame, so the memo is only
+//     correct if every path that can write the chance invalidates the stamp.
+//     restoreRunSnapshot()/newGame() write it directly; if either forgets
+//     `player._ricochetLvl=-1`, a stamped level silently suppresses the recompute
+//     and the player keeps a chance that no longer matches ricochetLevel.
+// ---------------------------------------------------------------------------
+test('ricochetChance memo is invalidated by load-normalisation and newGame', () => {
+  const { win, doc } = bootDesktop();
+  const fc = desktopStartRun(win, doc);
+  for (let i = 0; i < 90; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+
+  // Level 3 => clamp(0.25 + 0.08*2) = 0.41. One frame fills the memo stamp.
+  player.ricochetLevel = 3;
+  fc.next(win, 16);
+  assert(Math.abs(player.ricochetChance - 0.41) < 1e-9, 'level-3 chance computed, got ' + player.ricochetChance);
+  assert(player._ricochetLvl === 3, 'memo stamp follows the level, got ' + player._ricochetLvl);
+
+  // Simulate a restore: the stale stamp (3) is carried in from the previous run
+  // while a different chance is written afterwards. The next frame must go back
+  // to the formula, exactly like the unmemoised code did.
+  player.ricochetChance = 0.17;
+  qa.normalizePlayerAfterLoadForTest();
+  fc.next(win, 16);
+  assert(Math.abs(player.ricochetChance - 0.41) < 1e-9,
+    'load-normalisation invalidates the stamp so the level wins, got ' + player.ricochetChance);
+
+  // A genuine level change still recomputes (the memo must not freeze the value).
+  player.ricochetLevel = 5;
+  fc.next(win, 16);
+  assert(Math.abs(player.ricochetChance - 0.55) < 1e-9, 'level 5 clamps to 0.55, got ' + player.ricochetChance);
+
+  // newGame resets the player; the stamp must not survive into the fresh run.
+  win.newGame();
+  const p2 = qa.getPlayer();
+  assert(p2._ricochetLvl === -1, 'newGame invalidates the stamp, got ' + p2._ricochetLvl);
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

@@ -736,6 +736,10 @@ function normalizePlayerAfterLoad(){
   player.matrixLevel=__npToFinite(player.matrixLevel,0);player.matrixCd=__npToFinite(player.matrixCd,0);player.matrixCount=__npToFinite(player.matrixCount,0);
   player.parasiticLevel=__npToFinite(player.parasiticLevel,0);player.parasiticCd=__npToFinite(player.parasiticCd,0);player.parasiticActive=__npToFinite(player.parasiticActive,0);
   player.ricochetLevel=__npToFinite(player.ricochetLevel,0);player.ricochetChance=__npToFinite(player.ricochetChance,0.25);player.ricochetExplosion=__npToFinite(player.ricochetExplosion,1);
+  // ricochetChance is memoised on ricochetLevel (see updatePassiveBoosts). Clearing
+  // the stamp here forces the next frame to recompute, so a chance written by a
+  // save/load path can never be shadowed by a stale stamp.
+  player._ricochetLvl=-1;
   player.overdriveLevel=__npToFinite(player.overdriveLevel,0);player._matCalcTick=player._matCalcTick||0;
 }
 function isValidSavedRunSnapshot(snap){
