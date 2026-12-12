@@ -1322,6 +1322,18 @@ Config is identical for both arms and is recorded in the artefacts:
 60 warmup, 900 ramp frames, 16 ms step. Baseline bundle frozen at
 `84414cf`, sha256 `3faba3d7…487a2`.
 
+### Timing at the final candidate (`81017dc`): still no claim
+
+`benchmarks/ab-81017dc-runtime.json` (interleaved, 15 reps, seed 20261210, same
+frozen `84414cf` baseline): boot −1.5 %, menu +1.6 %, combat mean −1.3 %,
+p95 −1.1 %, p99 +3.6 %, cycle −5.9 %, heap growth −28.9 %. Every delta sits at or
+inside the same-source floor measured this session (boot −6.4 %, menu −1.9 %,
+cycle −4.0 %, p95 −1.0 %, p99 −1.2 %), so it is archived as inconclusive for
+timing exactly like the earlier pair. The heap figure swings sign between runs
+with identical allocation counters (−5.7 MB to +10 MB on both arms), which is
+jsdom GC scheduling, not retention. What IS exact and unchanged:
+**2.03 DOM ops/frame** and **767.34 canvas ops/frame**.
+
 ### Timing: no claim (all inside the A/A noise floor)
 
 `benchmarks/ab-d47e782-runtime.json` (interleaved A/B, 15 reps): boot +3.2 %,
