@@ -17,10 +17,37 @@ const __npOccupiedGridCells=[];
 function clearGrid(){for(let i=0;i<__npOccupiedGridCells.length;i++)spatialGrid[__npOccupiedGridCells[i]]=null;__npOccupiedGridCells.length=0;}
 function gridKey(x,y){const gx=clamp((x/CELL)|0,0,GRID_W-1),gy=clamp((y/CELL)|0,0,GRID_W-1);return gy*GRID_W+gx;}
 function gridInsert(e){const k=gridKey(e.x,e.y);if(spatialGrid[k]==null)__npOccupiedGridCells.push(k);e._gnext=spatialGrid[k];spatialGrid[k]=e;}
-function gridQuery(x,y,r,out){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
+// Reusable result buffers for gridQuery calls that do not pass their own `out`
+// array. In the old code every such call allocated a fresh `[]` — with one call
+// per bullet per substep plus the per-skill/per-hazard scans, a busy combat
+// frame allocated dozens of short-lived arrays for the GC to collect.
+const __NP_QUERY_BUFS=16;
+const __npQueryBufs=new Array(__NP_QUERY_BUFS);
+for(let __i=0;__i<__NP_QUERY_BUFS;__i++)__npQueryBufs[__i]=[];
+let __npQueryCursor=0;
+// Counter for the QA probe: number of times a query ran with no buffer left
+// (must stay 0 in normal play; a non-zero value means live query depth exceeded
+// the pool and a caller is holding results longer than the contract allows).
+let __npQueryAllocs=0;
+function gridQuery(x,y,r,out){
+  // Pool invariant: a returned buffer is valid only until the pool cursor wraps
+  // back to it — i.e. until 16 MORE queries have run, NESTED or SEQUENTIAL,
+  // while the caller still consumes the result. Loops that consume a result
+  // while issuing further queries (killEnemy chains, rocket blasts,
+  // damagePlayer's thorns/aegis scans) can easily exceed that with sequential
+  // queries alone, so every such loop passes its own dedicated `out` array
+  // (see the __np*Neighbors buffers in src/10 and src/11). Short synchronous
+  // consumers (bool checks, immediate scans) use the pool.
+  let result=out;
+  if(!result){
+    result=__npQueryBufs[__npQueryCursor];
+    __npQueryCursor=(__npQueryCursor+1)%__npQueryBufs.length;
+    if(!result){__npQueryAllocs++;result=[];}
+  }
+  result.length=0;
+  let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
   x0=Math.max(0,x0);x1=Math.min(GRID_W-1,x1);y0=Math.max(0,y0);y1=Math.min(GRID_W-1,y1);
-  const result=out||[];result.length=0;
   for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){let e=spatialGrid[gy*GRID_W+gx];while(e){result.push(e);e=e._gnext;}}return result;}
 function gridForEach(x,y,r,fn){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
@@ -160,10 +187,19 @@ function flashScreen(color,alpha,decay){screenFlash={color,alpha,decay};}
 
 /* ===== DPS TRACKER ===== */
 const dpsWindow=[];let currentDPS=0, _lastDpsCalcTs=0;
-function trackDPS(dmg){const now=performance.now();if(dmg==null||typeof dmg!=='number')return;const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d)){dpsWindow.push({t:now,d});if(dpsWindow.length>1000)dpsWindow.shift();}} // reject null/undefined/NaN/Infinity/strings; cap to prevent unbounded growth
+// Window records are recycled: once the 1000-entry cap is reached the record
+// shifted off the front is refilled and re-pushed, so a sustained damage stream
+// stops allocating one {t,d} object per hit.
+function trackDPS(dmg){const now=performance.now();if(dmg==null||typeof dmg!=='number')return;const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d)){const rec=dpsWindow.length>=1000?dpsWindow.shift():{t:0,d:0};rec.t=now;rec.d=d;dpsWindow.push(rec);}} // reject null/undefined/NaN/Infinity/strings; cap to prevent unbounded growth
 function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.now();if(!Number.isFinite(_lastDpsCalcTs))_lastDpsCalcTs=now;if(now-_lastDpsCalcTs<250)return currentDPS;_lastDpsCalcTs=now;while(dpsWindow.length&&(!dpsWindow[0]||!Number.isFinite(dpsWindow[0].t)||now-dpsWindow[0].t>3000))dpsWindow.shift();
-  currentDPS=dpsWindow.reduce((s,d)=>s+(Number.isFinite(d.d)?d.d:0),0)/3;return currentDPS;}
+  // Plain loop instead of reduce with a closure: one fewer allocation per call.
+  let sum=0;for(let i=0;i<dpsWindow.length;i++){const rec=dpsWindow[i];if(rec&&Number.isFinite(rec.d))sum+=rec.d;}
+  currentDPS=sum/3;return currentDPS;}
 
 /* ===== OFFSCREEN ENEMY INDICATORS ===== */
 const offscreenArrows=[];let __npOffscreenArrowCount=0;
+// Scratch point shared by the two "blackhole ult without a set center" readers
+// (update() and the render glow). The original `||{x,y}` fallback allocated a
+// fresh object per frame per reader while the ult was active without a center.
+const __npNovaScratch={x:0,y:0};
 

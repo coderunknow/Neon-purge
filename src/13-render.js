@@ -1,3 +1,6 @@
+// Shared setLineDash patterns (the 2D context copies the array, so reuse is safe).
+// Only zoom-independent patterns can be constants; zoom-scaled ones stay per-call.
+const __npDashNone=[],__npDashMeteor=[8,6],__npDashSpeed=[4,4];
 const stars=[];for(let i=0;i<160;i++)stars.push({x:Math.random(),y:Math.random(),z:rand(0.2,1),c:['#e0418a','#1fb6c9','#8c6fd6','#fff'][randi(0,4)]});
 let bgt=0;
 function renderBG(){bgt+=0.016;
@@ -279,7 +282,7 @@ function drawBossLasers(){
         ctx.lineWidth=width;
         ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
       }
-      ctx.setLineDash([]);
+      ctx.setLineDash(__npDashNone);
     } else {
       ctx.lineCap='round';
       for(const seg of bl.paths){
@@ -298,7 +301,7 @@ function drawBossLasers(){
       }
     }
   }
-  ctx.setLineDash([]);
+  ctx.setLineDash(__npDashNone);
   ctx.globalAlpha=1;
   ctx.restore();
 }
@@ -471,7 +474,7 @@ function render(){
   // Draw hazard zones
   for(const h of hazards){if(!vis(h.x,h.y,h.r+20))continue;const sx=w2sx(h.x),sy=w2sy(h.y);
     const alpha=0.15+0.05*Math.sin(h.pulse);
-    if(h.type==='meteor'){const t=clamp(1-(h.delay||0)/950,0,1);ctx.globalAlpha=0.18+0.25*t;ctx.strokeStyle='#ff7b00';ctx.lineWidth=(2+4*t)*zoom;ctx.setLineDash([8,6]);ctx.beginPath();ctx.arc(sx,sy,h.r*zoom*(0.85+0.2*sin(h.pulse*4)),0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=0.18*t;ctx.fillStyle='#ff2b2b';ctx.beginPath();ctx.arc(sx,sy,h.r*zoom,0,TAU);ctx.fill();ctx.globalAlpha=1;continue;}
+    if(h.type==='meteor'){const t=clamp(1-(h.delay||0)/950,0,1);ctx.globalAlpha=0.18+0.25*t;ctx.strokeStyle='#ff7b00';ctx.lineWidth=(2+4*t)*zoom;ctx.setLineDash(__npDashMeteor);ctx.beginPath();ctx.arc(sx,sy,h.r*zoom*(0.85+0.2*sin(h.pulse*4)),0,TAU);ctx.stroke();ctx.setLineDash(__npDashNone);ctx.globalAlpha=0.18*t;ctx.fillStyle='#ff2b2b';ctx.beginPath();ctx.arc(sx,sy,h.r*zoom,0,TAU);ctx.fill();ctx.globalAlpha=1;continue;}
     ctx.globalAlpha=alpha;ctx.fillStyle=h.type==='fire'?'#ff4400':'#4488ff';ctx.beginPath();ctx.arc(sx,sy,h.r*zoom,0,TAU);ctx.fill();
     ctx.globalAlpha=alpha*2;ctx.strokeStyle=h.type==='fire'?'#ff7700':'#66aaff';ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1;}
 
@@ -622,7 +625,7 @@ function render(){
       // Shield visual
       if(player.shield>0){ctx.globalAlpha=0.2+0.1*Math.sin(gameTime*0.003);ctx.strokeStyle='#5a8cff';ctx.lineWidth=3*zoom;ctx.beginPath();ctx.arc(sx,sy,(player.r+6)*zoom,0,TAU);ctx.stroke();ctx.globalAlpha=1;}
       // Speed buff visual
-      if(player.speedBuff>0){ctx.globalAlpha=0.3;ctx.strokeStyle='#ffd000';ctx.lineWidth=2*zoom;ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc(sx,sy,(player.r+10)*zoom,0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;}
+      if(player.speedBuff>0){ctx.globalAlpha=0.3;ctx.strokeStyle='#ffd000';ctx.lineWidth=2*zoom;ctx.setLineDash(__npDashSpeed);ctx.beginPath();ctx.arc(sx,sy,(player.r+10)*zoom,0,TAU);ctx.stroke();ctx.setLineDash(__npDashNone);ctx.globalAlpha=1;}
       // Damage buff visual
       if(player.dmgBuff>0){ctx.globalAlpha=0.3;ctx.strokeStyle='#ff7b00';ctx.lineWidth=2*zoom;ctx.beginPath();ctx.arc(sx,sy,(player.r+8)*zoom,0,TAU);ctx.stroke();ctx.globalAlpha=1;}
       ctx.save();ctx.translate(sx,sy);ctx.scale(zoom,zoom);ctx.rotate(player.angle);
@@ -676,7 +679,7 @@ function render(){
   if(GFX>=1){if(weather==='fog'){ctx.fillStyle='rgba(80,90,120,0.15)';ctx.fillRect(0,0,VW,VH);}else if(weather==='blizzard'){ctx.fillStyle='rgba(220,245,255,0.18)';ctx.fillRect(0,0,VW,VH);}else if(weather==='snow'){ctx.fillStyle='rgba(210,235,255,0.07)';ctx.fillRect(0,0,VW,VH);}else if(weather==='acidrain'){ctx.fillStyle='rgba(80,255,70,0.06)';ctx.fillRect(0,0,VW,VH);}else if(weather==='thunderstorm'||weather==='storm'){ctx.fillStyle='rgba(40,60,130,0.07)';ctx.fillRect(0,0,VW,VH);}}if(lightningFlash>0){ctx.fillStyle=`rgba(220,245,255,${lightningFlash*0.22})`;ctx.fillRect(0,0,VW,VH);}
 
   if(GFX>=2&&vignette)ctx.drawImage(vignette,0,0);
-  if(player&&player.ult==='blackhole'&&player.skills[1]&&player.skills[1].t>player.skills[1].cd-1500){const nc=player._novaCenter||{x:player.x,y:player.y};const nsx=w2sx(nc.x),nsy=w2sy(nc.y),al=(player.skills[1].t-(player.skills[1].cd-1500))/1500;glow(nsx,nsy,'#b06bff',40*zoom,al);ctx.fillStyle='rgba(10,0,25,'+al+')';ctx.beginPath();ctx.arc(nsx,nsy,28*zoom,0,TAU);ctx.fill();ctx.strokeStyle='#b06bff';ctx.lineWidth=3*zoom;ctx.beginPath();ctx.arc(nsx,nsy,(28+Math.sin(gameTime*0.02)*6)*zoom,0,TAU);ctx.stroke();}
+  if(player&&player.ult==='blackhole'&&player.skills[1]&&player.skills[1].t>player.skills[1].cd-1500){let nc=player._novaCenter;if(!nc){nc=__npNovaScratch;nc.x=player.x;nc.y=player.y;}const nsx=w2sx(nc.x),nsy=w2sy(nc.y),al=(player.skills[1].t-(player.skills[1].cd-1500))/1500;glow(nsx,nsy,'#b06bff',40*zoom,al);ctx.fillStyle='rgba(10,0,25,'+al+')';ctx.beginPath();ctx.arc(nsx,nsy,28*zoom,0,TAU);ctx.fill();ctx.strokeStyle='#b06bff';ctx.lineWidth=3*zoom;ctx.beginPath();ctx.arc(nsx,nsy,(28+Math.sin(gameTime*0.02)*6)*zoom,0,TAU);ctx.stroke();}
 
   if(player&&player.dmgFlash>0){ctx.fillStyle=`rgba(200,0,60,${player.dmgFlash/12*0.25})`;ctx.fillRect(0,0,VW,VH);}
   if(bossActive){const p=(Math.sin(gameTime*0.005)*0.5+0.5)*0.18;ctx.fillStyle=`rgba(255,20,20,${p})`;ctx.fillRect(0,0,VW,18);ctx.fillRect(0,VH-18,VW,18);}

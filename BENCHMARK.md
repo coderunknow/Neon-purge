@@ -1168,3 +1168,149 @@ git show e3d238a:index.html > /tmp/baseline.html
 node scripts/bench.js --ab /tmp/baseline.html index.html --repeat 5 \
   --commit e3d238ae9ad64f90f75c88fa20f83ca47c724d6b --json /tmp/ab.json
 ```
+
+## Hot-path allocation & wall-query pass — `arena/4b5e55d2` (2026-12-11 UTC)
+
+Baseline frozen **before any code change** at branch point `3f6426cb3111989585f89dbb2556c76faa5d0e1a`
+(the PR #10 merge), raw `index.html` SHA-256 `78578b0a4affe961b16a855b916bec5db6d2982f46df73a29b6db87b99a6e61d`,
+same-harness config as `GATE_CONFIG` (menu 300 / combat 600 / 15 cycles / step 16 ms,
+classic/hard), 5 repetitions: `benchmarks/aa-preopt-4b5e55d2.json`
+(combat mean 0.266 ms median, boot 511.3 ms, DOM churn 2.03 ops/frame, canvas combat
+total 817.411 ops/frame — both exact counters unchanged from PR #10).
+
+Final interleaved A/B — 15 pairs, seed 20261210, identical harness
+(`benchmarks/ab-4b5e55d2-alloc.json`, analysis via `scripts/ab-stats.js`):
+
+| Metric | Baseline | Candidate | Median paired diff | 95 % CI | Better in | p | Verdict |
+|---|---:|---:|---:|---|---:|---:|---|
+| Heap growth (MB/cycle) | 1.359 | −4.672 | −2.372 | [−5.092, −1.072] | **12/15** | **0.035** | **IMPROVED** |
+| Combat mean (ms) | 0.257 | 0.253 | −0.012 | [−0.027, +0.017] | 9/15 | 0.607 | within noise |
+| Combat p95 (ms) | 0.518 | 0.495 | −0.023 | [−0.061, +0.046] | 8/15 | 1.000 | within noise |
+| Combat p99 (ms) | 1.326 | 1.337 | −0.058 | [−0.234, +0.239] | 9/15 | 0.607 | within noise |
+| Cycle mean (ms) | 13.588 | 12.935 | −0.504 | [−1.132, +0.526] | 9/15 | 0.607 | within noise |
+| Boot (ms) | 455.5 | 447.2 | −0.169 | [−24.77, +9.40] | 8/15 | 1.000 | within noise |
+| Menu mean (ms) | 0.097 | 0.100 | +0.006 | [−0.007, +0.014] | 6/15 | 0.607 | within noise (adverse median retained) |
+
+The one metric that separates from noise is again the one this pass targets: net heap
+growth per run cycle. Adverse signals (menu mean median, boot best-of-run +1.6 %,
+combat p99 +0.8 % median) are retained above; the timing verdicts are all inside the
+documented ±12 % jsdom A/A noise floor, so **no frame-time claim is made** — the
+allocation and complexity claims rest on exact counters, not wall clock.
+
+### Exact allocation census (420-frame seeded combat probe, XORSHIFT seed 20261210)
+
+The pre-change bundle cannot count its own allocations, so a counter was patched
+into the FROZEN baseline's own `gridQuery` fallback (`out||[]` — one-line edit,
+`/tmp/probe-baseline-counted.html`) and measured directly on the baseline's own
+code path. Both arms run the identical probe: fire every frame, natural spawns,
+420 frames.
+
+| Counter | Baseline (`3f6426c`, counted in-bundle) | Candidate | Note |
+|---|---:|---:|---|
+| `gridQuery` fallback allocations | **55,375 / 54,159** (2 runs) | **0 / 0** (2 runs) | ≈130 arrays per frame eliminated; spread is workload variance, the candidate is 0 in every run |
+| Bullet pool | 137 fresh / 283 reused | 99–133 fresh / 287–321 reused | unchanged pooling, no aliasing |
+| Ghost pool (QA-driven spawns) | — | 80 fresh / 200 reused (280 spawns) | new pool; ≈71% of ghost records never allocated |
+| Enemy-bullet pool (QA-driven shots) | — | ~120–128 fresh / ~152–172 reused (280 shots) | new pool; ~100% reuse in steady state |
+| Pool aliasing / live overlap | — | **0 / 0** (all six pools) | `__npPoolAliasing`, `__npPoolLiveOverlap` |
+
+After the review round (below) every per-frame loop site passes a dedicated
+buffer, so the candidate's combat loop issues **zero** pooled queries at all; the
+pool now serves only cold/event paths.
+
+Complexity fixes with exact-order parity proofs (differential test sweeps 800
+random points per arena against the original linear algorithm, bit-for-bit):
+
+- `ptInWall` / `circleVsWalls` / enemy-bullet wall-block / `playerInWall` /
+  `startSmoothPushOut`: O(walls) per query → O(cells touched) via a wall cell
+  index rebuilt only in `buildWalls()` (`arenaVersion`-stamped). A busy frame ran
+  ~15k wall-rect checks (every bullet substep × walls, every ebullet × walls,
+  every enemy × walls); the index removes the per-wall scans. When a wall PUSHES
+  the circle, `circleVsWalls` re-runs the original full ordered scan from the
+  unmodified input — the push can reach cells the pre-push index never saw, so
+  the fallback keeps the result bit-exact by construction.
+- `enemies.indexOf(e)` per kill (17 call sites) → O(1) `killEnemy(object)` with an
+  `enemyListVersion` stamp that is provably equivalent to the `indexOf>=0` scan.
+- DOM churn (2.03 ops/frame) and canvas ops (combat total 817.411) are **exactly
+  unchanged** — verified by `npm run test:perf` / `npm run test:canvas`.
+
+### Bugs the new differential test caught during this pass
+
+1. Intrusive per-cell chains shared one `_wnext` across the multiple cells a wall
+   is registered in; the last insertion truncated the chains of earlier cells, so
+   some walls became unfindable (ptInWall false negatives at the borders).
+2. Dropping the order-restore sort changed the wall-processing order for
+   overlapping walls, shifting `circleVsWalls` results by up to ~24 px (the
+   sequential resolution is order-dependent). Both were caught by the parity test
+   on random arenas before push; the final implementation uses flat per-cell
+   lists + `_wi` insertion sort and is bit-for-bit equal to the linear scan.
+
+### Mutation evidence
+
+`node test/neon-purge.js /tmp/baseline-3f6426c.html` (pre-change bundle): the 8 new
+guards FAIL (107/115 pass). On the candidate: 115/115 pass. The guards cover the
+wall-index parity, query-pool depth/allocations, `killEnemy` object semantics,
+ghost/ebullet pool integrity, DPS-window recycling, the `rollDmg` shared-result
+contract, and the wall-index rebuild.
+
+### Review round (CodeRabbit on PR #11) — fixes and re-measurement
+
+Four findings, all verified and fixed:
+
+1. **Major — pooled results can wrap during a kill loop.** The pool cursor
+   advances on SEQUENTIAL queries too, not just nested ones: a nova cast killing
+   16+ enemies issues 16+ chain queries while still iterating its result array.
+   Fix: every update loop that consumes a query result while issuing further
+   queries (bullet substeps, orbital/dash/rush/laser/hazard/blackhole/thorns/
+   aegis, blast/sword/nova/freeze) now passes a dedicated `out` array; the
+   pool serves only short synchronous consumers. The invariant comment states
+   the real contract (16 further queries, nested or sequential).
+2. **Minor — walls reached after a push could be skipped** by the indexed
+   `circleVsWalls` (pre-push bounds). Fix: exact fallback re-scan on any push
+   (above).
+3. **Minor — the pool tests leaned on the fallback counter**, which cannot see
+   a wrap (all slots are pre-initialised). Fix: the wrap boundary is now an
+   observable assertion — the 16th query provably clears a held buffer, a
+   dedicated `out` array survives 24 queries across the wrap, and a combat probe
+   crosses the wrap and verifies `nearestEnemy` still returns the correct target.
+4. **Minor (outside diff) — the material-pity wrapper** treated every
+   `killEnemy` argument as an index, so object-form kills stopped advancing the
+   pity counter. Fix: both forms resolved without a scan; the counter advances
+   only on an accepted live→dead transition (double-kills and stale objects no
+   longer count). Regression test added.
+
+Re-measured after the fixes (third interleaved 15-pair A/B,
+`benchmarks/ab-4b5e55d2-alloc.json`): all timing metrics within noise. The menu
+mean moved +11.9% (p=0.035) in the second run and **−11.5% in the third** with
+identical code, and a same-source candidate-vs-candidate A/A control
+(`benchmarks/aa-menu-control-4b5e55d2.json`) swings the same magnitude — the
+menu path executes none of the changed functions, so the metric is machine
+noise; both runs are retained. Combat mean medians across the three runs:
+−1.5% / −7.0% / −1.1% — consistently ≤ 0 but never clearly significant, so no
+frame-time claim is made. The allocation and complexity claims rest on the exact
+counters above, not wall clock.
+
+### Bugs the new differential test caught during this pass
+
+1. Intrusive per-cell chains shared one `_wnext` across the multiple cells a wall
+   is registered in; the last insertion truncated the chains of earlier cells, so
+   some walls became unfindable (ptInWall false negatives at the borders).
+2. Dropping the order-restore sort changed the wall-processing order for
+   overlapping walls, shifting `circleVsWalls` results by up to ~24 px (the
+   sequential resolution is order-dependent). Both were caught by the parity test
+   on random arenas before push; the final implementation uses flat per-cell
+   lists + `_wi` insertion sort and is bit-for-bit equal to the linear scan.
+
+### Mutation evidence
+
+`node test/neon-purge.js /tmp/baseline-3f6426c.html` (pre-change bundle): the 9 new
+guards FAIL (107/116 pass). On the candidate: 116/116 pass. The guards cover the
+wall-index parity, query-pool depth + observable wrap boundary + dedicated-out
+immunity, live-combat wrap crossing, `killEnemy` object semantics, ghost/ebullet
+pool integrity, DPS-window recycling, the `rollDmg` shared-result contract, the
+wall-index rebuild coherence, and the material-pity counter for both kill forms.
+
+### Honest scope
+
+jsdom headless proxies (logic + GC pressure), not browser FPS or paint cost. The
+rAF-cadence and presented-FPS claims remain unmeasurable in this sandbox; see the
+prior A/A sections for the live-rAF limitations that still stand.

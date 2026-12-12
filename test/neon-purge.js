@@ -945,9 +945,12 @@ test('killEnemy has null guard for player', () => {
   const fs = require('fs');
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const keMatch = html.match(/function killEnemy\(idx\)\{[^}]*\}/);
+  const keMatch = html.match(/function killEnemy\(eOrIdx\)\{[\s\S]*?if\(!player\)return;/);
   assert(keMatch, 'killEnemy function found in source');
   assert(/if\(!player\)return;/.test(keMatch[0]), 'killEnemy has null guard for player');
+  // The object form must verify membership in O(1) via the list-version stamp;
+  // killing a stale object that is no longer in `enemies` must stay a no-op.
+  assert(/else if\(e\._elistV!==enemyListVersion\)return;/.test(keMatch[0]), 'killEnemy(object) checks the enemyListVersion stamp');
 });
 
 // ---------------------------------------------------------------------------
@@ -3469,6 +3472,316 @@ test('a mid-frame zoom reset invalidates the shared transform cache', () => {
   assert(refreshed.dirty === false, 'the next transform call refreshes and clears the flag');
   assert(Math.abs((refreshed.r - refreshed.l) - vw) < 1e-6,
     'bounds must be the true zoom-1 viewport after die(), got ' + (refreshed.r - refreshed.l).toFixed(2) + ' vs ' + vw);
+});
+
+// ---------------------------------------------------------------------------
+// Hot-path allocation & complexity audit (killEnemy object form, wall index,
+// pooled query buffers, ghost/ebullet pools). Each test pairs a runtime probe
+// with the exact counter that would catch a silent regression.
+// ---------------------------------------------------------------------------
+
+// Reference implementation of the ORIGINAL linear wall scan, kept here so the
+// indexed queries in the runtime can be proven equivalent wall-for-wall. The
+// per-wall math is copied verbatim from the pre-index implementation; walls are
+// processed in array order because the sequential resolution is order-dependent
+// when walls overlap.
+function __npRefCircleVsWalls(wallList, x, y, r){
+  let px = x, py = y;
+  for (const w of wallList){
+    const inside = px > w.x && px < w.x + w.w && py > w.y && py < w.y + w.h;
+    if (inside){
+      const ld = px - w.x, rd = w.x + w.w - px, td = py - w.y, bd = w.y + w.h - py;
+      const m = Math.min(ld, rd, td, bd);
+      if (m === ld) px = w.x - r - 1;
+      else if (m === rd) px = w.x + w.w + r + 1;
+      else if (m === td) py = w.y - r - 1;
+      else py = w.y + w.h + r + 1;
+      continue;
+    }
+    const cx = Math.max(w.x, Math.min(px, w.x + w.w)), cy = Math.max(w.y, Math.min(py, w.y + w.h));
+    const dx = px - cx, dy = py - cy, d2 = dx * dx + dy * dy;
+    if (d2 < r * r){ const d = Math.sqrt(d2) || 0.001; const push = (r - d) + 0.5; px += dx / d * push; py += dy / d * push; }
+  }
+  return { x: px, y: py };
+}
+
+test('wall-index queries agree exactly with the linear wall scan', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc); // boots a real arena through buildWalls()
+  const qa = win.__npQA;
+  const walls = qa.wallsForTest();
+  // The four borders are deterministic; the 35 obstacle slots are randomly
+  // skipped when they would overlap the arena center, so only >= 4 is guaranteed.
+  assert(walls.length >= 4, 'arena walls present, got ' + walls.length);
+  // Deterministic PRNG for the sweep; the original is restored afterwards.
+  const origRandom = Math.random;
+  let s = 0x2f6e2b1 >>> 0;
+  Math.random = function(){ s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  try {
+    for (let i = 0; i < 800; i++){
+      const x = Math.random() * 3400 - 100, y = Math.random() * 3400 - 100;
+      // Point containment: indexed ptInWall === brute-force any-wall containment.
+      let ref = false;
+      for (const w of walls){ if (x > w.x && x < w.x + w.w && y > w.y && y < w.y + w.h){ ref = true; break; } }
+      assert(qa.ptInWallForTest(x, y) === ref, 'ptInWall mismatch at (' + x.toFixed(1) + ',' + y.toFixed(1) + ')');
+      // First-containing-wall semantics preserved (push-out direction derives from it).
+      let refWall = null;
+      for (const w of walls){ if (x > w.x && x < w.x + w.w && y > w.y && y < w.y + w.h){ refWall = w; break; } }
+      const gotWall = qa.wallContainingPointForTest(x, y);
+      assert((gotWall === null) === (refWall === null), 'wallContainingPoint presence mismatch');
+      if (refWall) assert(gotWall.wi === refWall.wi, 'wallContainingPoint must return the first wall in array order');
+      // Circle resolution: exact float equality with the linear reference.
+      const r = 4 + Math.random() * 30;
+      const expect = __npRefCircleVsWalls(walls, x, y, r);
+      const got = qa.circleVsWallsForTest(x, y, r);
+      assert(got.x === expect.x && got.y === expect.y,
+        'circleVsWalls mismatch at (' + x.toFixed(1) + ',' + y.toFixed(1) + ',r=' + r.toFixed(1) + '): got (' + got.x + ',' + got.y + ') want (' + expect.x + ',' + expect.y + ')');
+    }
+  } finally { Math.random = origRandom; }
+});
+
+test('gridQuery pooled buffers: safe depth, observable wrap boundary, dedicated-out immunity', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  for (let i = 0; i < 6; i++) qa.spawnEnemyForTest('grunt', 200 + i * 30, 200);
+  const a = qa.gridQueryNoOut(200, 200, 200);
+  const aCopy = a.slice();
+  assert(a.length >= 1, 'query returned the spawned enemies');
+  // The pool contract: a caller may hold one result across up to 16 further
+  // queries. Walk 15 queries (never wrapping onto the held buffer) and verify
+  // the held result is untouched.
+  for (let d = 0; d < 15; d++) qa.gridQueryNoOut(1000 + d, 1000, 50);
+  assert(a.length === aCopy.length, 'held buffer was clobbered before the 16-buffer wrap');
+  for (let k = 0; k < aCopy.length; k++) assert(a[k] === aCopy[k], 'held buffer entries mutated by nested queries');
+  // The wrap boundary must be OBSERVABLE, not assumed: the 16th query reuses
+  // the held buffer and overwrites it. Callers that need to hold a result
+  // across arbitrary work must therefore pass their own `out` array — the
+  // dedicated form is immune to the wrap (that is what the kill loops use).
+  qa.gridQueryNoOut(3000, 3000, 50);
+  assert(a.length === 0, 'the wrap query cleared the held buffer (boundary is real, not theoretical)');
+  const held = [];
+  qa.gridQueryInto(200, 200, 200, held);
+  assert(held.length >= 1, 'dedicated-out query returned the enemies');
+  const heldCopy = held.slice();
+  for (let d = 0; d < 24; d++) qa.gridQueryNoOut(1000 + d, 1000, 50); // crosses the wrap twice
+  assert(held.length === heldCopy.length && held.every((e, i) => e === heldCopy[i]),
+    'a dedicated out array must survive the pool wrap untouched');
+  assert(qa.gridQueryAllocCount() === 0, 'fallback counter present and idle');
+});
+
+test('a live combat run never exhausts the query buffer pool', () => {
+  const { win, doc } = bootDesktop();
+  const fc = desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const origRandom = Math.random;
+  let s = 0xbeef01 >>> 0;
+  Math.random = function(){ s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  try {
+    qa.poolStatsReset();
+    for (let i = 0; i < 8; i++) qa.spawnEnemyForTest('grunt', 260 + i * 24, 300);
+    // Fire every frame so the bullet substep loop (one grid query per bullet per
+    // substep — the deepest per-frame query consumer) is exercised continuously.
+    // Kills feed XP, so level-up panels open mid-probe: the established pattern
+    // (see the canvas-budget test) clicks a card to resume; the player is kept
+    // alive so the window measures combat, not the death screen.
+    for (let f = 0; f < 420; f++){
+      qa.fireGun();
+      if (f % 90 === 0 && qa.getCounts().enemies < 4) qa.spawnEnemyForTest('grunt', 300 + (f % 200), 320);
+      fc.next(win, 16);
+      if (qa.getState() === 'levelup'){ const c = doc.querySelector('#cards .card'); if (c) c.click(); }
+      const pl = qa.getPlayer();
+      if (pl && f % 40 === 0){ pl.hp = pl.maxHp; pl.iframe = Math.max(pl.iframe || 0, 40); }
+    }
+    assert(qa.getState() === 'playing', 'run stayed live during the probe');
+    assert(qa.getCounts().bullets > 0 || qa.getCounts().enemies > 0, 'probe window must contain live entities');
+    // Cross the pool wrap boundary DURING combat, then verify the consumers
+    // that must be wrap-immune actually are: nearestEnemy (dedicated out) still
+    // returns the geometrically closest enemy, and a held dedicated-out array
+    // keeps its contents across the wrap.
+    const held = [];
+    qa.gridQueryInto(300, 300, 400, held);
+    const heldCopy = held.slice();
+    let expected = null, bestD = Infinity;
+    const en = qa.getCounts().enemies;
+    for (let d = 0; d < 24; d++) qa.gridQueryNoOut(300, 300, 60); // crosses the wrap
+    if (en > 0){
+      const near = qa.nearestEnemyForTest(300, 300, null, 1200);
+      for (const e of held){ if (!e || e.dead || e.hp <= 0 || (e.dive && e.under)) continue; const dd = (e.x - 300) * (e.x - 300) + (e.y - 300) * (e.y - 300); if (dd < bestD){ bestD = dd; expected = e; } }
+      assert(near === expected, 'nearestEnemy must return the closest live enemy across a pool wrap');
+    }
+    assert(held.length === heldCopy.length && held.every((e, i) => e === heldCopy[i]),
+      'a dedicated out array held across combat frames survives the pool wrap');
+    const ps = qa.poolStats();
+    assert(ps.ebulletsReused >= 0 && ps.ghostsFresh >= 0, 'pool counters present');
+    // Bullets are consumed and released continuously in combat; the pool must
+    // show reuse (fresh allocations only on the first few bullets).
+    assert(ps.bulletsFresh <= 300, 'bullet pool must absorb bullet churn, fresh=' + ps.bulletsFresh);
+    assert(qa.poolAliasing().bullets === 0 && qa.poolAliasing().ghosts === 0 && qa.poolAliasing().ebullets === 0,
+      'no pooled object may be handed out twice (aliasing guard)');
+    assert(qa.poolOverlap().bullets === 0 && qa.poolOverlap().ghosts === 0 && qa.poolOverlap().ebullets === 0,
+      'no live entity may also sit in a pool');
+  } finally { Math.random = origRandom; }
+});
+
+test('killEnemy accepts the enemy object with O(1) membership and exact no-op semantics', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const e1 = qa.spawnEnemyForTest('grunt', 240, 240);
+  const e2 = qa.spawnEnemyForTest('grunt', 280, 240);
+  const e3 = qa.spawnEnemyForTest('grunt', 320, 240);
+  const v0 = qa.enemyListVersionForTest();
+  const kills0 = 0;
+  qa.killEnemyForTest(e2);
+  assert(e2.dead === true && e2.hp <= 0, 'object kill marks the enemy dead');
+  assert(qa.enemyIndexOfForTest(e2) >= 0, 'killEnemy does not splice; the sweep removes dead enemies');
+  assert(qa.enemyListVersionForTest() === v0, 'a kill does not bump the list version');
+  // Stale object (never in the live list): no-op, no effects, no crash.
+  const stale = { x: 0, y: 0, hp: 10, dead: false, type: 'grunt', maxHp: 10 };
+  const killsBefore = qa.getKillCountForTest();
+  assert(killsBefore >= kills0, 'kills counter readable');
+  qa.killEnemyForTest(stale);
+  assert(stale.dead === false, 'stale object must not be killed (list-version stamp refuses it)');
+  // Index form still works and refuses out-of-range indexes.
+  qa.killEnemyForTest(0);
+  assert(e1.dead === true, 'index-form kill still marks the right enemy');
+  qa.killEnemyForTest(999); // must not throw
+  // Double kill: the dead guard prevents double effects.
+  const killsAfterDead = qa.getKillCountForTest();
+  qa.killEnemyForTest(e1);
+  assert(qa.getKillCountForTest() === killsAfterDead, 'killing an already-dead enemy must not double-count');
+  assert(qa.poolAliasing && qa.poolAliasing().bullets === 0, 'sanity: pool integrity intact after kills');
+});
+
+test('ghost and enemy-bullet pools recycle records with the double-release guard', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  qa.poolStatsReset();
+  // Ghosts: get → free → get must return the SAME record (reuse), and a double
+  // free must not poison the pool.
+  const g1 = qa.getGhostForTest();
+  qa.freeGhostForTest(g1);
+  const g2 = qa.getGhostForTest();
+  assert(g2 === g1, 'ghost record must be recycled from the pool');
+  qa.freeGhostForTest(g2);
+  qa.freeGhostForTest(g2);
+  assert(qa.poolAliasing().ghosts === 0, 'double free must not duplicate the ghost in the pool');
+  const ps0 = qa.poolStats();
+  assert(ps0.ghostsFresh === 1 && ps0.ghostsReused === 1, 'ghost counters: fresh=' + ps0.ghostsFresh + ' reused=' + ps0.ghostsReused);
+  // Real spawn path: pooled ghosts appear in the live list exactly once each.
+  qa.spawnGhostForTest('#ffffff');
+  qa.spawnGhostForTest('#16c98a');
+  qa.spawnGhostForTest('#8c6fd6');
+  assert(qa.ghostCount() === 3, 'three live ghosts after three spawns');
+  assert(qa.poolOverlap().ghosts === 0, 'live ghosts must not sit in the pool');
+  // Enemy bullets: shot → release → shot must reuse the record.
+  qa.poolStatsReset();
+  qa.enemyShotForTest(300, 300, 0, 4, 10, '#ff3b3b', 6);
+  qa.enemyShotForTest(300, 300, 1, 4, 10, '#ff3b3b', 6);
+  qa.enemyShotForTest(300, 300, 2, 4, 10, '#ff3b3b', 6);
+  assert(qa.getEBulletsLen() === 3, 'three enemy bullets after three shots');
+  assert(qa.poolStats().ebulletsFresh === 3 && qa.poolStats().ebulletsReused === 0, 'first shots allocate fresh records');
+  qa.releaseEBulletsForTest();
+  assert(qa.getEBulletsLen() === 0, 'bulk release empties the list');
+  qa.enemyShotForTest(300, 300, 0.5, 4, 10, '#ff3b3b', 6);
+  qa.enemyShotForTest(300, 300, 1.5, 4, 10, '#ff3b3b', 6);
+  qa.enemyShotForTest(300, 300, 2.5, 4, 10, '#ff3b3b', 6);
+  const ps = qa.poolStats();
+  assert(ps.ebulletsFresh === 3 && ps.ebulletsReused === 3, 'released records must be reused, fresh=' + ps.ebulletsFresh + ' reused=' + ps.ebulletsReused);
+  const b1 = qa.getEBulletForTest();
+  qa.freeEBulletForTest(b1);
+  qa.freeEBulletForTest(b1);
+  assert(qa.poolAliasing().ebullets === 0, 'double free must not duplicate the ebullet in the pool');
+});
+
+test('the DPS window recycles its records instead of allocating one per hit', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  for (let i = 0; i < 1000; i++) qa.trackDPS(i + 1);
+  assert(qa.getDpsWindowLen() === 1000, 'window caps at 1000 entries, got ' + qa.getDpsWindowLen());
+  const oldest = qa.getDpsWindowEntry(0);
+  assert(oldest && oldest.d === 1, 'oldest record holds the first damage value');
+  // One more hit shifts the oldest record off the front; that SAME object must
+  // be refilled and re-pushed at the tail (recycled, not re-allocated).
+  qa.trackDPS(424242);
+  assert(qa.getDpsWindowLen() === 1000, 'window stays capped after overflow');
+  const newest = qa.getDpsWindowEntry(999);
+  assert(newest === oldest, 'shifted record must be recycled, not re-allocated');
+  assert(newest.d === 424242, 'recycled record carries the new damage value');
+});
+
+test('every rollDmg caller destructures immediately (shared-result contract)', () => {
+  // rollDmg returns a shared scratch record; a caller that stored it and read it
+  // after another roll would silently read the wrong damage. All call sites must
+  // destructure {d,crit} in the same statement as the call.
+  const fs = require('fs');
+  const path = require('path');
+  let calls = 0;
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'src'))){
+    if (!f.endsWith('.js')) continue;
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
+    const re = /=\s*rollDmg\s*\(/g; // call positions only (skips the definition and comment mentions)
+    let m;
+    while ((m = re.exec(src))){
+      calls++;
+      const before = src.slice(Math.max(0, m.index - 40), m.index);
+      assert(/const\s*\{\s*d\s*,\s*crit\s*\}\s*$/.test(before),
+        f + ': rollDmg call is not immediately destructured: …' + JSON.stringify(before.slice(-20)));
+    }
+  }
+  assert(calls >= 5, 'found the rollDmg call sites, got ' + calls);
+  // Dynamic: the shared record carries the rolled values for immediate reads.
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const r = win.__npQA.rollDmgForTest(25);
+  assert(r && Number.isFinite(r.d) && r.d > 0 && typeof r.crit === 'boolean', 'rollDmg returns {d>0, crit:boolean}');
+});
+
+test('buildWalls rebuilds the wall index with the arena (version tracked)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', '06-economy-shop-pools.js'), 'utf8');
+  assert(/function buildWalls\(\)\{arenaVersion\+\+;[\s\S]*?rebuildWallIndex\(\);\}/.test(src),
+    'buildWalls must rebuild the wall index');
+  // Runtime: the index version must be coherent with a live arena.
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const v = win.__npQA.wallIndexVersion();
+  assert(Number.isFinite(v) && v >= 1, 'wall index version recorded, got ' + v);
+  const walls = win.__npQA.wallsForTest();
+  // Every wall must be findable through the index: querying each wall's center
+  // must report containment (index built from the same wall list).
+  for (const w of walls){
+    const hit = win.__npQA.wallContainingPointForTest(w.x + w.w / 2, w.y + w.h / 2);
+    assert(hit, 'wall center must resolve through the index (wall ' + w.wi + ')');
+  }
+});
+
+test('the material-pity wrapper counts object-form and index-form kills alike', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const base = qa.getMaterialPityKills();
+  assert(base >= 0, 'pity counter exposed');
+  const e1 = qa.spawnEnemyForTest('grunt', 240, 240);
+  const e2 = qa.spawnEnemyForTest('grunt', 280, 240);
+  const e3 = qa.spawnEnemyForTest('grunt', 320, 240);
+  qa.killEnemyForTest(e1); // object form
+  assert(qa.getMaterialPityKills() === base + 1, 'object-form kill must advance the pity counter');
+  const e2Idx = qa.enemyIndexOfForTest(e2);
+  assert(e2Idx >= 0, 'spawned enemy is in the live list');
+  qa.killEnemyForTest(e2Idx); // index form (a different enemy than the object kills below)
+  assert(e2.dead && qa.getMaterialPityKills() === base + 2, 'index-form kill must still advance the pity counter');
+  qa.killEnemyForTest(e3);
+  qa.killEnemyForTest(e3); // double kill — must not double-count
+  assert(qa.getMaterialPityKills() === base + 3, 'a no-op kill must not advance the pity counter');
+  const stale = { x: 0, y: 0, hp: 10, dead: false, type: 'grunt', maxHp: 10 };
+  qa.killEnemyForTest(stale);
+  assert(qa.getMaterialPityKills() === base + 3, 'a stale object must not advance the pity counter');
+  assert(stale.dead === false, 'stale object stays alive');
 });
 
 // ---------------------------------------------------------------------------

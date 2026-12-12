@@ -13,6 +13,12 @@ let __npCompositionActive = false;
 let __npTransitionGameplayHold = false;
 let state='menu';
 let particles,bullets,ebullets,enemies,orbs,ghosts,slashes,shocks,floaters,walls,tracers,hazards,pickups,turrets;
+// Bumped whenever the `enemies` array is replaced or cleared. killEnemy(object)
+// uses this stamp as an O(1) membership test — exactly equivalent to the old
+// `enemies.indexOf(e)>=0` scan, because within one list version the only removals
+// are the dead-enemy sweep (those objects fail killEnemy's `e.dead` guard first)
+// and startUFOEvacuation (marks every enemy dead before clearing).
+let enemyListVersion=0;
 let bossLasers=[]; // thick boss laser beams rendered separately
 let player,cam,camShake,hitStop,spawnTimer,gameTime,waveTime,waveNum,bgPulse;
 let bossActive,bossRef,upgradeChoices,bossReward,stats,runId=0;

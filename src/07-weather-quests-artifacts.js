@@ -17,7 +17,7 @@ function weatherDamage(amount){if(!player||amount<=0)return;if(player.shield>0){
 function weatherLightningStrike(x,y){x=clamp(x,60,WORLD-60);y=clamp(y,60,WORLD-60);lightningFlash=Math.max(lightningFlash,0.75);flashScreen('#dff8ff',0.22,0.04);ring(x,y,'#8dfcff',10,145,22);burst(x,y,'#8dfcff',28,10,36);tracers.push({x1:x,y1:Math.max(0,y-700),a:PI/2,len:700,life:180,maxLife:180,col:'rgba(210,250,255,.95)',width:7});shake(11);SFX.rail();
   if(!player)return; // defensive null guard — skip damage logic without player
   if(dist2(player.x,player.y,x,y)<115*115&&player.iframe<=0)damagePlayer(16);
-  for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(dist2(e.x,e.y,x,y)<150*150){hurtEnemy(e,player.dmg*1.6,0,0,false);if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}}}}
+  for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(dist2(e.x,e.y,x,y)<150*150){hurtEnemy(e,player.dmg*1.6,0,0,false);if(e.dead||e.hp<=0)killEnemy(e);}}}
 function updateWeather(dt){
   weatherTimer-=dt*16.67;if(lightningFlash>0)lightningFlash=Math.max(0,lightningFlash-dt*0.06);
   if(selectedAdventureMap==='sahara'){

@@ -33,7 +33,7 @@ function newGame(){
   if(typeof __orientTimers!=='undefined'&&__orientTimers.length){for(const t of __orientTimers){try{clearTimeout(t);}catch(_){}}__orientTimers.length=0;}
   if(typeof _profileSaveTimer!=='undefined'&&_profileSaveTimer){try{clearTimeout(_profileSaveTimer);}catch(_){}_profileSaveTimer=0;}
   initQuestSystem();
-  particles=[];bullets=[];ebullets=[];enemies=[];orbs=[];ghosts=[];slashes=[];shocks=[];floaters=[];tracers=[];hazards=[];pickups=[];turrets=[];bossLasers=[];
+  particles=[];bullets=[];ebullets=[];enemies=[];orbs=[];ghosts=[];slashes=[];shocks=[];floaters=[];tracers=[];hazards=[];pickups=[];turrets=[];bossLasers=[];enemyListVersion++;
   // Clear object pools to avoid carrying stale references / heavy state across runs
   bulletPool.length=0;particlePool.length=0;orbPool.length=0;
   // Reset boss-skill pending pool and reroll counter for new run.

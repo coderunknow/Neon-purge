@@ -340,7 +340,18 @@ function updateCutscene(dt){cutscene.t-=dt*16.67/max(slowmo,0.01);slowmo=lerp(sl
   }}
 
 let _killDepth=0;
-function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.hp=0;stats.kills++;SFX.kill();registerComboKill();if(!player)return; // defensive null guard — skip player-dependent effects
+// Accepts the enemy object or its index in `enemies`. Callers that only held the
+// object (grid-query hits, turret targets, DoT victims) used to pay an O(n)
+// enemies.indexOf scan per kill — O(kills × enemies) on a crowded frame. The
+// object form checks membership in O(1) via the enemyListVersion stamp; see the
+// declaration in src/05 for why the stamp is exactly equivalent to indexOf>=0.
+function killEnemy(eOrIdx){
+  const byIdx=typeof eOrIdx==='number';
+  const e=byIdx?enemies[eOrIdx]:eOrIdx;
+  if(!e||e.dead)return;
+  if(byIdx){if(enemies[eOrIdx]!==e)return;}
+  else if(e._elistV!==enemyListVersion)return;
+  e.dead=true;e.hp=0;stats.kills++;SFX.kill();registerComboKill();if(!player)return; // defensive null guard — skip player-dependent effects
   const src=e.lastHitSource||'unknown';
   trackQuestEvent('kill',{source:src,elite:e.elite,miniboss:e.type==='miniboss',boss:e.type==='boss',skill:(src==='skill'||src==='turret')});
   trackDPS(e.maxHp);
@@ -361,7 +372,7 @@ function killEnemy(idx){const e=enemies[idx];if(!e||e.dead)return;e.dead=true;e.
       ce.hp-=cd;ce.flash=6;sparkLine(e.x,e.y,ce.x,ce.y,'#88ddff',6);
       floatText(ce.x,ce.y-ce.r,String(Math.round(cd)),'#88ddff',false);
       if(ce.dead||ce.hp<=0)chainKills.push(ce);}
-    for(const ck of chainKills){const ci2=enemies.indexOf(ck);if(ci2>=0)killEnemy(ci2);}
+    for(const ck of chainKills)killEnemy(ck);
     _killDepth--;}
   // Gold economy: ONLY bosses drop gold.
   let goldDrop=0;

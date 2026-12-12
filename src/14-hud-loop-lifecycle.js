@@ -873,7 +873,7 @@ function restoreRunSnapshot(snap){
   // survive a checkpoint resume, so releasing them would park live objects in the
   // pool (the overlap probe in __npPoolLiveOverlap exists to catch exactly that).
   releaseBullets(bullets);
-  enemies=[];bullets=[];ebullets=[];hazards=[];pickups=[];orbs=[];bossLasers=[];
+  enemies=[];bullets=[];ebullets=[];hazards=[];pickups=[];orbs=[];bossLasers=[];enemyListVersion++;
   turrets=reviveRunCollection(snap.turrets||[]);
   reviveAdvFlags(snap.adv);
   bossActive=false;bossRef=null;cutscene=null;slowmo=1;hitStop=0;spawnTimer=0;cam.x=player.x;cam.y=player.y;

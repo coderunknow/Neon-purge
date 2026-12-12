@@ -264,7 +264,7 @@ function __cgRevivePlayer() {
     player.iframe = 180;
   }
 
-  if (Array.isArray(ebullets)) ebullets.length = 0;
+  if (Array.isArray(ebullets)) { releaseEBullets(ebullets); ebullets.length = 0; }
   // L-HIGH-2 FIX: boss lasers use bl.life / bl._hit for lifecycle, NOT bl.active.
   // Setting bl.active=0 was a no-op; clear the array outright so no laser survives revive.
   if (Array.isArray(bossLasers)) bossLasers.length = 0;
@@ -510,7 +510,7 @@ if(__goldRewardBtn)__goldRewardBtn.onclick=()=>{
   const __spGold=document.getElementById('splash');if(__spGold)__spGold.classList.add('hide');
   syncSplashVisibility();
   // Clear combat threats so gold-revive isn't instantly re-killed by pending boss laser / enemy bullets.
-  if (Array.isArray(ebullets)) ebullets.length = 0;
+  if (Array.isArray(ebullets)) { releaseEBullets(ebullets); ebullets.length = 0; }
   if (Array.isArray(bossLasers)) bossLasers.length = 0; // L-HIGH-2 FIX: clear by value (active=0 was a no-op)
   if (window.__bossTimeouts && window.__bossTimeouts.length) {
     for (const id of window.__bossTimeouts) { try { clearTimeout(id); } catch(_) {} }
@@ -661,6 +661,39 @@ try {
       getCellInfo(){return {CELL:CELL,GRID_W:GRID_W,cells:spatialGrid.length};},
       gridQueryLen(x,y,r){return gridQuery(x,y,r).length;},
       gridQueryInto(x,y,r,out){return gridQuery(x,y,r,out);},
+      // Hot-path allocation probes. gridQueryNoOut returns the SHARED pooled
+      // buffer (read-only observation: tests must not keep long-lived
+      // references to it). gridQueryAllocCount is the number of queries that
+      // ran with the pool exhausted — 0 in normal play; a non-zero value means
+      // a caller holds a query result across more than 16 nested queries.
+      gridQueryNoOut(x,y,r){return gridQuery(x,y,r);},
+      gridQueryAllocCount(){return typeof __npQueryAllocs==='number'?__npQueryAllocs:-1;},
+      // Wall index parity probes: the indexed wall queries must agree with a
+      // brute-force scan over `walls` (the test keeps its own reference copy).
+      wallsForTest(){return (walls||[]).map(function(w,i){return {x:w.x,y:w.y,w:w.w,h:w.h,wi:i};});},
+      ptInWallForTest(x,y){return ptInWall(x,y);},
+      circleVsWallsForTest(x,y,r){const c=circleVsWalls(x,y,r,false);return {x:c.x,y:c.y};},
+      wallContainingPointForTest(x,y){const w=wallContainingPoint(x,y);return w?{x:w.x,y:w.y,w:w.w,h:w.h,wi:w._wi}:null;},
+      wallIndexVersion(){return wallIndexVersion;},
+      // O(1) kill path and its membership stamp, for regression tests.
+      killEnemyForTest(eOrIdx){if(typeof killEnemy!=='function')return false;killEnemy(eOrIdx);return true;},
+      enemyListVersionForTest(){return enemyListVersion;},
+      getKillCountForTest(){return stats&&Number.isFinite(stats.kills)?stats.kills:-1;},
+      // Material-pity counter (wrapped killEnemy path) — regression coverage for
+      // the object-form kill path.
+      getMaterialPityKills(){return typeof __npMaterialPityKills==='number'?__npMaterialPityKills:-1;},
+      enemyIndexOfForTest(e){return enemies?enemies.indexOf(e):-1;},
+      // Ghost/ebullet pool probes (reuse counters are in poolStats()).
+      spawnGhostForTest(col){if(typeof spawnPlayerGhost!=='function')return null;return spawnPlayerGhost(col||'#1fb6c9');},
+      ghostCount(){return ghosts?ghosts.length:0;},
+      getGhostForTest(){return typeof getGhost==='function'?getGhost():null;},
+      freeGhostForTest(g){if(typeof freeGhost!=='function')return;freeGhost(g);},
+      enemyShotForTest(x,y,a,spd,dmg,col,r){if(typeof enemyShot!=='function')return false;enemyShot(x,y,a,spd,dmg,col,r);return true;},
+      getEBulletsLen(){return ebullets?ebullets.length:0;},
+      getEBulletForTest(){return typeof getEBullet==='function'?getEBullet():null;},
+      freeEBulletForTest(b){if(typeof freeEBullet!=='function')return;freeEBullet(b);},
+      releaseEBulletsForTest(){if(typeof releaseEBullets!=='function')return;releaseEBullets(ebullets);ebullets.length=0;},
+      rollDmgForTest(base){if(typeof rollDmg!=='function')return null;const{d,crit}=rollDmg(base);return {d,crit};},
       nearestEnemyForTest(x,y,exclude,radius){return nearestEnemy(x,y,exclude,radius);},
       spawnEnemyForTest(type,x,y){const e=spawnAt(type,x,y);if(e){e.spawnT=0;rebuildEnemyGrid();}return e;},
       tickParasiticMagnetForTest(dt){if(typeof updateParasiticMagnet==='function')updateParasiticMagnet(dt);},
