@@ -314,6 +314,22 @@ function circleVsWalls(x,y,r,pass){
     const cx=clamp(px,w.x,w.x+w.w),cy=clamp(py,w.y,w.y+w.h);const dx=px-cx,dy=py-cy,d2=dx*dx+dy*dy;
     if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;px+=dx/d*push;py+=dy/d*push;}
   }
+  if(px!==x||py!==y){
+    // A wall pushed the circle. The push can carry it into a cell the index
+    // query never saw (the index only covered the pre-push bounds), and the
+    // sequential per-wall resolution is order-dependent — so re-run the
+    // original full ordered scan over every wall from the unmodified input.
+    // This branch is the bit-exact reference algorithm; the indexed pass above
+    // is only ever an accelerator for the no-contact case, which returns the
+    // input unchanged (exactly what a scan over walls with no overlaps yields).
+    px=x;py=y;
+    for(let wi=0;wi<walls.length;wi++){const w=walls[wi];
+      const inside=px>w.x&&px<w.x+w.w&&py>w.y&&py<w.y+w.h;
+      if(inside){const ld=px-w.x,rd=w.x+w.w-px,td=py-w.y,bd=w.y+w.h-py;const m=Math.min(ld,rd,td,bd);if(m===ld)px=w.x-r-1;else if(m===rd)px=w.x+w.w+r+1;else if(m===td)py=w.y-r-1;else py=w.y+w.h+r+1;continue;}
+      const cx=clamp(px,w.x,w.x+w.w),cy=clamp(py,w.y,w.y+w.h);const dx=px-cx,dy=py-cy,d2=dx*dx+dy*dy;
+      if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;px+=dx/d*push;py+=dy/d*push;}
+    }
+  }
   __npCircWallOut.x=px;__npCircWallOut.y=py;return __npCircWallOut;
 }
 function ptInWall(x,y){

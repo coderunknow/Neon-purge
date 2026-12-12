@@ -679,6 +679,9 @@ try {
       killEnemyForTest(eOrIdx){if(typeof killEnemy!=='function')return false;killEnemy(eOrIdx);return true;},
       enemyListVersionForTest(){return enemyListVersion;},
       getKillCountForTest(){return stats&&Number.isFinite(stats.kills)?stats.kills:-1;},
+      // Material-pity counter (wrapped killEnemy path) — regression coverage for
+      // the object-form kill path.
+      getMaterialPityKills(){return typeof __npMaterialPityKills==='number'?__npMaterialPityKills:-1;},
       enemyIndexOfForTest(e){return enemies?enemies.indexOf(e):-1;},
       // Ghost/ebullet pool probes (reuse counters are in poolStats()).
       spawnGhostForTest(col){if(typeof spawnPlayerGhost!=='function')return null;return spawnPlayerGhost(col||'#1fb6c9');},

@@ -4,6 +4,14 @@ const NEAREST_ENEMY_RADIUS=1200;
 // allocating one candidate list per enemy/projectile/frame.
 const __npEnemySeparationNeighbors=[];
 const __npNearestEnemyNeighbors=[];
+// Dedicated buffers for update loops that CONSUME a query result while issuing
+// further queries (killEnemy chains, rocket blasts, damagePlayer's thorns/aegis
+// scans). The shared query pool rotates one slot per query — sequential queries
+// inside such a loop can wrap onto the buffer the loop is iterating — so these
+// loops must never draw from the pool. Each site issues at most one query per
+// frame, so one array per site cannot alias with itself.
+const __npOrbitalNeighbors=[],__npDashNeighbors=[],__npRushNeighbors=[],__npLaserNeighbors=[];
+const __npHazardNeighbors=[],__npBulletNeighbors=[],__npBlackholeNeighbors=[],__npThornNeighbors=[],__npAegisNeighbors=[];
 function startSmoothPushOut(){
   const r=player.r;let insideWall=wallContainingPoint(player.x,player.y);
   if(!insideWall)return;
@@ -176,7 +184,7 @@ function update(dt){
         const oa=player.orbitalAngle+oi/player.orbitalShields*TAU;
         const ox=player.x+cos(oa)*55,oy=player.y+sin(oa)*55;
         // Orbital shields damage enemies (spatial grid)
-        const nearby=gridQuery(ox,oy,180);for(const e of nearby){if(e.dive&&e.under)continue;
+        const nearby=gridQuery(ox,oy,180,__npOrbitalNeighbors);for(const e of nearby){if(e.dive&&e.under)continue;
           if(dist2(ox,oy,e.x,e.y)<(12+e.r)**2){hurtEnemy(e,player.dmg*0.4,0,0,false,'skill');
             if(e.dead||e.hp<=0)killEnemy(e);}}
         // Block enemy bullets
@@ -204,7 +212,7 @@ function update(dt){
 
   const moving=(mx||my);player.lastMoveMag=Math.min(1,Math.hypot(mx,my));
   // Dash damage (spatial grid)
-  if(player.dashTime>0&&player.dashDmg){const nearby=gridQuery(player.x,player.y,100);for(const e of nearby){if(e.dive&&e.under)continue;
+  if(player.dashTime>0&&player.dashDmg){const nearby=gridQuery(player.x,player.y,100,__npDashNeighbors);for(const e of nearby){if(e.dive&&e.under)continue;
     if(dist2(e.x,e.y,player.x,player.y)<(player.r+e.r+15)**2){hurtEnemy(e,player.dmg*0.8,0,0,false,'dash');trackQuestEvent('dash',{hit:true});
       if(e.dead||e.hp<=0)killEnemy(e);}}}
   if(GFX>=1&&ghosts.length<CAP_GHOSTS&&(player.dashTime>0||ph.active>0||tf.active>0||(moving&&Math.random()<0.6))) {
@@ -235,10 +243,10 @@ function update(dt){
   player.angle=Math.atan2(aimY-player.y,aimX-player.x);
   if(player.iframe>0)player.iframe-=dt;if(player.dmgFlash>0)player.dmgFlash-=dt;if(player.swingAnim>0)player.swingAnim-=dt*0.09;
 
-  if(ph.active>0){const nearby=gridQuery(player.x,player.y,80);for(const e of nearby){if(e.dive&&e.under)continue;if(dist2(e.x,e.y,player.x,player.y)<(player.r+e.r+10)**2){hurtEnemy(e,player.dmg*0.6,0,0,false,'skill');
+  if(ph.active>0){const nearby=gridQuery(player.x,player.y,80,__npRushNeighbors);for(const e of nearby){if(e.dive&&e.under)continue;if(dist2(e.x,e.y,player.x,player.y)<(player.r+e.r+10)**2){hurtEnemy(e,player.dmg*0.6,0,0,false,'skill');
       if(e.dead||e.hp<=0)killEnemy(e);}}
     if(player.ult==='swarm'&&Math.random()<0.4){const a=rand(0,TAU);const b=getBullet();b.x=player.x;b.y=player.y;b.vx=Math.cos(a)*6;b.vy=Math.sin(a)*6;b.r=6;b.dmg=player.dmg*1.5;b.life=120;b.maxLife=120;b.tx=b.x;b.ty=b.y;b.pierce=2;b.bounce=0;b.hit=b.hit||new Set();b.hit.clear();b.trail=b.trail||[];b.trail.length=0;b.homing=true;b.col='#16c98a';b.explosive=false;bullets.push(b);}}
-  if(player.ult==='laser'&&tf.active>0){if(Math.floor(tf.active/120)!==player._olTick){player._olTick=Math.floor(tf.active/120);const a=player.angle,len=900,ox=player.x+cos(a)*18,oy=player.y+sin(a)*18;tracers.push({x1:ox,y1:oy,a,len,life:140,maxLife:140,col:'rgba(255,59,107,0.9)',width:6});sparkLine(ox,oy,ox+cos(a)*420,oy+sin(a)*420,'#ff3b6b',12);SFX.rail();shake(4);const nearby=gridQuery(player.x,player.y,900);for(const e of nearby){const ea=Math.atan2(e.y-player.y,e.x-player.x);let da=Math.abs((ea-a)%TAU);if(da>Math.PI)da=TAU-da;if(da<0.12){hurtEnemy(e,player.dmg*1.2,Math.cos(a)*6,Math.sin(a)*6,false);if(e.dead||e.hp<=0)killEnemy(e);}}}}
+  if(player.ult==='laser'&&tf.active>0){if(Math.floor(tf.active/120)!==player._olTick){player._olTick=Math.floor(tf.active/120);const a=player.angle,len=900,ox=player.x+cos(a)*18,oy=player.y+sin(a)*18;tracers.push({x1:ox,y1:oy,a,len,life:140,maxLife:140,col:'rgba(255,59,107,0.9)',width:6});sparkLine(ox,oy,ox+cos(a)*420,oy+sin(a)*420,'#ff3b6b',12);SFX.rail();shake(4);const nearby=gridQuery(player.x,player.y,900,__npLaserNeighbors);for(const e of nearby){const ea=Math.atan2(e.y-player.y,e.x-player.x);let da=Math.abs((ea-a)%TAU);if(da>Math.PI)da=TAU-da;if(da<0.12){hurtEnemy(e,player.dmg*1.2,Math.cos(a)*6,Math.sin(a)*6,false);if(e.dead||e.hp<=0)killEnemy(e);}}}}
 
   // P-HIGH-3 FIX: removed the first rebuildEnemyGrid() call. The grid built at the
   // end of the previous frame is still valid for bullet collision queries this frame
@@ -262,7 +270,7 @@ function update(dt){
       if(h.type==='fire')damagePlayer(0.3*dt);
       else if(h.type==='electric'){damagePlayer(0.5*dt);player.slowTimer=1500;}// slow
     }
-    const nearby=gridQuery(h.x,h.y,h.r+70);for(const e of nearby){if(dist2(e.x,e.y,h.x,h.y)<h.r**2){
+    const nearby=gridQuery(h.x,h.y,h.r+70,__npHazardNeighbors);for(const e of nearby){if(dist2(e.x,e.y,h.x,h.y)<h.r**2){
       e.hp-=0.2*dt;if(e.dead||e.hp<=0){e.lastHitSource='weather';killEnemy(e);}}}}
 
   // Pickup collection
@@ -312,7 +320,7 @@ function update(dt){
       const segLen=hypot(b.x-prevX,b.y-prevY);
       const _mx=(b.x+prevX)*0.5,_my=(b.y+prevY)*0.5;
       const _qr=segLen*0.5+80+b.r; 
-      const _nearby=gridQuery(_mx,_my,_qr);
+      const _nearby=gridQuery(_mx,_my,_qr,__npBulletNeighbors);
       
       for(let j=_nearby.length-1;j>=0;j--){
         const e=_nearby[j];
@@ -473,7 +481,7 @@ function update(dt){
   rebuildEnemyGrid();
   updateTurrets(dt);
   if(player.ult==='blackhole'&&player.skills[1].t>player.skills[1].cd-1500){let nc=player._novaCenter;if(!nc){nc=__npNovaScratch;nc.x=player.x;nc.y=player.y;}
-    const nearby=gridQuery(nc.x,nc.y,900);const doTick=Math.floor(gameTime/200)!==player._bhTick;if(doTick)player._bhTick=Math.floor(gameTime/200);for(const e of nearby){if(e.dive&&e.under)continue;const a=Math.atan2(nc.y-e.y,nc.x-e.x);e.x+=Math.cos(a)*3.5*dt;e.y+=Math.sin(a)*3.5*dt;e.kx+=Math.cos(a)*1.5;e.ky+=Math.sin(a)*1.5;if(doTick){hurtEnemy(e,player.dmg*0.6,0,0,false,'skill');if(e.dead||e.hp<=0)killEnemy(e);}}}
+    const nearby=gridQuery(nc.x,nc.y,900,__npBlackholeNeighbors);const doTick=Math.floor(gameTime/200)!==player._bhTick;if(doTick)player._bhTick=Math.floor(gameTime/200);for(const e of nearby){if(e.dive&&e.under)continue;const a=Math.atan2(nc.y-e.y,nc.x-e.x);e.x+=Math.cos(a)*3.5*dt;e.y+=Math.sin(a)*3.5*dt;e.kx+=Math.cos(a)*1.5;e.ky+=Math.sin(a)*1.5;if(doTick){hurtEnemy(e,player.dmg*0.6,0,0,false,'skill');if(e.dead||e.hp<=0)killEnemy(e);}}}
 
   for(let i=orbs.length-1;i>=0;i--){const o=orbs[i];const d2r=dist2(o.x,o.y,player.x,player.y);
     if(player.autoCollect||d2r<player.magnetRange**2){const a=Math.atan2(player.y-o.y,player.x-o.x);const pull=d2r>0.01?clamp(9000/d2r,0.3,9):9;o.x+=Math.cos(a)*pull*2*dt;o.y+=Math.sin(a)*pull*2*dt;}
@@ -514,14 +522,14 @@ function damagePlayer(dmg){if(!player)return;if(player.armor > 0 && dmg >= 3) { 
   flashScreen('#c0003c',0.2,0.025);
   // Thorns damage — mark for deferred kill, no recursion (spatial grid)
   if(player.thorns>0){const thornDmg=dmg*player.thorns;let thornTarget=null;
-    const nearby=gridQuery(player.x,player.y,100);for(const e of nearby){if(e.dive&&e.under)continue;if(dist2(e.x,e.y,player.x,player.y)<(e.r+player.r+30)**2){
+    const nearby=gridQuery(player.x,player.y,100,__npThornNeighbors);for(const e of nearby){if(e.dive&&e.under)continue;if(dist2(e.x,e.y,player.x,player.y)<(e.r+player.r+30)**2){
       e.hp-=thornDmg;e.flash=6;burst(e.x,e.y,'#ff4488',4,3,12);
       if(e.dead||e.hp<=0)thornTarget=e;break;}}
     if(thornTarget)killEnemy(thornTarget);}
   if(player.reflectiveAegis>0&&dmg>0){
     const level=player.reflectiveAegis;
     const radius=120+level*14;
-    const nearby=gridQuery(player.x,player.y,radius);
+    const nearby=gridQuery(player.x,player.y,radius,__npAegisNeighbors);
     let refTarget=null,bd=radius*radius;
     for(const e of nearby){
       if(!e||e.dead||e.hp<=0||(e.dive&&e.under)) continue;

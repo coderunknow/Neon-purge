@@ -508,10 +508,16 @@ fireGun=function(){
   burst(player.x+Math.cos(aimA)*20,player.y+Math.sin(aimA)*20,ricochetActive?'#ffd000':'#1fb6c9',5,4,12);shake(3);
 };
 const __npOriginalKillEnemy=killEnemy;
-killEnemy=function(idx){
-  const e=enemies&&enemies[idx];
-  const wasPresent=!!e;
-  __npOriginalKillEnemy(idx);
+killEnemy=function(eOrIdx){
+  // killEnemy accepts an index or (since the O(1) kill path) the enemy object;
+  // resolve both. The pity counter increments only when a live enemy from the
+  // current list actually transitions to dead: the object form checks the
+  // enemyListVersion stamp (same membership rule as killEnemy itself), and an
+  // enemy that was already dead must not count twice.
+  const byIdx=typeof eOrIdx==='number';
+  const e=byIdx?(enemies&&enemies[eOrIdx]):eOrIdx;
+  const wasPresent=!!e&&!e.dead&&(byIdx||e._elistV===enemyListVersion);
+  __npOriginalKillEnemy(eOrIdx);
   if(wasPresent){
     __npMaterialPityKills++;
     if(__npMaterialPityKills>=__npMaterialPityKillThreshold){

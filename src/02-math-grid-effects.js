@@ -30,13 +30,14 @@ let __npQueryCursor=0;
 // the pool and a caller is holding results longer than the contract allows).
 let __npQueryAllocs=0;
 function gridQuery(x,y,r,out){
-  // Pool invariant: a returned buffer is only valid while fewer than
-  // __NP_QUERY_BUFS other queries are still being consumed. Audited call sites
-  // consume results synchronously and nest at most 4 deep (bullet hit loop →
-  // killEnemy chain → nested chain / rocket blast), so the round-robin cursor
-  // never wraps onto a buffer a caller still holds. A caller that needs to hold
-  // a result across arbitrary work must pass its own `out` array (nearestEnemy,
-  // enemy separation and turret targeting already do).
+  // Pool invariant: a returned buffer is valid only until the pool cursor wraps
+  // back to it — i.e. until 16 MORE queries have run, NESTED or SEQUENTIAL,
+  // while the caller still consumes the result. Loops that consume a result
+  // while issuing further queries (killEnemy chains, rocket blasts,
+  // damagePlayer's thorns/aegis scans) can easily exceed that with sequential
+  // queries alone, so every such loop passes its own dedicated `out` array
+  // (see the __np*Neighbors buffers in src/10 and src/11). Short synchronous
+  // consumers (bool checks, immediate scans) use the pool.
   let result=out;
   if(!result){
     result=__npQueryBufs[__npQueryCursor];

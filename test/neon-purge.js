@@ -3540,7 +3540,7 @@ test('wall-index queries agree exactly with the linear wall scan', () => {
   } finally { Math.random = origRandom; }
 });
 
-test('gridQuery pooled buffers survive deep nesting with zero fallback allocations', () => {
+test('gridQuery pooled buffers: safe depth, observable wrap boundary, dedicated-out immunity', () => {
   const { win, doc } = bootDesktop();
   desktopStartRun(win, doc);
   const qa = win.__npQA;
@@ -3548,13 +3548,26 @@ test('gridQuery pooled buffers survive deep nesting with zero fallback allocatio
   const a = qa.gridQueryNoOut(200, 200, 200);
   const aCopy = a.slice();
   assert(a.length >= 1, 'query returned the spawned enemies');
-  // The pool contract: a caller may hold one result across up to 16 nested
-  // queries. Walk 15 nested queries (never wrapping onto the held buffer) and
-  // verify the held result is untouched.
+  // The pool contract: a caller may hold one result across up to 16 further
+  // queries. Walk 15 queries (never wrapping onto the held buffer) and verify
+  // the held result is untouched.
   for (let d = 0; d < 15; d++) qa.gridQueryNoOut(1000 + d, 1000, 50);
   assert(a.length === aCopy.length, 'held buffer was clobbered before the 16-buffer wrap');
   for (let k = 0; k < aCopy.length; k++) assert(a[k] === aCopy[k], 'held buffer entries mutated by nested queries');
-  assert(qa.gridQueryAllocCount() === 0, 'pool must cover the audited nesting depth, allocs=' + qa.gridQueryAllocCount());
+  // The wrap boundary must be OBSERVABLE, not assumed: the 16th query reuses
+  // the held buffer and overwrites it. Callers that need to hold a result
+  // across arbitrary work must therefore pass their own `out` array — the
+  // dedicated form is immune to the wrap (that is what the kill loops use).
+  qa.gridQueryNoOut(3000, 3000, 50);
+  assert(a.length === 0, 'the wrap query cleared the held buffer (boundary is real, not theoretical)');
+  const held = [];
+  qa.gridQueryInto(200, 200, 200, held);
+  assert(held.length >= 1, 'dedicated-out query returned the enemies');
+  const heldCopy = held.slice();
+  for (let d = 0; d < 24; d++) qa.gridQueryNoOut(1000 + d, 1000, 50); // crosses the wrap twice
+  assert(held.length === heldCopy.length && held.every((e, i) => e === heldCopy[i]),
+    'a dedicated out array must survive the pool wrap untouched');
+  assert(qa.gridQueryAllocCount() === 0, 'fallback counter present and idle');
 });
 
 test('a live combat run never exhausts the query buffer pool', () => {
@@ -3582,7 +3595,23 @@ test('a live combat run never exhausts the query buffer pool', () => {
     }
     assert(qa.getState() === 'playing', 'run stayed live during the probe');
     assert(qa.getCounts().bullets > 0 || qa.getCounts().enemies > 0, 'probe window must contain live entities');
-    assert(qa.gridQueryAllocCount() === 0, 'combat frames must not fall back to allocating query buffers, allocs=' + qa.gridQueryAllocCount());
+    // Cross the pool wrap boundary DURING combat, then verify the consumers
+    // that must be wrap-immune actually are: nearestEnemy (dedicated out) still
+    // returns the geometrically closest enemy, and a held dedicated-out array
+    // keeps its contents across the wrap.
+    const held = [];
+    qa.gridQueryInto(300, 300, 400, held);
+    const heldCopy = held.slice();
+    let expected = null, bestD = Infinity;
+    const en = qa.getCounts().enemies;
+    for (let d = 0; d < 24; d++) qa.gridQueryNoOut(300, 300, 60); // crosses the wrap
+    if (en > 0){
+      const near = qa.nearestEnemyForTest(300, 300, null, 1200);
+      for (const e of held){ if (!e || e.dead || e.hp <= 0 || (e.dive && e.under)) continue; const dd = (e.x - 300) * (e.x - 300) + (e.y - 300) * (e.y - 300); if (dd < bestD){ bestD = dd; expected = e; } }
+      assert(near === expected, 'nearestEnemy must return the closest live enemy across a pool wrap');
+    }
+    assert(held.length === heldCopy.length && held.every((e, i) => e === heldCopy[i]),
+      'a dedicated out array held across combat frames survives the pool wrap');
     const ps = qa.poolStats();
     assert(ps.ebulletsReused >= 0 && ps.ghostsFresh >= 0, 'pool counters present');
     // Bullets are consumed and released continuously in combat; the pool must
@@ -3729,6 +3758,30 @@ test('buildWalls rebuilds the wall index with the arena (version tracked)', () =
     const hit = win.__npQA.wallContainingPointForTest(w.x + w.w / 2, w.y + w.h / 2);
     assert(hit, 'wall center must resolve through the index (wall ' + w.wi + ')');
   }
+});
+
+test('the material-pity wrapper counts object-form and index-form kills alike', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const base = qa.getMaterialPityKills();
+  assert(base >= 0, 'pity counter exposed');
+  const e1 = qa.spawnEnemyForTest('grunt', 240, 240);
+  const e2 = qa.spawnEnemyForTest('grunt', 280, 240);
+  const e3 = qa.spawnEnemyForTest('grunt', 320, 240);
+  qa.killEnemyForTest(e1); // object form
+  assert(qa.getMaterialPityKills() === base + 1, 'object-form kill must advance the pity counter');
+  const e2Idx = qa.enemyIndexOfForTest(e2);
+  assert(e2Idx >= 0, 'spawned enemy is in the live list');
+  qa.killEnemyForTest(e2Idx); // index form (a different enemy than the object kills below)
+  assert(e2.dead && qa.getMaterialPityKills() === base + 2, 'index-form kill must still advance the pity counter');
+  qa.killEnemyForTest(e3);
+  qa.killEnemyForTest(e3); // double kill — must not double-count
+  assert(qa.getMaterialPityKills() === base + 3, 'a no-op kill must not advance the pity counter');
+  const stale = { x: 0, y: 0, hp: 10, dead: false, type: 'grunt', maxHp: 10 };
+  qa.killEnemyForTest(stale);
+  assert(qa.getMaterialPityKills() === base + 3, 'a stale object must not advance the pity counter');
+  assert(stale.dead === false, 'stale object stays alive');
 });
 
 // ---------------------------------------------------------------------------

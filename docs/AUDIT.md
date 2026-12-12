@@ -353,3 +353,26 @@ benchmark gate, build, version). Paired A/B: heap growth per cycle −2.372 MB
 (12/15 pairs, p=0.035) — the only metric outside noise; all timing metrics inside the
 ±12 % jsdom A/A floor and reported as inconclusive with adverse medians retained. The
 8 new guards fail on the frozen pre-change bundle and pass on the candidate.
+
+## 3k. Review round on PR #11 — four verified findings, fixed and re-measured (2026-12-11 UTC)
+
+CodeRabbit reviewed the hot-path PR (four findings; all verified against the code
+before fixing):
+
+| # | Severity | Finding | Resolution |
+|---|---|---|---|
+| 1 | Major | The query-buffer pool rotates one slot per query; a loop that consumes a result while issuing SEQUENTIAL queries (nova killing 16+ enemies → 16+ chain queries) wraps onto the buffer it is iterating. The original invariant only counted nesting depth. | Every update loop that re-queries during consumption passes a dedicated `out` array (bullet substeps, orbital/dash/rush/laser/hazard/blackhole/thorns/aegis, blast/sword/nova/freeze); the contract comment states the correct bound (16 further queries, nested or sequential). |
+| 2 | Minor | Indexed `circleVsWalls` queried only the pre-push bounds; a push can carry the circle into a cell the index never saw (reviewer's A/B-wall example), so a later wall was skipped. | Any push triggers a re-run of the original full ordered scan from the unmodified input — bit-exact by construction; the indexed pass remains the accelerator for the no-contact case. |
+| 3 | Minor | The pool tests relied on `gridQueryAllocCount()`, which cannot see a wrap (all 16 slots are pre-initialised, so the fallback never fires). | The wrap is now an observable assertion: the 16th query clears a held buffer, a dedicated `out` array survives 24 queries across the wrap, and a combat probe crosses the wrap and verifies `nearestEnemy` target processing. |
+| 4 | Minor (outside diff) | The material-pity wrapper resolved every `killEnemy` argument as an index, so object-form kills never advanced `__npMaterialPityKills`. | Both forms resolved without a scan; the counter advances only on an accepted live→dead transition (double-kills and stale objects excluded). Regression test added; QA exposes the counter. |
+
+Re-measurement after the fixes: third interleaved 15-pair A/B all-noise (combat mean
+medians −1.5%/−7.0%/−1.1% across the three runs; menu mean swung +11.9% then −11.5%
+with identical code, and the same-source A/A control `benchmarks/aa-menu-control-4b5e55d2.json`
+swings the same magnitude — machine noise, both runs retained). The direct in-bundle
+census on the frozen pre-change bundle (counter patched into its own `gridQuery`)
+measures 55,375/54,159 query allocations per 420-frame probe vs 0/0 on the candidate;
+the final candidate's combat loop issues zero pooled queries (all loop sites use
+dedicated buffers). Suite: 116/116 local, mutation evidence 9 guards failing on the
+frozen pre-change bundle. CI green on PR #11 (lint/smoke/unit + six Playwright
+projects), Vercel preview green, CodeRabbit check pass.

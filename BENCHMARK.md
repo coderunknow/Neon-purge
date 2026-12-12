@@ -1199,21 +1199,23 @@ allocation and complexity claims rest on exact counters, not wall clock.
 
 ### Exact allocation census (420-frame seeded combat probe, XORSHIFT seed 20261210)
 
-The probe fires every frame, spawns ghosts and enemy bullets, and reads the runtime
-counters. The baseline path cannot count its own allocations (the counters do not
-exist pre-change), so the candidate bundle was re-patched with the query-buffer pool
-disabled (`__NP_QUERY_BUFS 16→0`, `/tmp/probe-zero-bufs.html`): that arm runs the
-**identical call sites and workload** and takes the fallback branch for every
-out-less `gridQuery` — i.e. it counts exactly the arrays the pre-change code
-allocated there.
+The pre-change bundle cannot count its own allocations, so a counter was patched
+into the FROZEN baseline's own `gridQuery` fallback (`out||[]` — one-line edit,
+`/tmp/probe-baseline-counted.html`) and measured directly on the baseline's own
+code path. Both arms run the identical probe: fire every frame, natural spawns,
+420 frames.
 
-| Counter | Baseline call path | Candidate | Note |
+| Counter | Baseline (`3f6426c`, counted in-bundle) | Candidate | Note |
 |---|---:|---:|---|
-| `gridQuery` fallback allocations | 56,000 / 19,940 / 55,964 (3 runs) | **0 / 0 / 0** (3 runs) | ≈90–133 arrays per frame eliminated; run-to-run spread is workload variance, the candidate is 0 in every run |
-| Bullet pool | 133 fresh / 287 reused | same | unchanged pooling, no aliasing |
-| Ghost pool | — | 80 fresh / 200 reused (280 spawns) | new pool; ≈71 % of ghost records never allocated |
-| Enemy-bullet pool | — | ~128 fresh / ~152 reused (280 shots) | new pool; ≈54 % reused in-probe, ~100 % in steady state |
+| `gridQuery` fallback allocations | **55,375 / 54,159** (2 runs) | **0 / 0** (2 runs) | ≈130 arrays per frame eliminated; spread is workload variance, the candidate is 0 in every run |
+| Bullet pool | 137 fresh / 283 reused | 99–133 fresh / 287–321 reused | unchanged pooling, no aliasing |
+| Ghost pool (QA-driven spawns) | — | 80 fresh / 200 reused (280 spawns) | new pool; ≈71% of ghost records never allocated |
+| Enemy-bullet pool (QA-driven shots) | — | ~120–128 fresh / ~152–172 reused (280 shots) | new pool; ~100% reuse in steady state |
 | Pool aliasing / live overlap | — | **0 / 0** (all six pools) | `__npPoolAliasing`, `__npPoolLiveOverlap` |
+
+After the review round (below) every per-frame loop site passes a dedicated
+buffer, so the candidate's combat loop issues **zero** pooled queries at all; the
+pool now serves only cold/event paths.
 
 Complexity fixes with exact-order parity proofs (differential test sweeps 800
 random points per arena against the original linear algorithm, bit-for-bit):
@@ -1222,7 +1224,10 @@ random points per arena against the original linear algorithm, bit-for-bit):
   `startSmoothPushOut`: O(walls) per query → O(cells touched) via a wall cell
   index rebuilt only in `buildWalls()` (`arenaVersion`-stamped). A busy frame ran
   ~15k wall-rect checks (every bullet substep × walls, every ebullet × walls,
-  every enemy × walls); the index removes the per-wall scans.
+  every enemy × walls); the index removes the per-wall scans. When a wall PUSHES
+  the circle, `circleVsWalls` re-runs the original full ordered scan from the
+  unmodified input — the push can reach cells the pre-push index never saw, so
+  the fallback keeps the result bit-exact by construction.
 - `enemies.indexOf(e)` per kill (17 call sites) → O(1) `killEnemy(object)` with an
   `enemyListVersion` stamp that is provably equivalent to the `indexOf>=0` scan.
 - DOM churn (2.03 ops/frame) and canvas ops (combat total 817.411) are **exactly
@@ -1246,6 +1251,63 @@ guards FAIL (107/115 pass). On the candidate: 115/115 pass. The guards cover the
 wall-index parity, query-pool depth/allocations, `killEnemy` object semantics,
 ghost/ebullet pool integrity, DPS-window recycling, the `rollDmg` shared-result
 contract, and the wall-index rebuild.
+
+### Review round (CodeRabbit on PR #11) — fixes and re-measurement
+
+Four findings, all verified and fixed:
+
+1. **Major — pooled results can wrap during a kill loop.** The pool cursor
+   advances on SEQUENTIAL queries too, not just nested ones: a nova cast killing
+   16+ enemies issues 16+ chain queries while still iterating its result array.
+   Fix: every update loop that consumes a query result while issuing further
+   queries (bullet substeps, orbital/dash/rush/laser/hazard/blackhole/thorns/
+   aegis, blast/sword/nova/freeze) now passes a dedicated `out` array; the
+   pool serves only short synchronous consumers. The invariant comment states
+   the real contract (16 further queries, nested or sequential).
+2. **Minor — walls reached after a push could be skipped** by the indexed
+   `circleVsWalls` (pre-push bounds). Fix: exact fallback re-scan on any push
+   (above).
+3. **Minor — the pool tests leaned on the fallback counter**, which cannot see
+   a wrap (all slots are pre-initialised). Fix: the wrap boundary is now an
+   observable assertion — the 16th query provably clears a held buffer, a
+   dedicated `out` array survives 24 queries across the wrap, and a combat probe
+   crosses the wrap and verifies `nearestEnemy` still returns the correct target.
+4. **Minor (outside diff) — the material-pity wrapper** treated every
+   `killEnemy` argument as an index, so object-form kills stopped advancing the
+   pity counter. Fix: both forms resolved without a scan; the counter advances
+   only on an accepted live→dead transition (double-kills and stale objects no
+   longer count). Regression test added.
+
+Re-measured after the fixes (third interleaved 15-pair A/B,
+`benchmarks/ab-4b5e55d2-alloc.json`): all timing metrics within noise. The menu
+mean moved +11.9% (p=0.035) in the second run and **−11.5% in the third** with
+identical code, and a same-source candidate-vs-candidate A/A control
+(`benchmarks/aa-menu-control-4b5e55d2.json`) swings the same magnitude — the
+menu path executes none of the changed functions, so the metric is machine
+noise; both runs are retained. Combat mean medians across the three runs:
+−1.5% / −7.0% / −1.1% — consistently ≤ 0 but never clearly significant, so no
+frame-time claim is made. The allocation and complexity claims rest on the exact
+counters above, not wall clock.
+
+### Bugs the new differential test caught during this pass
+
+1. Intrusive per-cell chains shared one `_wnext` across the multiple cells a wall
+   is registered in; the last insertion truncated the chains of earlier cells, so
+   some walls became unfindable (ptInWall false negatives at the borders).
+2. Dropping the order-restore sort changed the wall-processing order for
+   overlapping walls, shifting `circleVsWalls` results by up to ~24 px (the
+   sequential resolution is order-dependent). Both were caught by the parity test
+   on random arenas before push; the final implementation uses flat per-cell
+   lists + `_wi` insertion sort and is bit-for-bit equal to the linear scan.
+
+### Mutation evidence
+
+`node test/neon-purge.js /tmp/baseline-3f6426c.html` (pre-change bundle): the 9 new
+guards FAIL (107/116 pass). On the candidate: 116/116 pass. The guards cover the
+wall-index parity, query-pool depth + observable wrap boundary + dedicated-out
+immunity, live-combat wrap crossing, `killEnemy` object semantics, ghost/ebullet
+pool integrity, DPS-window recycling, the `rollDmg` shared-result contract, the
+wall-index rebuild coherence, and the material-pity counter for both kill forms.
 
 ### Honest scope
 
