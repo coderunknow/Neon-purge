@@ -1,4 +1,25 @@
-function startBossWave(encounter){const thisRun=runId;const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
+// Can a boss take a slot THIS frame? spawnAt refuses at CAP_ENEMIES but reclaims corpses,
+// so a full list is still fine when it holds dead enemies. This is a PRE-CHECK only: the
+// 1400 ms warning can outlive it, which is why the spawn callback re-tests the result.
+function __npBossSlotAvailable(){
+  if(!Array.isArray(enemies))return true;
+  if(enemies.length<CAP_ENEMIES)return true;
+  for(let i=0;i<enemies.length;i++)if(enemies[i]&&enemies[i].dead)return true;
+  return false;
+}
+function __npRearmBossEncounter(encounter){
+  if(encounter===1)window.__advBoss1Spawned=false;
+  else if(encounter===2)window.__advBoss2Spawned=false;
+}
+
+function startBossWave(encounter){
+  const thisRun=runId;
+  // The warning flash and the boss music are announcements; if the enemy list is already
+  // full there is nothing to announce, and the Adventure scheduler has set its *Spawned
+  // flag before calling here — so re-arm it instead of spending the encounter on a
+  // warning the player hears but never sees resolved.
+  if(!__npBossSlotAvailable()){__npRearmBossEncounter(encounter);return;}
+  const dg=document.getElementById('danger');dg.classList.remove('show');void dg.offsetWidth;dg.classList.add('show');shake(14);SFX.boss();
   // Cycle through boss variants based on kill count.
   const bossIdx=stats.bossKills||0;
   const variant=BOSS_VARIANTS[bossIdx%BOSS_VARIANTS.length];
@@ -7,7 +28,19 @@ function startBossWave(encounter){const thisRun=runId;const dg=document.getEleme
   // during the 1.4s warning and then continued could have BOTH the original timer
   // and the resumed spawn fire, producing two bosses. Registering it with
   // __bossTimeouts lets clearBossTimeouts() cancel it on menu exit and on restore.
-  const __spawnId=setTimeout(()=>{if(thisRun===runId&&(state==='playing'||state==='levelup'||state==='paused')){spawnBoss(variant.id,encounter);(document.getElementById('bossBar')||__npNullEl).classList.add('show');document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';}},1400);
+  // A spawn can be REFUSED (the enemy list is at CAP_ENEMIES). spawnBoss returns
+  // null then, and nothing may run on the success path: no boss bar, no DANGER text,
+  // and — for the Adventure scheduler, which sets its *Spawned flag before the warning
+  // — the flag must be rolled back or the encounter is skipped for the rest of the run.
+  // The rollback is deliberately NOT done when this run id has ended (the callback's
+  // own guard would not have fired), so a stale timer cannot rewrite a later run's flags.
+  const __spawnId=setTimeout(()=>{
+    if(thisRun!==runId||(state!=='playing'&&state!=='levelup'&&state!=='paused'))return;
+    const spawned=spawnBoss(variant.id,encounter);
+    if(!spawned){__npRearmBossEncounter(encounter);return;}
+    (document.getElementById('bossBar')||__npNullEl).classList.add('show');
+    document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';
+  },1400);
   if(!window.__bossTimeouts)window.__bossTimeouts=[];
   window.__bossTimeouts.push(__spawnId);
 }
@@ -340,6 +373,9 @@ function updateCutscene(dt){cutscene.t-=dt*16.67/max(slowmo,0.01);slowmo=lerp(sl
   }}
 
 let _killDepth=0;
+// Score multiplier per difficulty, hoisted out of the per-kill path (it used to
+// be a fresh 4-element array literal on EVERY kill).
+const __npScoreDiffMul=[0.8,1,1.5,2.5];
 // Accepts the enemy object or its index in `enemies`. Callers that only held the
 // object (grid-query hits, turret targets, DoT victims) used to pay an O(n)
 // enemies.indexOf scan per kill — O(kills × enemies) on a crowded frame. The
@@ -419,14 +455,17 @@ function killEnemy(eOrIdx){
     // Miniboss gold is handled in the unified gold-drop block above.
     for(let i=0;i<10&&orbs.length<CAP_ORBS;i++)spawnXPOrb(e.x,e.y,4);
     e.dead=true;e.hp=0;return;}
-  const diffMul=[0.8,1,1.5,2.5][difficulty]||1;
+  const diffMul=__npScoreDiffMul[difficulty]||1; // hoisted table: was a fresh 4-element literal per kill
   score+=Math.round(e.xp*3*(e.elite?2:1)*diffMul);burst(e.x,e.y,e.col,16,9,50);burst(e.x,e.y,'#fff',6,6,26);ring(e.x,e.y,e.col,e.r,e.r+22,14);shake(4);
   if(e.elite){burst(e.x,e.y,'#ffd000',30,10,60);ring(e.x,e.y,'#ffd000',e.r,e.r+40,20);
     // Elite drops pickup
     if(Math.random()<0.5)spawnPickup(e.x,e.y);}
-  // Splitter splits into 2 mini versions
+  // Splitter splits into 2 mini versions. spawnAt() returns null when the
+  // enemy cap is reached; this loop used to dereference that result
+  // unconditionally (TypeError inside the kill path, i.e. mid-combat).
   if(e.type==='splitter'&&e.r>10){
     for(let si=0;si<2;si++){const sa=rand(0,TAU);const se=spawnAt('grunt',e.x+cos(sa)*20,e.y+sin(sa)*20);
+      if(!se)break;
       se.r=e.r*0.6;se.hp=e.maxHp*0.3;se.maxHp=se.hp;se.spd=e.spd*1.3;se.col='#44cccc';se.type='splitter';se.xp=2;
       burst(se.x,se.y,'#44cccc',6,4,16);}
     ring(e.x,e.y,'#44cccc',e.r,e.r+20,12);}
@@ -444,7 +483,32 @@ function __npBuildDeathStatsHtml(newRecord){
     <div class="row"><b>${TT('KILLS')}</b><span>${stats.kills}</span></div><div class="row"><b>${TT('BOSSES')}</b><span>${stats.bossKills}</span></div>
     <div class="row"><b>${TT('DMG DEALT')}</b><span>${Math.round(stats.dmgDealt)}</span></div><div class="row"><b>${TT('DMG TAKEN')}</b><span>${Math.round(stats.dmgTaken)}</span></div>
     <div class="row"><b>${TT('Gold Earned')}</b><span>${stats.goldEarned}</span></div><div class="row"><b>${TT('MAX COMBO')}</b><span>${stats.maxCombo}</span></div>
-    <div class="row"><b>${TT('DIFFICULTY')}</b><span>${TT(DIFF[difficulty].name)}</span></div><div class="up">${TT('UPGRADES')}: ${ups==='None'?TT('None'):ups}</div>`;
+    <div class="row"><b>${TT('DIFFICULTY')}</b><span>${TT(DIFF[difficulty].name)}</span></div>${__npKillerRowHtml()}<div class="up">${TT('UPGRADES')}: ${ups==='None'?TT('None'):ups}</div>`;
+}
+// The single largest contributor to the damage that reached hp, which is the nearest
+// honest answer to "what killed me". Percentages are of stats.dmgTaken (the same
+// counter the row above shows), so they always sum to 100 % and never contradict it.
+function __npTopDamageCause(){
+  const t=stats&&stats.dmgByCause;if(!t)return null;
+  let best=null,bestV=0;
+  for(let i=0;i<DMG_CAUSES.length;i++){const c=DMG_CAUSES[i];const v=Number(t[c])||0;if(v>bestV){bestV=v;best=c;}}
+  return best&&bestV>0?{cause:best,amount:bestV}:null;
+}
+function __npKillerRowHtml(){
+  const top=__npTopDamageCause();if(!top)return '';
+  const share=stats.dmgTaken>0?Math.round(top.amount/stats.dmgTaken*100):0;
+  return `<div class="row"><b>${TT('KILLED BY')}</b><span>${TT(top.cause)} · ${share}%</span></div>`;
+}
+// Personal-best delta: the death screen used to show a bare score, so a player who beat
+// their record by 3 points and one who lost to it by 40 000 read the same. `highScore`
+// has already absorbed this run by the time the overlay renders, so the previous best
+// is the value recorded before die() updated it (see __npPrevBest).
+let __npPrevBest=null;
+function __npRecordPrevBest(){__npPrevBest=highScore;}
+function __npBestDelta(){
+  if(!Number.isFinite(__npPrevBest))return null;
+  const d=score-__npPrevBest;
+  return {prev:__npPrevBest,delta:d};
 }
 function showDeathOverlay(newRecord){
   const ov=document.getElementById('deathOverlay');
@@ -452,13 +516,26 @@ function showDeathOverlay(newRecord){
   const title=document.getElementById('deathTitle');
   const sub=document.getElementById('deathSubtitle');
   if(title) title.textContent=TT('TERMINATED');
-  if(sub) sub.textContent=TT('SIGNAL LOST')+(newRecord?' · '+TT('NEW RECORD'):'');
+  if(sub){
+    // Previous best is 0 for a first-ever run: showing "+N vs BEST" there would be
+    // meaningless noise, so the delta only appears once a real record exists.
+    const bd=__npBestDelta();
+    const dText=(bd&&bd.prev>0)?' · '+(bd.delta>=0?'+':'')+Math.round(bd.delta)+' '+TT('VS BEST'):'';
+    sub.textContent=TT('SIGNAL LOST')+(newRecord?' · '+TT('NEW RECORD'):'')+dText;
+  }
   if(ds) ds.innerHTML=__npBuildDeathStatsHtml(newRecord);
   if(ov){ov.classList.add('show');ov.style.display='flex';ov.setAttribute('aria-hidden','false');}
   const sp=document.getElementById('splash');if(sp){sp.classList.add('hide');sp.classList.remove('behind');}
 }
 function hideDeathOverlay(){const ov=document.getElementById('deathOverlay');if(ov){ov.classList.remove('show');ov.style.display='none';ov.setAttribute('aria-hidden','true');}__npClearVignette();}
-function die(){if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
+// Death is the single owner of the "run is over" transition, so it is also where hp
+// is floored: leavers like damagePlayer() and weatherDamage() subtract without
+// clamping, and a lethal hit larger than the remaining hull (a 120 hit into 5 hp, a
+// tank body-slam, a meteor tick) left a NEGATIVE hull on the corpse for every later
+// reader (death stats, pause summary, revive maths on the next run). The floor runs
+// before the re-entrancy guard so it is idempotent, and here rather than in each
+// subtractor so a future damage source cannot reintroduce the gap.
+function die(){if(player)player.hp=max(0,player.hp);if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
 // updateHUD() (which owns the low-HP vignette) only runs while state==='playing',
 // so without this the red damage vignette stayed on screen for the whole death
 // screen and the cached class state went stale. Clear both here.
@@ -467,6 +544,9 @@ __npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a'
   // transform cache this frame, so mark it dirty or the death frame draws the arena
   // with the cutscene's coefficients while the game is logically back at zoom 1
   __npW2SDirty=true;
+  // Snapshot the old best BEFORE the record test, so the overlay can state the
+  // distance to it; highScore absorbs this run two lines later.
+  __npRecordPrevBest();
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
   clearRunSave();

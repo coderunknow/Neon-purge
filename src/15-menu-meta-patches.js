@@ -441,9 +441,14 @@ function updateParasiticMagnet(dt){
   for(let idx=0;idx<__NP_PARASITIC_ACTIVE_LIMIT;idx++)__npParasiticActive[idx]=null;
 }
 
+// Called once per gameplay frame. Returns immediately when the player owns none
+// of the passive-boost upgrades (the common case for the first minutes of a run),
+// instead of testing six level gates every frame.
 function updatePassiveBoosts(dt){
-  if(!player) return;
-  if(player.matrixLevel>0){
+  const pl=player;
+  if(!pl) return;
+  if(!(pl.matrixLevel>0||pl.parasiticLevel>0||pl.droneSwarm>0||pl.stasisCore>0||pl.ricochetLevel>0||pl.overdriveLevel>0)) return;
+  if(pl.matrixLevel>0){
     player.matrixCd=Math.max(0,(player.matrixCd||0)-dt*16.67);
     if(player.matrixCd<=0) triggerMathMatrix();
   }
@@ -458,7 +463,13 @@ function updatePassiveBoosts(dt){
     updateStasisCore(dt);
   }
   if(player.ricochetLevel>0){
-    player.ricochetChance=clamp(0.25+0.08*(player.ricochetLevel-1),0.25,0.55);
+    // ricochetLevel only changes when a shop upgrade is bought, so the derived
+    // chance is memoised on the level instead of being recomputed + clamped for
+    // every frame of the rest of the run.
+    if(player._ricochetLvl!==player.ricochetLevel){
+      player._ricochetLvl=player.ricochetLevel;
+      player.ricochetChance=clamp(0.25+0.08*(player.ricochetLevel-1),0.25,0.55);
+    }
   }
   if(player.overdriveLevel>0){
     const fullMana=player.mana>=player.maxMana-0.01;
@@ -533,7 +544,7 @@ window.backToMenu=function(){const r=__npOriginalBackToMenu.apply(this,arguments
 const __npOriginalDie=die;
 die=function(){const r=__npOriginalDie.apply(this,arguments); updateContinueButton(); return r;};
 const __npOriginalNewGame=window.newGame;
-window.newGame=function(){const r=__npOriginalNewGame.apply(this,arguments); if(player){player.matrixLevel=player.matrixLevel||0;player.matrixCd=player.matrixCd||0;player.parasiticLevel=player.parasiticLevel||0;player.parasiticCd=player.parasiticCd||0;player.ricochetLevel=player.ricochetLevel||0;player.ricochetChance=player.ricochetChance||0.25;player.overdriveLevel=player.overdriveLevel||0;player._overdriveActive=false;} updateContinueButton(); return r;};
+window.newGame=function(){const r=__npOriginalNewGame.apply(this,arguments); if(player){player.matrixLevel=player.matrixLevel||0;player.matrixCd=player.matrixCd||0;player.parasiticLevel=player.parasiticLevel||0;player.parasiticCd=player.parasiticCd||0;player.ricochetLevel=player.ricochetLevel||0;player.ricochetChance=player.ricochetChance||0.25;player._ricochetLvl=-1;player.overdriveLevel=player.overdriveLevel||0;player._overdriveActive=false;} updateContinueButton(); return r;};
 const __npOriginalUpdate=update;
 update=function(dt){
   tickMenuSky(dt);

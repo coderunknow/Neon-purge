@@ -90,7 +90,7 @@ function update(dt){
         const beamR=(bl.width||8)*0.5+player.r+4;
         for(const seg of bl.paths){
           if(segHit(seg.x1,seg.y1,seg.x2,seg.y2,(bl.width||8)*0.5,player.x,player.y,beamR)){
-            damagePlayer((bl.e?bl.e.dmg:30)*bl.beamDmg);
+            damagePlayer((bl.e?bl.e.dmg:30)*bl.beamDmg,'beam');
             bl._hit=true;
             break;
           }
@@ -264,11 +264,11 @@ function update(dt){
 
   // Hazard zones
   for(let i=hazards.length-1;i>=0;i--){const h=hazards[i];h.life-=dt*16.67;h.pulse+=dt*0.1;
-    if(h.type==='meteor'){h.delay-=dt*16.67;if(h.delay<=0){rocketExplode(h.x,h.y,player.dmg*2.2);if(h.hostile&&dist2(player.x,player.y,h.x,h.y)<h.r**2&&player.iframe<=0)damagePlayer(28);hazards.splice(i,1);continue;}if(h.life<=0){hazards.splice(i,1);continue;}continue;}
+    if(h.type==='meteor'){h.delay-=dt*16.67;if(h.delay<=0){rocketExplode(h.x,h.y,player.dmg*2.2);if(h.hostile&&dist2(player.x,player.y,h.x,h.y)<h.r**2&&player.iframe<=0)damagePlayer(28,'meteor');hazards.splice(i,1);continue;}if(h.life<=0){hazards.splice(i,1);continue;}continue;}
     if(h.life<=0){hazards.splice(i,1);continue;}
     if(dist2(player.x,player.y,h.x,h.y)<h.r**2&&player.iframe<=0){
-      if(h.type==='fire')damagePlayer(0.3*dt);
-      else if(h.type==='electric'){damagePlayer(0.5*dt);player.slowTimer=1500;}// slow
+      if(h.type==='fire')damagePlayer(0.3*dt,'hazard');
+      else if(h.type==='electric'){damagePlayer(0.5*dt,'hazard');player.slowTimer=1500;}// slow
     }
     const nearby=gridQuery(h.x,h.y,h.r+70,__npHazardNeighbors);for(const e of nearby){if(dist2(e.x,e.y,h.x,h.y)<h.r**2){
       e.hp-=0.2*dt;if(e.dead||e.hp<=0){e.lastHitSource='weather';killEnemy(e);}}}}
@@ -363,7 +363,7 @@ function update(dt){
     // a linear scan of every wall for every enemy bullet every frame.
     let blocked=ptInWall(b.x,b.y);
     if(blocked||b.life<=0){freeEBullet(b);ebullets.splice(i,1);continue;}
-    if(player.iframe<=0&&dist2(b.x,b.y,player.x,player.y)<(b.r+player.r)**2){damagePlayer(b.dmg);freeEBullet(b);ebullets.splice(i,1);}}
+    if(player.iframe<=0&&dist2(b.x,b.y,player.x,player.y)<(b.r+player.r)**2){damagePlayer(b.dmg,'bullet');freeEBullet(b);ebullets.splice(i,1);}}
 
   for(let i=tracers.length-1;i>=0;i--){const t=tracers[i];t.life-=dt*16.67;if(t.life<=0)tracers.splice(i,1);}
   for(let i=slashes.length-1;i>=0;i--){slashes[i].life-=dt;if(slashes[i].life<=0)slashes.splice(i,1);}
@@ -415,10 +415,10 @@ function update(dt){
     else if(e.type==='warden'){const want=dToP<330?-0.7:dToP>520?1:0.15;e.x+=(cos(a)*e.spd*want*eSpdMul+e.kx)*dt;e.y+=(sin(a)*e.spd*want*eSpdMul+e.ky)*dt;e.kx*=0.86;e.ky*=0.86;
       if(isOnScreen(e)&&e.skillT<=0){e.skillT=rand(3800,5600);const allies=gridQuery(e.x,e.y,260);for(const ally of allies){if(ally!==e&&ally.type!=='boss'&&dist2(e.x,e.y,ally.x,ally.y)<220**2){ally.guard=Math.max(ally.guard||0,2800);}}ring(e.x,e.y,'#5a8cff',e.r,e.r+80,26);burst(e.x,e.y,'#5a8cff',18,5,28);SFX.shield();}}
     else if(e.type==='tank'){e.x+=(Math.cos(a)*e.spd*eSpdMul+e.kx)*dt*0.5;e.y+=(Math.sin(a)*e.spd*eSpdMul+e.ky)*dt*0.5;e.kx*=0.9;e.ky*=0.9;
-      if(dToP<(e.r+player.r+5)&&player.iframe<=0){damagePlayer(e.dmg*1.5);const ka=Math.atan2(player.y-e.y,player.x-e.x);player.x+=Math.cos(ka)*20;player.y+=Math.sin(ka)*20;shake(8);}}
+      if(dToP<(e.r+player.r+5)&&player.iframe<=0){damagePlayer(e.dmg*1.5,'tank');const ka=Math.atan2(player.y-e.y,player.x-e.x);player.x+=Math.cos(ka)*20;player.y+=Math.sin(ka)*20;shake(8);}}
     else if(e.type==='bomber'){e.x+=(Math.cos(a)*e.spd*eSpdMul+e.kx)*dt;e.y+=(Math.sin(a)*e.spd*eSpdMul+e.ky)*dt;e.kx*=0.85;e.ky*=0.85;
       if(dToP<50){// Explode!
-        rocketExplode(e.x,e.y,e.dmg);if(player.iframe<=0&&dist2(player.x,player.y,e.x,e.y)<120**2)damagePlayer(e.dmg);
+        rocketExplode(e.x,e.y,e.dmg);if(player.iframe<=0&&dist2(player.x,player.y,e.x,e.y)<120**2)damagePlayer(e.dmg,'bomber');
         e.dead=true;e.hp=0;continue;}}
     else if(e.type==='mole'){if(e.under){e.x+=Math.cos(a)*e.spd*1.4*eSpdMul*dt;e.y+=Math.sin(a)*e.spd*1.4*eSpdMul*dt;if(dToP<140){e.under=false;burst(e.x,e.y,'#9b6b3a',16,6,26);ring(e.x,e.y,'#9b6b3a',e.r,e.r+24,16);}}
       else{e.x+=Math.cos(a)*e.spd*0.6*eSpdMul*dt;e.y+=Math.sin(a)*e.spd*0.6*eSpdMul*dt;if(dToP>320){e.under=true;burst(e.x,e.y,'#5a3a1a',10,5,20);}}
@@ -449,7 +449,7 @@ function update(dt){
         for(let li=0;li<20;li++){const ld=li*30;
           const lx=e.x+cos(a)*ld,ly=e.y+sin(a)*ld;
           if(ptInWall(lx,ly))break;
-          if(dist2(lx,ly,player.x,player.y)<(player.r+8)**2&&player.iframe<=0){damagePlayer(e.dmg);break;}}
+          if(dist2(lx,ly,player.x,player.y)<(player.r+8)**2&&player.iframe<=0){damagePlayer(e.dmg,'laser');break;}}
         tracers.push({x1:e.x,y1:e.y,a,len:600,life:400,maxLife:400});
         burst(e.x,e.y,'#ff0066',8,4,18);SFX.gun();}
       e.x+=e.kx*dt;e.y+=e.ky*dt;e.kx*=0.85;e.ky*=0.85;}
@@ -463,19 +463,31 @@ function update(dt){
     // Giảm hệ số đẩy khi enemy đã áp sát player để tránh hiệu ứng "xoay vòng tròn"
     // quanh player do nhiều enemy cùng đẩy lẫn nhau.
     if(!(e.dive&&e.under)&&e.type!=='boss'&&isOnScreen(e,240)){
+      // The grid radius is the pair's MAX overlap distance: two circles of radii
+      // r and o.r stop touching at r+o.r, so nothing outside e.r+70 can push.
       const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR,__npEnemySeparationNeighbors);
       const nearPlayer=dToP<(e.r+player.r+40);
       const sepMul=nearPlayer?0.12:0.3;
-      for(const o of neighbors){if(o===e||o.dive&&o.under||o.type==='boss')continue;
-        const sd=dist2(e.x,e.y,o.x,o.y),mr=e.r+o.r;
-        if(sd<mr*mr&&sd>0.01){const d=sqrt(sd),push=(mr-d)*sepMul/d,nx=(o.x-e.x)/d,ny=(o.y-e.y)/d;
-          e.x-=nx*push;e.y-=ny*push;}}}
+      // e.r is invariant across the loop; e.x/e.y are NOT (each overlap pushes
+      // e, and every later neighbour must see the moved position, exactly as the
+      // previous per-call dist2 did).
+      const er=e.r;
+      for(let ni=0;ni<neighbors.length;ni++){const o=neighbors[ni];
+        if(o===e||(o.dive&&o.under)||o.type==='boss')continue;
+        const dx=o.x-e.x,dy=o.y-e.y,mr=er+o.r;
+        const sd=dx*dx+dy*dy;
+        // Order the two cheap comparisons so the (rarer) sqrt below only runs for
+        // a real overlap; the strict `>0.01` floor keeps coincident centres from
+        // dividing by ~0.
+        if(sd>=mr*mr||sd<=0.01)continue;
+        const d=sqrt(sd),push=(mr-d)*sepMul/d,nx=dx/d,ny=dy/d;
+        e.x-=nx*push;e.y-=ny*push;}}
 
     if(player.lifesteal>0&&!(e.dive&&e.under)&&dToP<110){e.hp-=player.lifesteal*dt;stats.dmgDealt+=player.lifesteal*dt;if(e.hp<=0)e.lastHitSource='dot';
       // P-HIGH-2 FIX: pool particle instead of allocating literal each tick.
       if(Math.random()<0.1&&particles.length<capP()){const p=getParticle();p.x=e.x;p.y=e.y;p.vx=(player.x-e.x)*0.05;p.vy=(player.y-e.y)*0.05;p.life=18;p.maxLife=18;p.color='#e0418a';p.r=2;p.spark=false;particles.push(p);player.hp=Math.min(player.maxHp,player.hp+0.12*dt);}
       if(e.dead||e.hp<=0){killEnemy(i);continue;}}
-    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg);if(state!=='playing')break;const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;}
+    if(player.iframe<=0&&!(e.dive&&e.under)&&dToP<(e.r+player.r)){damagePlayer(e.dmg,'enemy');if(state!=='playing')break;const ka=Math.atan2(player.y-e.y,player.x-e.x);e.kx-=Math.cos(ka)*6;e.ky-=Math.sin(ka)*6;}
     if(turrets&&turrets.length&&!(e.dive&&e.under)){e.turAtk=(e.turAtk||0)-dt*16.67;for(const t of turrets){if(dist2(e.x,e.y,t.x,t.y)<(e.r+16)**2){if(e.turAtk<=0){t.hp-=e.dmg;e.turAtk=450;burst(t.x,t.y,'#ff2b2b',4,3,12);}const ka=atan2(e.y-t.y,e.x-t.x);e.kx+=cos(ka)*2;e.ky+=sin(ka)*2;break;}}}}
 
   rebuildEnemyGrid();
@@ -496,6 +508,13 @@ function update(dt){
 
   if(!bossActive){spawnTimer-=dt*16.67;const D=DIFF[difficulty];const interval=Math.max(250,1400-waveNum*70-gameTime/60)*D.spawn*(eventType==='frenzy'?0.68:1);
     if(spawnTimer<=0){spawnTimer=interval;const n=Math.min(10,1+Math.floor(waveNum/1.5));spawnWaveBatch(n);}}
+  // The grid at line ~493 is the one the blackhole/orb queries below consume. It is
+  // stale by this point: the dead-enemy compaction above and any spawn in this frame
+  // both change the live list AFTER that rebuild, so a fresh spawn stays unqueryable
+  // (no damage, no separation, no chain) until the next frame and the grid can still
+  // hold entities the list no longer has. Rebuild once more here — update() ends with
+  // the grid matching `enemies` exactly, which is what checkGridIntegrity() asserts.
+  rebuildEnemyGrid();
   camShake*=Math.pow(0.86,dt);
 
   // Achievement checks
@@ -507,7 +526,22 @@ function update(dt){
   if(comboState.count>=20)unlockAchievement('combo20');
 }
 
-function damagePlayer(dmg){if(!player)return;if(player.armor > 0 && dmg >= 3) { dmg = Math.max(1, dmg - player.armor); }
+// Damage provenance: every call site names its cause so the death screen can say what
+// actually killed the player and the stats panel can rank the incoming damage. The
+// per-cause table is a fixed 12-key record (no per-hit allocation) and the run's
+// totals ride on `stats`, so they survive a checkpoint save/restore with everything
+// else. A cause is only recorded for damage that reached hp (shield-only hits and
+// dodges are not "damage dealt to you").
+const DMG_CAUSES=['enemy','tank','bomber','laser','beam','bullet','hazard','meteor','lightning','weather','twister','unknown'];
+function __npDmgTable(){const t={};for(let i=0;i<DMG_CAUSES.length;i++)t[DMG_CAUSES[i]]=0;return t;}
+function __npNoteDamage(cause,amount){
+  if(!player||!(amount>0))return;
+  const c=DMG_CAUSES.indexOf(cause)>=0?cause:'unknown';
+  if(!stats.dmgByCause||typeof stats.dmgByCause!=='object')stats.dmgByCause=__npDmgTable();
+  stats.dmgByCause[c]=(stats.dmgByCause[c]||0)+amount;
+  player._lastDmgCause=c;
+}
+function damagePlayer(dmg,cause){if(!player)return;if(player.armor > 0 && dmg >= 3) { dmg = Math.max(1, dmg - player.armor); }
   // EVASION upgrade: chance to completely dodge a real hit (DoT ticks <3 are ignored to avoid odd flicker-dodges).
   const dodgeChance=clamp(player.dodge||0,0,STAT_LIMITS.dodge);if(dodgeChance>0&&dmg>=3&&Math.random()<dodgeChance){
     player.iframe=Math.max(player.iframe,20);floatText(player.x,player.y-32,'DODGE','#8dfcff',false);
@@ -518,7 +552,7 @@ function damagePlayer(dmg){if(!player)return;if(player.armor > 0 && dmg >= 3) { 
   }
   // Shield absorbs first
   if(player.shield>0){const absorbed=min(player.shield,dmg);player.shield-=absorbed;dmg-=absorbed;if(!player._lastShieldSfx||gameTime-player._lastShieldSfx>180){player._lastShieldSfx=gameTime;SFX.shield();}if(dmg<=0){player.iframe=10;return;}}
-  player.hp-=dmg;player.iframe=40;player.dmgFlash=12;stats.dmgTaken+=dmg;waveDmgTaken+=dmg;SFX.hurt();shake(10);burst(player.x,player.y,'#c0003c',12,6,28);
+  player.hp-=dmg;player.iframe=40;player.dmgFlash=12;stats.dmgTaken+=dmg;waveDmgTaken+=dmg;__npNoteDamage(cause||'unknown',dmg);SFX.hurt();shake(10);burst(player.x,player.y,'#c0003c',12,6,28);
   flashScreen('#c0003c',0.2,0.025);
   // Thorns damage — mark for deferred kill, no recursion (spatial grid)
   if(player.thorns>0){const thornDmg=dmg*player.thorns;let thornTarget=null;

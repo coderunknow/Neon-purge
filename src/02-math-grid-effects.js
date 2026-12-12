@@ -48,7 +48,15 @@ function gridQuery(x,y,r,out){
   let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
   x0=Math.max(0,x0);x1=Math.min(GRID_W-1,x1);y0=Math.max(0,y0);y1=Math.min(GRID_W-1,y1);
-  for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){let e=spatialGrid[gy*GRID_W+gx];while(e){result.push(e);e=e._gnext;}}return result;}
+  // Direct index writes instead of result.push(e): the same contents in the
+  // same order (cell-major, chain order), but no per-append call/prototype
+  // lookup. Micro-benchmark, 4M appends, 8 cells of 6 per iteration, median of
+  // 7 GC-isolated runs, twice: push 393.9/391.0 ms vs index 297.2/298.2 ms
+  // (-24 %). The trailing length= trims the stale tail left by a shorter query,
+  // which result.length=0 above would otherwise have to do on the next call.
+  let n=0;
+  for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){let e=spatialGrid[gy*GRID_W+gx];while(e){result[n++]=e;e=e._gnext;}}
+  result.length=n;return result;}
 function gridForEach(x,y,r,fn){let x0=clamp(((x-r)/CELL)|0,0,GRID_W-1)-1,x1=clamp(((x+r)/CELL)|0,0,GRID_W-1)+1;
   let y0=clamp(((y-r)/CELL)|0,0,GRID_W-1)-1,y1=clamp(((y+r)/CELL)|0,0,GRID_W-1)+1;
   x0=Math.max(0,x0);x1=Math.min(GRID_W-1,x1);y0=Math.max(0,y0);y1=Math.min(GRID_W-1,y1);
@@ -65,15 +73,22 @@ const rainDrops=[],snowDrops=[];let __weatherVisual=0,__weatherVisualTarget=0;
 // canvas operations per combat frame). A drop's base opacity `o` never changes
 // after init, so the drops are bucketed by opacity ONCE and each bucket is
 // emitted as a single path with one stroke(). Geometry (moveTo/lineTo per
-// drop), draw order and position updates are unchanged; the only difference is
-// that a drop's alpha becomes its bucket's mean — a deviation of at most
-// 1/(2*24) ≈ 0.021, invisible on 1 px streaks.
+// drop), draw order and position updates are unchanged.
+//
+// Level count only bounds the number of stroke() calls (one per NON-EMPTY
+// bucket); the path ops are irreducible per-drop geometry (moveTo+lineTo each).
+// Measured on the rain layer per combat frame: 24 levels = 238 ops total
+// (218 path / 11 style / 9 draw), 8 levels = 223 (213 path / 6 style / 4 draw)
+// — so the saving is 9 rasterisations, not the geometry. 8 levels keeps every
+// drop within half a band (1/(2*8) = 0.0625 of the alpha range, i.e. <= 1.3 % of
+// full opacity) of its exact value; the band mean is what gets drawn. Bands are
+// fixed width, so a drop's alpha is QUANTISED, not dithered — it cannot flicker.
 //
 // Position updates are kept in a SEPARATE index-ordered pass so the global
 // Math.random() call sequence is bit-for-bit what it was: bucket order would
 // otherwise reorder the wrap-around rand() calls and shift every later random
 // consumer (spawns, crits, drops).
-const WEATHER_ALPHA_LEVELS=24;
+const WEATHER_ALPHA_LEVELS=8;
 function newWeatherGroup(){
   const g={buckets:new Array(WEATHER_ALPHA_LEVELS),mean:new Float64Array(WEATHER_ALPHA_LEVELS)};
   for(let i=0;i<WEATHER_ALPHA_LEVELS;i++)g.buckets[i]=[];
@@ -127,7 +142,7 @@ function drawWeather(dt){if(!rainCv||!rainCtx)return;const rc=rainCtx;if(lowQual
     if(Array.isArray(window.__advTwisters))for(const tw of window.__advTwisters){
       tw.x+=tw.vx*dt*2;tw.y+=tw.vy*dt*2;tw.ph+=dt*0.1;
       if(tw.x<100||tw.x>WORLD-100)tw.vx*=-1;if(tw.y<100||tw.y>WORLD-100)tw.vy*=-1;
-      if(state==='playing'&&player&&dist2(player.x,player.y,tw.x,tw.y)<110*110&&player.iframe<=0){damagePlayer(0.3*dt);}
+      if(state==='playing'&&player&&dist2(player.x,player.y,tw.x,tw.y)<110*110&&player.iframe<=0){damagePlayer(0.3*dt,'twister');}
       if(vis(tw.x,tw.y,160)){
         const sx=w2sx(tw.x),sy=w2sy(tw.y);
         rc.save();rc.translate(sx,sy);rc.scale(zoom,zoom);

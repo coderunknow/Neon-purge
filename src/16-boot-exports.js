@@ -629,7 +629,23 @@ try {
       },
       // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
       // observe the entity without waiting on jsdom timers.
-      spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
+      spawnBossNow(enc){return typeof spawnBoss==='function'?spawnBoss(BOSS_VARIANTS[0].id,enc):null;},
+      startBossWaveForTest(enc){if(typeof startBossWave==='function')startBossWave(enc);},
+      getEnemyCount(){return (enemies||[]).length;},
+      // Drops every enemy and rebuilds the grid: the only way to prove a spawn SUCCEEDS
+      // in the same run where the cap refused it (positive control).
+      clearEnemiesForTest(){if(Array.isArray(enemies)){enemies.length=0;rebuildEnemyGrid();}},
+      // Fill the enemy list to the cap with live (non-dead) entries so a boss spawn is
+      // refused exactly as it is in a crowded late-game frame. Returns how many it added.
+      fillEnemiesToCap(){
+        let added=0;
+        while(Array.isArray(enemies)&&enemies.length<CAP_ENEMIES){
+          const e=spawnAt('grunt',player?player.x:0,player?player.y:0);
+          if(!e)break;e.spd=0;added++;
+        }
+        return added;
+      },
+      spawnMiniBossForTest(){if(typeof spawnMiniBoss!=='function')return false;spawnMiniBoss();return true;},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
       // Test/bench hook: pin the weather so a measurement window has a known
@@ -667,6 +683,9 @@ try {
       // ran with the pool exhausted — 0 in normal play; a non-zero value means
       // a caller holds a query result across more than 16 nested queries.
       gridQueryNoOut(x,y,r){return gridQuery(x,y,r);},
+      // Dedicated-out form: proves the index-writing loop also truncates a
+      // caller buffer that was longer than the new result.
+      gridQueryWithOut(x,y,r,out){return gridQuery(x,y,r,out);},
       gridQueryAllocCount(){return typeof __npQueryAllocs==='number'?__npQueryAllocs:-1;},
       // Wall index parity probes: the indexed wall queries must agree with a
       // brute-force scan over `walls` (the test keeps its own reference copy).
@@ -696,8 +715,46 @@ try {
       rollDmgForTest(base){if(typeof rollDmg!=='function')return null;const{d,crit}=rollDmg(base);return {d,crit};},
       nearestEnemyForTest(x,y,exclude,radius){return nearestEnemy(x,y,exclude,radius);},
       spawnEnemyForTest(type,x,y){const e=spawnAt(type,x,y);if(e){e.spawnT=0;rebuildEnemyGrid();}return e;},
+      // Enemy-cap contract: spawnAt() owns the cap and returns null past it, and
+      // CAP_ENEMIES is exposed so a test asserts the real constant, not a copy.
+      getCapEnemies(){return CAP_ENEMIES;},
+      // Death-path invariant: die() floors hp at 0. Leavers subtract without
+      // clamping, so a lethal overkill used to leave a negative hull on the corpse
+      // for every later reader (death stats, revive maths) to trip over.
+      damagePlayerForTest(d,cause){if(typeof damagePlayer!=='function')return false;damagePlayer(d,cause);return true;},
+      dieForTest(){if(typeof die!=='function')return false;die();return true;},
+      getHp(){return player&&Number.isFinite(player.hp)?player.hp:null;},
+      setHpForTest(v){if(!player||!Number.isFinite(v))return false;player.hp=v;return true;},
+      // Spatial-grid freshness probe: after a full update() the grid must describe
+      // exactly the live list. spawnWaveBatch runs AFTER the mid-update rebuild, so
+      // without the end-of-update rebuild a fresh spawn is invisible to queries.
+      gridMembers(){const out=[];for(let gy=0;gy<GRID_W;gy++)for(let gx=0;gx<GRID_W;gx++){let e=spatialGrid[gy*GRID_W+gx];while(e){out.push(e);e=e._gnext;}}return out;},
+      // Damage provenance + death-screen surfaces (see __npNoteDamage / __npKillerRowHtml).
+      getDmgByCause(){return stats&&stats.dmgByCause?Object.assign({},stats.dmgByCause):null;},
+      getStatsDmgTaken(){return stats&&Number.isFinite(stats.dmgTaken)?stats.dmgTaken:-1;},
+      topDamageCause(){return typeof __npTopDamageCause==='function'?__npTopDamageCause():null;},
+      getBestDelta(){return typeof __npBestDelta==='function'?__npBestDelta():null;},
+      setScoreForTest(v){if(!Number.isFinite(v))return false;score=v;return true;},
+      setHighScoreForTest(v){if(!Number.isFinite(v)||v<0)return false;highScore=v;return true;},
+      normalizePlayerAfterLoadForTest(){if(typeof normalizePlayerAfterLoad==='function')normalizePlayerAfterLoad();return true;},
+      // Live enemy list (not a copy): tests need a real entity to kill through the
+      // genuine kill path rather than a stub.
+      getEnemiesForTest(){return enemies?enemies.slice():[];},
+      // Live orb records (not a copy): XP-orb pooling tests need the real objects.
+      getOrbsForTest(){return orbs?orbs.slice():[];},
+      // Rain/snow opacity buckets, for the batching invariant (one stroke per band).
+      weatherGroupForTest(){return typeof window.__npWeatherGroup==='function'?window.__npWeatherGroup():null;},
+      // Glow/particle multipliers for the CURRENT GFX level. The hoisted lookup
+      // tables must produce exactly the values the old inline literals did.
+      getGfxMuls(){return {gfx:GFX,lowPerf:!!(mobileLowPerf&&mobileMode),glow:glowAlphaMul(),particles:maxParticleMul()};},
+      // All four GFX levels, both platform branches: GFX is a mutable setting, so
+      // the hook walks it and restores it. Lets a test pin the WHOLE table rather
+      // than only the level the boot happens to select.
+      gfxMulsTable(){const saved=GFX,rows=[];for(let g=0;g<4;g++){GFX=g;rows.push([glowAlphaMul(),maxParticleMul()]);}GFX=saved;return rows;},
       tickParasiticMagnetForTest(dt){if(typeof updateParasiticMagnet==='function')updateParasiticMagnet(dt);},
       offscreenArrowsForTest(){updateOffscreenArrows();return offscreenArrows.slice(0,__npOffscreenArrowCount);},
+      arrowPointsForTest(sz,a){const pts=__npArrowPts(sz,Math.cos(a),Math.sin(a));
+        return pts.map(p=>({x:p[0],y:p[1]}));},
       // Test/bench hook: kill the player through the real damage path so the
       // death screen can be exercised without simulating combat.
       finishPlayer(){if(typeof player==='undefined'||!player)return false;if(typeof damagePlayer==='function'){damagePlayer(player.maxHp*2+1);}return state==='dead';},
@@ -748,6 +805,15 @@ try {
       trackDPS(v){if(typeof trackDPS==='function')trackDPS(v);},
       applyShopToPlayer(){if(typeof applyOwnedShopToPlayer==='function')applyOwnedShopToPlayer();},
       fireGun(){if(typeof fireGun==='function')fireGun();},
+      // Cursor-trail ring: the renderer reuses 8 preallocated slots, so the observable
+      // contract is the ORDER of their contents, not object identity.
+      getCursorTrail(){
+        const tr=mouse.trail;if(!tr.slots||!tr.len)return [];
+        const out=[];const start=__npCursorTrailStart(tr);
+        for(let i=0;i<tr.len;i++){const p=tr.slots[(start+i)%8];out.push({x:p.x,y:p.y});}
+        return out;
+      },
+      setCursorForTest(x,y){mouse.x=x;mouse.y=y;},
       // Release hooks for the pool-idempotence test: a double release is the only way
       // to reach the aliasing bug the __pooled guard prevents.
       // Returns whether the call completed WITHOUT throwing — a hole in the bullet list

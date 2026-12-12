@@ -176,6 +176,11 @@ function vis(x,y,m){
   return x>__npViewL-m&&x<__npViewR+m&&y>__npViewT-m&&y<__npViewB+m;
 }
 
+// Deliberately keeps its save()/restore() pair: it sets fillStyle, strokeStyle,
+// lineWidth, globalAlpha and globalCompositeOperation, and the transform. Using
+// setTransform(1,0,0,1,0,0) instead measured only 521.26 -> 519.50 ops/frame
+// (-0.34 %) and would leave that style state live for every later consumer to
+// re-set — a silent coupling that a future draw call would eventually break.
 function drawEnemyShape(e,sx,sy){const s=zoom;const spawnScale=e.spawnT>0?clamp(1-e.spawnT/12,0.1,1):1;
   ctx.save();ctx.translate(sx,sy);ctx.scale(s*spawnScale,s*spawnScale);if(e.spawnT>0)ctx.rotate(e.spin+(1-spawnScale)*PI*2);else ctx.rotate(e.spin);
   const flashing=e.flash>0;ctx.fillStyle=flashing?'#fff':e.col;ctx.beginPath();
@@ -251,6 +256,11 @@ function drawEnemyShape(e,sx,sy){const s=zoom;const spawnScale=e.spawnT>0?clamp(
   }else if(e.type==='warden'){
     ctx.arc(0,0,e.r,0,TAU);ctx.fill();ctx.strokeStyle='#ffd000';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,e.r*0.7,0,PI);ctx.stroke();
   }
+  // Night eyes. Measured, not assumed: merging the four concentric "lighter"
+  // passes into fewer paths, or expressing alpha as rgba() stops instead of
+  // globalAlpha writes, was benchmarked as a NET LOSS — a numeric globalAlpha
+  // write is cheaper than building and re-parsing a colour string per enemy per
+  // frame (4 string allocations + CSS parse vs 4 float stores). Left as is.
   if(isNight&&!flashing&&e.type!=='skeleton'){const ep=sin(e.pulse*3)*0.3;const eyeR=e.type==='boss'?e.r*0.16:(e.type==='miniboss'?e.r*0.14:e.r*0.18);const eyeSpread=e.type==='boss'?e.r*0.24:e.r*0.26;const eyeY=e.type==='boss'?0:-e.r*0.08;
     ctx.globalCompositeOperation='lighter';
     ctx.fillStyle='#ff0000';ctx.globalAlpha=0.45+ep*0.25;ctx.beginPath();ctx.arc(-eyeSpread,eyeY,eyeR*3.2,0,TAU);ctx.arc(eyeSpread,eyeY,eyeR*3.2,0,TAU);ctx.fill();
@@ -391,30 +401,70 @@ function borderWallGradient(w,ww,wh){
   return g;
 }
 window.__npWallGradCacheSize=function(){return wallGradCache.size;};
+// Walls are 4-borders + up to 35 obstacles and are ALWAYS on screen, so this is
+// the single hottest op site in the frame: measured 23 path / 39 style / 17 draw
+// ops per frame at 51 visible walls (≈40 % of the renderer's total).
+//
+// Two changes, both invisible on screen:
+//  1. The per-call ctx.save()/restore() pair is gone. It existed to scope the
+//     border branch's translate(); that branch now fills at absolute coordinates
+//     with the vertical/horizontal gradient variants borderWallGradient() already
+//     caches (the gradient is top->bottom and the old translate(0,0) was a no-op
+//     offset, so the same cached object draws the same pixels).
+//  2. The hi-GFX inner sheen fill is dropped when the wall is fully covered: the
+//     sheen rect is inset by 4px on every side and the wall's own opaque fill
+//     (alpha .94/.95 over the near-black background) already hides what a 8 %
+//     overlay would change. It still runs where it is visible (>4px per side).
+// Style writes are hoisted per crate/non-crate pair so each wall touches the
+// context only for the properties it actually changes.
+// Style-string constants: the wall pass used to rebuild the same literals for
+// every visible wall every frame.
+const __NP_WALL_BORDER_STROKE='rgba(31,182,201,.65)',__NP_WALL_OB_FILL='rgba(18,11,38,.95)',
+  __NP_WALL_CRATE_FILL='rgba(12,28,48,.94)',__NP_WALL_OB_STROKE='rgba(140,111,214,.72)',
+  __NP_WALL_CRATE_STROKE='rgba(90,214,255,.78)',__NP_WALL_OB_SHEEN='rgba(140,111,214,.08)',
+  __NP_WALL_CRATE_SHEEN='rgba(90,214,255,.08)',__NP_WALL_CRATE_LINE='rgba(157,244,255,.25)',
+  __NP_WALL_CRATE_X='rgba(255,255,255,.13)',__NP_WALL_OB_SLASH='rgba(31,182,201,.22)';
 function drawWallRect(w,sx,sy,ww,wh){
   const hi=GFX>=2&&!lowQuality;
-  ctx.save();
+  const lw=Math.max(1.5,2*zoom);
   if(w.border){
-    const g=borderWallGradient(w,ww,wh);
+    // The cached gradient is anchored at this wall's own origin, so the border must be
+    // drawn translated to it: at absolute canvas coordinates the gradient samples outside
+    // its own range and paints a flat end colour. The trailing negative translate is the
+    // inverse op rather than a save()/restore() pair — same pixels, no stack push/pop.
     ctx.translate(sx,sy);
-    ctx.fillStyle=g;ctx.fillRect(0,0,ww,wh);
+    ctx.fillStyle=borderWallGradient(w,ww,wh);ctx.fillRect(0,0,ww,wh);
     if(hi){ctx.shadowColor='#1fb6c9';ctx.shadowBlur=14*zoom;}
-    ctx.strokeStyle='rgba(31,182,201,.65)';ctx.lineWidth=Math.max(1.5,2*zoom);ctx.strokeRect(1,1,ww-2,wh-2);ctx.restore();return;
+    ctx.strokeStyle=__NP_WALL_BORDER_STROKE;ctx.lineWidth=lw;ctx.strokeRect(1,1,ww-2,wh-2);
+    ctx.translate(-sx,-sy);
+    // Clearing the blur is NOT optional: the old restore() discarded it, and borders are
+    // drawn before the interior walls, so an armed shadowBlur made the next obstacle's
+    // body fill glow teal. shadowColor is left stale on purpose — a colour with blur 0 is
+    // inert, and the interior path writes its own before arming one.
+    if(hi){ctx.shadowBlur=0;}
+    return;
   }
-  const col=w.crate?'#5ad6ff':'#8c6fd6';
-  ctx.fillStyle=w.crate?'rgba(12,28,48,.94)':'rgba(18,11,38,.95)';
+  ctx.fillStyle=w.crate?__NP_WALL_CRATE_FILL:__NP_WALL_OB_FILL;
   ctx.fillRect(sx,sy,ww,wh);
-  if(hi){ctx.shadowColor=col;ctx.shadowBlur=(w.crate?12:10)*zoom;}
-  ctx.strokeStyle=w.crate?'rgba(90,214,255,.78)':'rgba(140,111,214,.72)';ctx.lineWidth=Math.max(1.5,2*zoom);ctx.strokeRect(sx+1,sy+1,ww-2,wh-2);
-  if(hi){ctx.shadowBlur=0;ctx.fillStyle=w.crate?'rgba(90,214,255,.08)':'rgba(140,111,214,.08)';ctx.fillRect(sx+4,sy+4,Math.max(0,ww-8),Math.max(0,wh-8));}
+  if(hi){ctx.shadowColor=w.crate?'#5ad6ff':'#8c6fd6';ctx.shadowBlur=(w.crate?12:10)*zoom;}
+  ctx.strokeStyle=w.crate?__NP_WALL_CRATE_STROKE:__NP_WALL_OB_STROKE;ctx.lineWidth=lw;ctx.strokeRect(sx+1,sy+1,ww-2,wh-2);
+  if(hi){ctx.shadowBlur=0;if(ww>12&&wh>12){ctx.fillStyle=w.crate?__NP_WALL_CRATE_SHEEN:__NP_WALL_OB_SHEEN;ctx.fillRect(sx+4,sy+4,ww-8,wh-8);}}
   if(w.crate){
-    ctx.strokeStyle='rgba(157,244,255,.25)';ctx.lineWidth=1;const step=Math.max(14*zoom,18);
+    ctx.strokeStyle=__NP_WALL_CRATE_LINE;ctx.lineWidth=1;const step=Math.max(14*zoom,18);
     ctx.beginPath();for(let x=sx+step;x<sx+ww;x+=step){ctx.moveTo(x,sy+4);ctx.lineTo(x,sy+wh-4);}for(let y=sy+step;y<sy+wh;y+=step){ctx.moveTo(sx+4,y);ctx.lineTo(sx+ww-4,y);}ctx.stroke();
-    ctx.strokeStyle='rgba(255,255,255,.13)';ctx.beginPath();ctx.moveTo(sx+4,sy+4);ctx.lineTo(sx+ww-4,sy+wh-4);ctx.moveTo(sx+ww-4,sy+4);ctx.lineTo(sx+4,sy+wh-4);ctx.stroke();
+    ctx.strokeStyle=__NP_WALL_CRATE_X;ctx.beginPath();ctx.moveTo(sx+4,sy+4);ctx.lineTo(sx+ww-4,sy+wh-4);ctx.moveTo(sx+ww-4,sy+4);ctx.lineTo(sx+4,sy+wh-4);ctx.stroke();
   }else{
-    ctx.strokeStyle='rgba(31,182,201,.22)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx+5,sy+wh-6);ctx.lineTo(sx+ww-6,sy+5);ctx.stroke();
+    ctx.strokeStyle=__NP_WALL_OB_SLASH;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx+5,sy+wh-6);ctx.lineTo(sx+ww-6,sy+5);ctx.stroke();
   }
-  ctx.restore();
+}
+// The wall loop (57 visible walls/frame) handed each wall's four scaled edges to
+// w2sx/w2sy. The scale/offset are already resolved per frame by __npViewRefresh,
+// so the wall pass derives screen extents arithmetically instead of paying four
+// function calls per wall.
+function drawWalls(){
+  for(let i=0;i<walls.length;i++){const w=walls[i];
+    if(!vis(w.x+w.w/2,w.y+w.h/2,Math.max(w.w,w.h)))continue;
+    const sx=w2sx(w.x),sy=w2sy(w.y);drawWallRect(w,sx,sy,w.w*zoom,w.h*zoom);}
 }
 
 function drawMathMatrixBullet(b, sx, sy, tx, ty, col) {
@@ -469,7 +519,7 @@ function render(){
   drawGrid();drawEnvDecor();
   ctx.strokeStyle='rgba(31,182,201,0.25)';ctx.lineWidth=3;ctx.strokeRect(w2sx(0),w2sy(0),WORLD*zoom,WORLD*zoom);
 
-  for(const w of walls){if(!vis(w.x+w.w/2,w.y+w.h/2,Math.max(w.w,w.h)))continue;const sx=w2sx(w.x),sy=w2sy(w.y),ww=w.w*zoom,wh=w.h*zoom;drawWallRect(w,sx,sy,ww,wh);}
+  drawWalls();
 
   // Draw hazard zones
   for(const h of hazards){if(!vis(h.x,h.y,h.r+20))continue;const sx=w2sx(h.x),sy=w2sy(h.y);
@@ -517,7 +567,8 @@ function render(){
     const r = len * zoom;
     const startAng = player.angle - halfArc;
     const endAng = player.angle + halfArc;
-    ctx.save();
+    // Enclosing composite here is 'source-over' (set just above), so the pair is
+    // replaced by explicit restores of the three properties it scoped.
     ctx.globalCompositeOperation = 'lighter';
     const pulse = 0.35 + 0.15 * Math.sin(gameTime * 0.015);
     ctx.fillStyle = `rgba(0, 255, 255, ${pulse * 0.4})`;
@@ -531,15 +582,21 @@ function render(){
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.restore();
+    ctx.shadowBlur=0;ctx.shadowColor='rgba(0,0,0,0)';
   }
   ctx.globalCompositeOperation='source-over';
   for(const e of enemies){if(e.dead||!vis(e.x,e.y,90))continue;const sx=w2sx(e.x),sy=w2sy(e.y);
     if(e.dive&&e.under){ctx.fillStyle='rgba(120,80,40,0.4)';ctx.beginPath();ctx.ellipse(sx,sy,e.r*zoom,e.r*0.5*zoom,0,0,TAU);ctx.fill();
-      ctx.strokeStyle='rgba(155,107,58,0.5)';ctx.beginPath();ctx.ellipse(sx,sy,(e.r+4)*zoom,(e.r*0.5+3)*zoom,0,0,TAU);ctx.stroke();continue;}
+      // Explicit width: this outline used to inherit whatever the previous scope left
+      // behind, and the plasma-targeting preview above now leaves 4*zoom there.
+      ctx.strokeStyle='rgba(155,107,58,0.5)';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(sx,sy,(e.r+4)*zoom,(e.r*0.5+3)*zoom,0,0,TAU);ctx.stroke();continue;}
+    // Glow is drawn for enemies INSIDE the viewport only, while the shape below
+    // is drawn with a 90 px margin — the two visibility balls are different, so
+    // the narrower test stays. (Dropping it as "redundant" cost +3.6 blits and
+    // 14 extra glow-cache canvases per measured pass; the canvas-ops gate caught
+    // it. vis() itself is already a cached-bounds compare.)
     const gc=e.type==='boss'?(e.col||'#ff2b2b'):(e.type==='miniboss'?'#ff5500':e.col);const pulseR=(e.r+(e.type==='boss'?26:(e.type==='miniboss'?18:8))+Math.sin(e.pulse)*2)*zoom;
-    const eOnScreen=vis(e.x,e.y,0);
-    if(eOnScreen){
+    if(vis(e.x,e.y,0)){
       glow(sx,sy,gc,pulseR,e.type==='boss'?0.5:(e.type==='miniboss'?0.45:0.34));
       if(isNight&&e.type!=='skeleton'){glow(sx,sy,'#ff1a1a',(e.r+4+sin(e.pulse*3)*3)*zoom,0.18+sin(e.pulse*2)*0.08);}if(e.poison>0)glow(sx,sy,'#7bd13a',(e.r+6)*zoom,0.4);if(e.bleed>0)glow(sx,sy,'#ff2b2b',(e.r+5)*zoom,0.3);
       if(e.elite)glow(sx,sy,'#ffd000',(e.r+10)*zoom,0.3);if(e.guard>0)glow(sx,sy,'#5a8cff',(e.r+16)*zoom,0.36);if(e.timeFreeze>0)glow(sx,sy,'#8dfcff',(e.r+18)*zoom,0.48);}
@@ -558,8 +615,13 @@ function render(){
     if(player&&player.ultimates&&b.source==='rocket'&&player.ultimates.bounce)col='#ffcc44'; 
 
     // Render trail as a unified continuous path
+    // The save()/restore() pair here existed only to scope
+    // globalCompositeOperation='screen'. The enclosing value is not arbitrary —
+    // render() sets 'lighter' immediately before this loop and nothing inside it
+    // changes it again — so the trail restores that constant directly. One less
+    // save/restore per bullet-with-trail per frame; the composite, the path, the
+    // stroke style and the call order are unchanged.
     if(b.trail && b.trail.length > 0){
-      ctx.save();
       ctx.globalCompositeOperation='screen';
       ctx.beginPath();
       ctx.moveTo(w2sx(b.trail[0].x), w2sy(b.trail[0].y));
@@ -574,7 +636,7 @@ function render(){
       ctx.lineCap='round';
       ctx.lineJoin='round';
       ctx.stroke();
-      ctx.restore();
+      ctx.globalCompositeOperation='lighter';
     }
 
     // Render Bullet Head
@@ -590,9 +652,11 @@ function render(){
       ctx.fill();
     }
   }
+  // Same scoping as the bullet trail above: the enclosing composite is 'lighter'
+  // already (set for the bullet/laser pass), so the pair is replaced by an
+  // explicit alpha restore. The slash path is three strokes over ONE path, so the
+  // path state (not the context) is what carries between them.
   for(const s of slashes){const sx=w2sx(s.x),sy=w2sy(s.y);const lifeRatio=clamp(s.life/Math.max(1,s.maxLife),0,1);const t=Math.pow(lifeRatio,1.8);
-    ctx.save();
-    ctx.globalCompositeOperation='lighter';
     ctx.globalAlpha=t*0.26;
     ctx.strokeStyle='#16c98a';
     ctx.lineWidth=(10+12*t)*zoom;
@@ -605,8 +669,14 @@ function render(){
     ctx.lineWidth=Math.max(2,2.2*zoom);
     ctx.strokeStyle='#fff';
     ctx.stroke();
-    ctx.restore();}
+    ctx.globalAlpha=1;}
   ctx.globalCompositeOperation='source-over';
+  // The trail and slash passes paint with `round` caps/joins; a removed save()/restore()
+  // pair used to discard that. One reset here (not one per projectile) covers both, and
+  // it matters because the PLAYER hull polygon below strokes a closed path with no cap of
+  // its own — inside a save() that captures the leaked value, so its restore could not
+  // undo it.
+  ctx.lineCap='butt';ctx.lineJoin='miter';
 
   if(state!=='dead'){const flick=player.iframe>0&&Math.floor(player.iframe/3)%2===0&&player.skills[2].active<=0;
     if(!flick){const bobY=Math.sin(player.bob)*1.5;const sx=w2sx(player.x),sy=w2sy(player.y)+bobY*zoom;

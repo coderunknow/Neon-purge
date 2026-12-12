@@ -376,3 +376,125 @@ the final candidate's combat loop issues zero pooled queries (all loop sites use
 dedicated buffers). Suite: 116/116 local, mutation evidence 9 guards failing on the
 frozen pre-change bundle. CI green on PR #11 (lint/smoke/unit + six Playwright
 projects), Vercel preview green, CodeRabbit check pass.
+
+## 3l. Defect hunt after the hot-path PR (branch `arena/fb67a535-neon-purge`, baseline `84414cf`)
+
+Method: repro scripts against the frozen pre-change bundle (`/tmp/baseline-84414cf.html`,
+sha256 `3faba3d7…487a2`), then a fix, then a test that fails against an injected mutant of
+that fix. Timing A/B is interleaved and seeded; **every timing delta landed inside the
+established A/A noise floor** (two 15-rep same-source runs: boot −6.4 %, menu −1.9 %,
+cycle −4.0 %), so no timing claim is made from them — it is recorded as noise.
+
+| # | Class | Finding (measured, pre-fix) | Fix | Guard |
+|---|---|---|---|---|
+| 1 | Correctness (critical) | `CAP_ENEMIES` enforced at 2 of 4 `spawnAt` sites; six splitter generations → **434 live enemies vs cap 160** | cap moved into `spawnAt`, returns `null` | test 70 + mutant (guard removed → fail) |
+| 2 | Correctness (critical) | splitter death at the cap dereferenced `null` → `TypeError` inside `killEnemy` | `if(!se)break` in the split loop | test 70 + mutant |
+| 3 | Correctness (critical) | moving the cap made boss/miniboss spawns able to return `null`; both dereferenced it | miniboss declines; boss reclaims corpse slots with one in-place O(n) pass | test 75 + mutant (throws from `spawnBoss`) |
+| 4 | Allocation | `glowAlphaMul`/`maxParticleMul` built a 4-element literal per call (0.170 B/call) | module constant tables | test 71 (all 4 levels × both platform branches) + mutant |
+| 5 | Allocation | score difficulty multiplier literal per kill | module constant | covered by 71's table pin |
+| 6 | Speed | `gridQuery` inner `push()` | index writes + one `length` trim, −24 % on a 4M-append micro-benchmark (median of 7 GC-isolated runs ×2) | test 72 pins contents/order/length for both buffer forms |
+| 7 | Speed | `drawWallRect` 12 state ops/frame (per-call `save/restore`) + style-literal churn | save/restore removed (no-op translate), literals hoisted, loop centralised | canvas-ops gate (state 31.52 → 9.11) |
+| 8 | Speed | rain: one `stroke()` per alpha band × 24 | 8 bands (238 → 223 ops/frame; path ops are per-drop geometry, not bands) | test 74 (one path per band, every drop in exactly one band) |
+| 9 | Speed | separation loop computed `sqrt` before the compare | squared compare first, cached `e.r`, indexed loop; `e.x/e.y` kept live per push | existing separation tests |
+| 10 | Observability | `__npPoolSizes` omitted the orb pool | reported | test 73 (real kill + collect paths) |
+
+Measured non-issues (recorded so they are not "re-discovered" as bugs):
+
+- **Orb pool 6.7 % reuse** in the canvas pass is a measurement artefact, not a bypass: that pass never collects the drops it grants (orbs are evicted only at the 280-orb cap). Through the real collect path the pool grows exactly as designed (test 73).
+- **`--heap-prof` on the bundle** allocates almost nothing in game code; its top site is jsdom's `insertText` (2.0 MB of the trace). Allocation claims must come from `getCounts()`/`poolSizes()`/`poolStats()`, not from a heap profile of a jsdom run.
+- **Night-eye glow merging** (`drawEnemyShape`) is a NET LOSS — `rgba()` string construction + re-parse per enemy per frame costs more than four numeric `globalAlpha` writes. Reverted; the reasoning is kept in the code.
+- **`apply(arguments)` in the `update` wrapper** measured 219.0/220.2 ns vs 215.4/211.1 ns per call (≈1.7 %), not worth the churn.
+- **r-neighbourhood restart inside `circleVsWalls`**: restricting the post-push re-scan to walls within `r` of the input showed 0 divergences in 400,000 randomised samples, and was still REJECTED — the `inside` branch teleports the circle to `w.x-r-1`, not to the wall surface, so a wall far outside that neighbourhood can be entered and then resolved. Equivalence is not provable, so the O(walls) restart stays.
+
+Exact, deterministic canvas evidence (`benchmarks/canvas-candidate.json`, identical config,
+counters are noise-free by construction): combat ops/frame **817.41 → 767.34 (−6.13 %)**,
+state 31.52 → 9.11 (−71.1 %), transform 23.21 → 12.87 (−44.6 %), draw 121.88 → 116.88
+(−4.1 %), style 219.49 → 212.18 (−3.3 %), path 421.30 → 416.30 (−1.2 %), text/blit
+unchanged. Suite 124/124, CI green.
+
+### Exact per-bucket delta vs the frozen baseline (independent runs, same config)
+
+Only the buckets the changes touch moved; every drawing bucket on the game canvas
+is bit-identical, which is the equivalence evidence for the render edits:
+
+| canvas | bucket | baseline | candidate | Δ (100 combat frames) |
+|---|---|---:|---:|---:|
+| game | path | 36052 | 36052 | 0 |
+| game | draw | 18299 | 18299 | 0 |
+| game | text | 257 | 257 | 0 |
+| game | blit | 4343 | 4343 | 0 |
+| game | state | 5674 | 1640 | −4034 |
+| game | transform | 4178 | 2316 | −1862 |
+| game | style | 35935 | 35519 | −416 |
+| rainCanvas | path | 39240 | 38340 | −900 |
+| rainCanvas | draw | 1620 | 720 | −900 |
+| rainCanvas | style | 1980 | 1080 | −900 |
+
+The rain row is exactly 9 fewer strokes per frame (24 → 8 alpha bands); the state
+row is the removed save/restore pairs (wall pass, arrows, trail/slash/aura
+scopes); the transform row is the arrow translate/rotate. Nothing else changed —
+a render regression would show up as a path/draw delta in this table.
+
+Rejected in this pass: dropping `drawEnemyShape`'s save/restore via
+`setTransform(1,0,0,1,0,0)`. It measured 521.26 → 519.50 ops/frame (−0.34 %) and
+would leave `fillStyle`/`strokeStyle`/`lineWidth`/`globalAlpha`/
+`globalCompositeOperation` live for every later consumer to re-set. Reverted; the
+reasoning is in the code.
+
+## 3m. Randomised soak audit — `arena/fb67a535` (2026-12-12 UTC)
+
+Method: a seeded jsdom soak (`/tmp/fuzz/soak2.js`, harness frame clock, 4 000–5 000
+frames per seed, random keyboard/mouse input) that asserted four invariants after every
+frame: every live enemy is in the spatial grid exactly once, no entity carries a
+non-finite field, no pooled object sits in a pool unmarked, and the pooled query pool
+never falls back to allocating. Ten seeds; two defects found and fixed.
+
+| # | Finding | Root cause | Fix / evidence |
+|---|---|---|---|
+| 1 | `checkGridIntegrity()` reported `missing=1` on the first spawn frame, every run (reproduced at frame 62 of seed 11) | the grid rebuild in the enemy pass runs BEFORE the dead-enemy compaction and the spawn batch; a freshly spawned enemy stays unqueryable until the next frame and the grid can still hold spliced corpses | end-of-`update()` rebuild. Soak seeds 11/12/13/14 went from 1–3 violations to 0. Guard: test 79 (fails on a mutant that drops the rebuild) |
+| 2 | player hp read −10.4 / −17.3 on the corpse after a lethal hit | `damagePlayer()` and `weatherDamage()` subtract without clamping | floor at the top of `die()` (before the re-entrancy guard). Guard: test 78 (fails on a mutant that drops the floor) |
+
+Four pre-existing guards were also intermittently failing (1-in-5 to 1-in-25 runs). Each
+was a test defect and each is root-caused in `CHANGELOG.md`: the bullet-trail guard
+compared a recycled pooled object against the previous owner's position, the offscreen
+arrow guard depended on a spawn point that `spawnAt` clamps, the `gridQuery` guard
+assumed a live run stops spawning, and the `damagePlayer` shape guard pinned an exact
+argument list. After the repairs: 20 consecutive full-suite runs, 128/128 each.
+
+Deterministic canvas counters are UNCHANGED by this section (combat total 767.34,
+state 9.11 ops/frame) — the fixes add no per-frame drawing work. The review round in
+§3n is what changes them (767.34 → 781.34), and that cost is itemised there.
+
+## 3n. CodeRabbit review round on PR #12 — five real defects, four self-inflicted (2026-12-12 UTC)
+
+The review found four regressions introduced by this PR's own render micro-churn and one
+pre-existing scheduler bug. Each was reproduced, fixed, and pinned by a test that FAILS
+when its fix is reverted (mutation-checked in this session, not assumed).
+
+| # | defect | mechanism | fix | guard |
+|---|---|---|---|---|
+| 1 | border walls drawn with a flat end colour | the cached gradient is anchored at the wall's own origin; the fill had been moved to absolute coordinates, so it sampled outside the gradient's range | fill and stroke are drawn in a frame translated to that origin, the inverse translate replacing the removed `save()/restore()` | test 82 (border fills run under a non-zero translate) |
+| 2 | teal glow bleeding into the next obstacle | the border branch armed `shadowBlur` and returned; the old `restore()` discarded it | `shadowBlur=0` before returning (a colour with blur 0 is inert) | test 82 (no wall body fill under an armed shadow) |
+| 3 | player hull stroked with round joins | trail/slash passes set `lineCap/lineJoin='round'`; the removed `save()/restore()` had scoped them, and the player's own `save()` captured the leaked value | one reset per frame after the trail/slash pass | test 82 (no frame ends with rounded line state) |
+| 4 | underground-mole outline at the plasma preview's width | the preview leaves `lineWidth=4*zoom`; the mole outline sets none of its own | explicit `lineWidth=2` | test 82 ordered-write replay |
+| 5 | **a refused boss spawn announced a boss that did not exist** | `spawnBoss` returns `null` at `CAP_ENEMIES`, but the 1400 ms warning still showed the boss bar, `DANGER`, screen shake and boss music, and the Adventure scheduler had already set `*Spawned` — so the encounter was skipped for the rest of the run | `startBossWave` pre-checks the slot (dead enemies count as free, since `spawnAt` reclaims them) and returns silently, re-arming the flag; the deferred callback re-tests the spawn result and re-arms on a late refusal | test 83 covers both the immediate and the deferred refusal, plus a positive control that the same call succeeds with a free slot |
+
+Also fixed: v3 checkpoints that predate `stats.dmgByCause` restored with every cause at
+zero, so `KILLED BY · N%` divided a partial table by the full total (100 historical + 10
+bullet read 9 % for bullet). Untracked damage is now booked as `unknown` during restore —
+ADDED to the bucket the save already had, not assigned over it (a second review pass caught
+that: `{bullet:20, unknown:30}` against `dmgTaken=100` totals 70 and oscillates 30↔50 across
+round-trips). The invariant is `sum(causes) === dmgTaken`. Guard: test 84 (partial table,
+idempotence, and a complete table preserved verbatim).
+
+Cost of the render fixes, measured deterministically (same config, frozen `84414cf`
+baseline): combat ops/frame 767.34 → 781.34 (+1.82 %; transform +8, style +6). That is the
+price of drawing the borders correctly and clearing the shadow; the result is still
+−4.41 % against the pre-PR baseline. Table in `BENCHMARK.md`.
+
+Suite: **132/132**, `npm run ci` green, 4 new guards.
+
+A methodological note from this round: `index.html` in the working tree is what the
+counters measure, so a stale bundle silently invalidates a comparison. One earlier figure
+in this session was taken that way and has been corrected here; `--target`-based runs are
+now always compared against an explicit commit's bundle (`git show <sha>:index.html`).

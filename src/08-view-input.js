@@ -63,7 +63,10 @@ function newGame(){
   __npW2SDirty=true;
   _phantomWasActive=false;
   streakCount=0;streakTimer=0;firstStrike=false;aceWindow=0;aceKills=0;
-  stats={dmgDealt:0,dmgTaken:0,kills:0,bossKills:0,upgrades:{},goldEarned:0,maxCombo:0};
+  // dmgByCause is allocated up front (12 numeric keys) so the stats panel and the death
+  // screen can read a fixed shape without a null branch, and the serialiser never has to
+  // invent it. __npDmgTable() lives beside the damage path.
+  stats={dmgDealt:0,dmgTaken:0,kills:0,bossKills:0,upgrades:{},goldEarned:0,maxCombo:0,dmgByCause:__npDmgTable()};
   pendingLevelUpCount=0;
   (document.getElementById('slotRocket')||__npNullEl).classList.add('locked');const sr=document.getElementById('slotRail');if(sr)sr.classList.add('locked');applyOwnedShopToPlayer();
   if(typeof advBadges!=='undefined'){

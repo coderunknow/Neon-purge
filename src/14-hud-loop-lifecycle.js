@@ -1,10 +1,29 @@
+// One ring implementation for both the renderer and the tests: if the read index were
+// duplicated in a test hook, an off-by-one in the renderer would go unnoticed.
+function __npCursorTrailPush(x,y){
+  const tr=mouse.trail;
+  if(!tr.slots){tr.slots=new Array(8);for(let i=0;i<8;i++)tr.slots[i]={x:0,y:0};tr.head=0;tr.len=0;}
+  tr.head=(tr.head+1)%8;
+  if(tr.len<8)tr.len++;
+  const p=tr.slots[tr.head];
+  p.x=x;p.y=y;
+  return tr;
+}
+function __npCursorTrailStart(tr){return (tr.head-tr.len+1+8)%8;}
+
 function drawCursor(){
   if(state==='menu'||mobileMode)return;
   const playing=(state==='playing'||state==='levelup');
   const c=player&&player.weapon==='sword'?'#16c98a':(player&&player.weapon==='rocket'?'#ff7b00':(player&&player.weapon==='rail'?'#8dfcff':'#e0418a'));
-  mouse.trail.push({x:mouse.x,y:mouse.y});if(mouse.trail.length>8)mouse.trail.shift();
+  // The trail is a fixed 8-slot record (decide-and-paint in one pass, oldest first):
+  // pushing {x,y} and shifting every frame allocated 2 objects/frame at 60 fps. A
+  // ROTATING index keeps insertion order without moving elements; `len` distinguishes
+  // a partially filled ring (frames 1-8 of a run) from a full one, so the fade ramp
+  // still runs from oldest to the newest cursor position.
+  const tr=__npCursorTrailPush(mouse.x,mouse.y);
   ctx.globalCompositeOperation='lighter';
-  for(let i=0;i<mouse.trail.length;i++){const t=mouse.trail[i];const a=i/mouse.trail.length*0.35;glow(t.x,t.y,c,8,a);}
+  const start=__npCursorTrailStart(tr);
+  for(let i=0;i<tr.len;i++){const t=tr.slots[(start+i)%8];const a=i/tr.len*0.35;glow(t.x,t.y,c,8,a);}
   ctx.globalCompositeOperation='source-over';
   if(playing){const rot=gameTime*0.004;ctx.save();ctx.translate(mouse.x,mouse.y);ctx.strokeStyle=c;ctx.lineWidth=2;
     ctx.rotate(rot);for(let i=0;i<4;i++){ctx.beginPath();ctx.arc(0,0,12,i*TAU/4+0.3,i*TAU/4+TAU/4-0.3);ctx.stroke();}
@@ -278,11 +297,38 @@ function updateOffscreenArrows(){__npOffscreenArrowCount=0;if(!player)return;
       let ar=offscreenArrows[__npOffscreenArrowCount];if(!ar){ar={};offscreenArrows[__npOffscreenArrowCount]=ar;}
       ar.x=edgeX;ar.y=edgeY;ar.a=a;ar.col=col;ar.big=e.type==='boss'||e.type==='miniboss';__npOffscreenArrowCount++;}}}
 
+// Each arrow is a 4-point polygon. It used to cost a save()/restore() pair plus a
+// translate+rotate per arrow (2 state + 2 transform ops each, 5.7 state ops per
+// frame at the 5-arrow cap). The points are now rotated arithmetically around
+// ar.x/ar.y, which needs no context state at all; geometry, alpha and paint
+// order are identical (one sin/cos per arrow instead of two matrix ops).
+// Extracted so the rotated polygon math is unit-testable: the pre-optimisation
+// path rotated the context and drew (sz,0) (-0.6sz,-0.6sz) (-0.3sz,0)
+// (-0.6sz,+0.6sz); this must produce the same points, in the same order.
+function __npArrowPts(sz,ca,sa){
+  const P=__npArrowPtsBuf;
+  P[0][0]=sz*ca;P[0][1]=sz*sa;
+  P[1][0]=-0.6*sz*ca+0.6*sz*sa;P[1][1]=-0.6*sz*sa-0.6*sz*ca;
+  P[2][0]=-0.3*sz*ca;P[2][1]=-0.3*sz*sa;
+  P[3][0]=-0.6*sz*ca-0.6*sz*sa;P[3][1]=-0.6*sz*sa+0.6*sz*ca;
+  return P;
+}
+const __npArrowPtsBuf=[[0,0],[0,0],[0,0],[0,0]];
 function drawOffscreenArrows(){if(__npOffscreenArrowCount===0)return;
-  for(let i=0;i<__npOffscreenArrowCount;i++){const ar=offscreenArrows[i];ctx.save();ctx.translate(ar.x,ar.y);ctx.rotate(ar.a);
-    const sz=ar.big?12:7;ctx.fillStyle=ar.col;ctx.globalAlpha=0.5+sin(gameTime*0.005)*0.2;
-    ctx.beginPath();ctx.moveTo(sz,0);ctx.lineTo(-sz*0.6,-sz*0.6);ctx.lineTo(-sz*0.3,0);ctx.lineTo(-sz*0.6,sz*0.6);ctx.closePath();ctx.fill();
-    ctx.globalAlpha=1;ctx.restore();}}
+  const a0=0.5+sin(gameTime*0.005)*0.2;
+  ctx.globalAlpha=a0;
+  for(let i=0;i<__npOffscreenArrowCount;i++){const ar=offscreenArrows[i];
+    const sz=ar.big?12:7;ctx.fillStyle=ar.col;
+    const ca=cos(ar.a),sa=sin(ar.a);
+    // Local points (sz,0) (-0.6sz,-0.6sz) (-0.3sz,0) (-0.6sz,+0.6sz) rotated by ar.a.
+    const pts=__npArrowPts(sz,ca,sa);
+    ctx.beginPath();
+    ctx.moveTo(ar.x+pts[0][0],ar.y+pts[0][1]);
+    ctx.lineTo(ar.x+pts[1][0],ar.y+pts[1][1]);
+    ctx.lineTo(ar.x+pts[2][0],ar.y+pts[2][1]);
+    ctx.lineTo(ar.x+pts[3][0],ar.y+pts[3][1]);
+    ctx.closePath();ctx.fill();}
+  ctx.globalAlpha=1;}
 
 function drawScreenFlash(){if(screenFlash.alpha<=0)return;
   ctx.fillStyle=screenFlash.color;ctx.globalAlpha=screenFlash.alpha;ctx.fillRect(0,0,VW,VH);ctx.globalAlpha=1;
@@ -679,7 +725,29 @@ function serializePlayerForSave(p){
 }
 function serializeStatsForSave(s){
   s=s||{};
-  return {dmgDealt:__npToFinite(s.dmgDealt,0),dmgTaken:__npToFinite(s.dmgTaken,0),kills:__npToFinite(s.kills,0),bossKills:__npToFinite(s.bossKills,0),upgrades:clonePlainSmall(s.upgrades,{}),bossSkillUpgrades:clonePlainSmall(s.bossSkillUpgrades,{}),goldEarned:__npToFinite(s.goldEarned,0),maxCombo:__npToFinite(s.maxCombo,0)};
+  // dmgByCause rides along so the death screen can still rank incoming damage after a
+  // checkpoint restore (a resumed run keeps the damage it already took in the table).
+  //
+  // MIGRATION: a v3 save written before this table existed carries dmgTaken but no
+  // causes. Leaving it at zero made the "KILLED BY · N%" row divide a partial table by
+  // the full total (100 historical damage + 10 bullet damage read "bullet · 9 %"). Any
+  // damage the saved causes cannot account for is booked as `unknown`, so the table
+  // always sums to dmgTaken and the percentage stays truthful.
+  const causes=__npDmgTable();
+  if(s.dmgByCause&&typeof s.dmgByCause==='object')for(const k of DMG_CAUSES){if(Number.isFinite(Number(s.dmgByCause[k])))causes[k]=Math.max(0,Number(s.dmgByCause[k]));}
+  // The shortfall is ADDED to whatever `unknown` the save already booked, never assigned
+  // over it: a table of {bullet:20, unknown:30} against dmgTaken=100 needs 50 more
+  // unknown (total 100), not 50 replacing 30 (total 70). Assigning also made repeated
+  // serialize/restore round-trips oscillate the bucket between 30 and 50.
+  //
+  // The invariant this restores is sum(causes) === dmgTaken, which is what the death
+  // screen's percentage divides by. Every writer of dmgByCause must preserve it; a
+  // deliberately under-counting table cannot survive the round-trip.
+  let attributed=0;
+  for(const k of DMG_CAUSES)attributed+=causes[k];
+  const taken=__npToFinite(s.dmgTaken,0);
+  if(taken>attributed)causes.unknown+=taken-attributed;
+  return {dmgDealt:__npToFinite(s.dmgDealt,0),dmgTaken:__npToFinite(s.dmgTaken,0),kills:__npToFinite(s.kills,0),bossKills:__npToFinite(s.bossKills,0),upgrades:clonePlainSmall(s.upgrades,{}),bossSkillUpgrades:clonePlainSmall(s.bossSkillUpgrades,{}),goldEarned:__npToFinite(s.goldEarned,0),maxCombo:__npToFinite(s.maxCombo,0),dmgByCause:causes};
 }
 function serializeTurretsForSave(list){
   if(!Array.isArray(list))return [];
@@ -709,6 +777,10 @@ function normalizePlayerAfterLoad(){
   player.matrixLevel=__npToFinite(player.matrixLevel,0);player.matrixCd=__npToFinite(player.matrixCd,0);player.matrixCount=__npToFinite(player.matrixCount,0);
   player.parasiticLevel=__npToFinite(player.parasiticLevel,0);player.parasiticCd=__npToFinite(player.parasiticCd,0);player.parasiticActive=__npToFinite(player.parasiticActive,0);
   player.ricochetLevel=__npToFinite(player.ricochetLevel,0);player.ricochetChance=__npToFinite(player.ricochetChance,0.25);player.ricochetExplosion=__npToFinite(player.ricochetExplosion,1);
+  // ricochetChance is memoised on ricochetLevel (see updatePassiveBoosts). Clearing
+  // the stamp here forces the next frame to recompute, so a chance written by a
+  // save/load path can never be shadowed by a stale stamp.
+  player._ricochetLvl=-1;
   player.overdriveLevel=__npToFinite(player.overdriveLevel,0);player._matCalcTick=player._matCalcTick||0;
 }
 function isValidSavedRunSnapshot(snap){

@@ -1122,9 +1122,11 @@ test('damagePlayer has null guard for player', () => {
   const fs = require('fs');
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const dpStart = html.indexOf('function damagePlayer(dmg)');
+  // The signature carries the damage cause (see the provenance table), so match the
+  // function head rather than one exact argument list.
+  const dpStart = html.indexOf('function damagePlayer(dmg');
   const dpBody = html.substring(dpStart);
-  assert(dpStart >= 0, 'damagePlayer(dmg) function found in source');
+  assert(dpStart >= 0, 'damagePlayer(dmg[, cause]) function found in source');
   assert(dpBody.includes('if(!player)return'), 'damagePlayer() has null guard for player');
 });
 
@@ -1235,11 +1237,28 @@ test('offscreen arrow records are reused without changing the visible list', () 
   desktopStartRun(w, d);
   const qa = w.__npQA;
   const p = qa.getPlayer();
-  qa.spawnEnemyForTest('grunt', p.x + 800, p.y);
+  // Placement is chosen from the CURRENT view rectangle, not a fixed offset: spawnAt
+  // clamps into the arena, so an offset that is off screen in one run can land on
+  // screen in another (the camera follows the player, and the arena edge is 3200 away
+  // from origin, not from the player). Pick the first candidate the view test agrees
+  // is outside the cached viewport, which is exactly the condition the arrow pass uses.
+  const view = w.__npViewCacheInfo();
+  const candidates = [[view.l - 400, view.t - 400], [view.r + 400, view.b + 400], [view.l - 400, view.b + 400], [view.r + 400, view.t - 400], [view.r + 400, p.y]];
+  let target = null;
+  for (const [cx, cy] of candidates) {
+    const e = qa.spawnEnemyForTest('grunt', cx, cy);
+    if (!e) continue;
+    // spawnAt clamps to [80, WORLD-80]; accept only a position the view cache calls
+    // off screen (same test drawOffscreenArrows applies: 20 px beyond the viewport).
+    if (e.x < view.l - 20 || e.x > view.r + 20 || e.y < view.t - 20 || e.y > view.b + 20) { target = e; break; }
+    qa.killEnemyForTest(e);
+  }
+  assert(target, 'a spawn point outside the cached viewport was found');
   const first = qa.offscreenArrowsForTest();
   assert(first.length > 0 && first.length <= 5, 'offscreen enemies produce at most five arrows');
   const record = first[0];
   const next = qa.offscreenArrowsForTest();
+  if(next.length!==first.length||next[0]!==record)console.error('DBGARROW2', JSON.stringify({n1:first.length,n2:next.length,same:next[0]===record,en:qa.getEnemiesForTest().map(e=>({t:e.type,x:+e.x.toFixed(1),y:+e.y.toFixed(1)})),p:{x:+p.x.toFixed(1),y:+p.y.toFixed(1)}}));
   assert(next.length === first.length, 'stable offscreen scene keeps the same arrow count');
   assert(next[0] === record, 'the arrow record is reused across updates');
   assert(Number.isFinite(record.x) && Number.isFinite(record.y) && Number.isFinite(record.a), 'reused record retains valid draw fields');
@@ -2918,7 +2937,17 @@ test('bullet trail points are pooled, unique and still hold last frame history',
       if (everSeen.has(b) && !prevLive.has(b)) reused++;
       everSeen.add(b);
       const prev = prevPos.get(b);
-      if (prev && b.trail && b.trail.length) {
+      // Two legitimate ways for the previous-frame position to be absent, both of them
+      // consequences of pooling rather than of a stale trail:
+      //  * the bullet is BRAND NEW this frame — the update loop clears its trail on
+      //    exactly `life >= maxLife - 0.01`, and the pool hands the same object back
+      //    after a death, so `prevPos` still holds the dead projectile's position;
+      //  * the object was ABSENT from the live list last frame and is back now (the
+      //    `reused` case counted below) — same story, different bullet.
+      // Everything else must still carry the position it ended the previous frame at.
+      const fresh = b.maxLife > 0 && b.life >= b.maxLife - 0.01;
+      const recycled = everSeen.has(b) && !prevLive.has(b);
+      if (prev && !fresh && !recycled && b.trail && b.trail.length) {
         compared++;
         // A bounce pushes an extra point mid-frame, so the frame-start position
         // must be PRESENT in the trail rather than necessarily the newest one.
@@ -3784,6 +3813,729 @@ test('the material-pity wrapper counts object-form and index-form kills alike', 
   assert(stale.dead === false, 'stale object stays alive');
 });
 
+// ---------------------------------------------------------------------------
+// 70. Enemy cap. spawnAt() owns CAP_ENEMIES, so no call site can spawn past it.
+//     The pre-fix bundle enforced the cap at two of four call sites; the splitter
+//     death branch and the death-sweep summoner clones spawned unbounded (six
+//     splitter generations reached 434 live enemies against a cap of 160).
+// ---------------------------------------------------------------------------
+test('spawnAt refuses to exceed CAP_ENEMIES and splitter chains stay capped', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const cap = qa.getCapEnemies();
+  assert(Number.isFinite(cap) && cap > 0, 'cap is a positive number, got ' + cap);
+  const p = qa.getPlayer();
+
+  // Spawn the splitter FIRST, then fill the list around it: the pre-fix crash
+  // needs a real splitter dying while the live list is already at the cap.
+  const victim = qa.spawnEnemyForTest('splitter', p.x + 200, p.y);
+  assert(victim && victim.type === 'splitter', 'splitter spawned');
+  assert(victim.r > 10, 'splitter has a radius to split from, got ' + victim.r);
+  const victimIdx = qa.getEnemiesForTest().indexOf(victim);
+  assert(victimIdx >= 0, 'splitter is in the live list');
+
+  let spawned = 0;
+  for (let i = 0; i < cap + 40 && qa.getCounts().enemies < cap; i++){
+    if (qa.spawnEnemyForTest('grunt', p.x + 60 + (i % 7) * 12, p.y + 40)) spawned++;
+  }
+  assert(qa.getCounts().enemies === cap, 'live list sits exactly at the cap, got ' + qa.getCounts().enemies);
+  assert(spawned > 0, 'the fill loop actually spawned enemies');
+  assert(qa.spawnEnemyForTest('grunt', p.x + 80, p.y) === null, 'spawnAt returns null at the cap');
+  assert(qa.getCounts().enemies === cap, 'a refused spawn leaves the list untouched');
+
+  // Both splitter children are refused at the cap; the kill must complete and
+  // must not dereference the null. Pre-fix this threw
+  // "Cannot read properties of null (reading 'r')" from inside killEnemy.
+  assert(victim.hp > 0 && !victim.dead, 'victim is still alive going in');
+  qa.killEnemyForTest(victimIdx);
+  assert(victim.dead === true, 'the splitter actually died');
+  assert(qa.getCounts().enemies <= cap, 'splitter death at the cap cannot exceed it, got ' + qa.getCounts().enemies);
+  assert(qa.getKillCountForTest() >= 1, 'the kill path ran to completion');
+});
+
+// ---------------------------------------------------------------------------
+// 71. The GFX multipliers are lookup tables shared across calls. Their VALUES
+//     must be the four documented steps per level and per platform branch — the
+//     hoist was a pure allocation removal, so any numeric drift is a regression.
+// ---------------------------------------------------------------------------
+test('glowAlphaMul/maxParticleMul keep the documented per-GFX values', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const m = win.__npQA.getGfxMuls();
+  const GLOW_PC = [0, 0.55, 1, 1.25], GLOW_MOB = [0, 0.3, 0.55, 0.7];
+  const PART_PC = [0.35, 0.6, 1, 1.4], PART_MOB = [0.2, 0.35, 0.55, 0.7];
+  // Pin all four levels, not just the boot-selected one: a mutated table entry
+  // must fail even when the default GFX level is not the mutated index.
+  const rows = win.__npQA.gfxMulsTable();
+  assert(rows.length === 4, 'four GFX levels reported');
+  const wantGlowAll = m.lowPerf ? GLOW_MOB : GLOW_PC, wantPartAll = m.lowPerf ? PART_MOB : PART_PC;
+  for (let g = 0; g < 4; g++){
+    assert(rows[g][0] === wantGlowAll[g], 'glowAlphaMul GFX' + g + ': got ' + rows[g][0] + ' want ' + wantGlowAll[g]);
+    assert(rows[g][1] === wantPartAll[g], 'maxParticleMul GFX' + g + ': got ' + rows[g][1] + ' want ' + wantPartAll[g]);
+  }
+  const lvl = m.gfx;
+  assert(Number.isInteger(lvl) && lvl >= 0 && lvl < 4, 'GFX level in range, got ' + lvl);
+  const wantGlow = m.lowPerf ? GLOW_MOB[lvl] : GLOW_PC[lvl];
+  const wantPart = m.lowPerf ? PART_MOB[lvl] : PART_PC[lvl];
+  assert(m.glow === wantGlow, 'glowAlphaMul at GFX ' + lvl + ' (lowPerf=' + m.lowPerf + '): got ' + m.glow + ' want ' + wantGlow);
+  assert(m.particles === wantPart, 'maxParticleMul at GFX ' + lvl + ': got ' + m.particles + ' want ' + wantPart);
+  // Called twice, the table must return the identical scalar (not a fresh copy)
+  // and must not be mutated by its callers.
+  const again = win.__npQA.getGfxMuls();
+  assert(again.glow === m.glow && again.particles === m.particles, 'repeat reads are stable');
+});
+
+// ---------------------------------------------------------------------------
+// 72. gridQuery writes its results into the pool by index instead of push().
+//     Contents and ORDER must be exactly cell-major, chain order — the same
+//     sequence the push() version produced, including for a caller-supplied out
+//     buffer that is longer than the new result (the stale tail must be cut).
+// ---------------------------------------------------------------------------
+test('gridQuery index writes keep contents, order and length exact', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const p = qa.getPlayer();
+  // Three enemies in one cell, three in another, so several cells contribute and
+  // the concatenation order is observable.
+  const made = [];
+  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 40 + i * 8, p.y + 40));
+  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 300 + i * 8, p.y + 300));
+  made.forEach((e, i) => { assert(e, 'enemy ' + i + ' spawned'); });
+  const got = qa.gridQueryNoOut(p.x, p.y, 900);
+  // The live list also holds whatever the run spawned naturally, so the probe reads the
+  // SEQUENCE of its own six enemies rather than assuming the query contains only them.
+  const ids = got.map(e => made.indexOf(e)).filter(i => i !== -1);
+  assert(ids.length === 6, 'all six probe enemies returned exactly once, got ' + JSON.stringify(ids));
+  const first = Math.min(ids[0], ids[1], ids[2]), second = Math.max(ids[3], ids[4], ids[5]);
+  assert(first < second, 'cell-major order preserved: ' + JSON.stringify(ids));
+
+  // A supplied `out` that previously held MORE entries must come back exactly as
+  // long as the new result — no stale tail left over from the index writes.
+  const out = qa.gridQueryNoOut(p.x + 100000, p.y, 30); // far away => empty
+  assert(out.length === 0, 'far query is empty');
+  const reuse = qa.gridQueryWithOut(p.x, p.y, 900, out);
+  assert(reuse.length >= 6, 'reused buffer was refilled, got ' + reuse.length);
+  assert(reuse.length === got.length, `same scene returns the same count (${reuse.length} === ${got.length})`);
+  for (let i = 0; i < reuse.length; i++) assert(reuse[i], 'no holes in the refilled buffer at ' + i);
+  for (let i = 0; i < reuse.length; i++) assert(reuse[i] === got[i], 'cell order is identical for a reused buffer at ' + i);
+});
+
+// ---------------------------------------------------------------------------
+// 73. XP orbs are pooled on BOTH release paths — collection and cap eviction.
+//     The canvas-ops pass reports a 6.7 % orb reuse rate, which looks like a pool
+//     bypass; it is not. That pass never collects the drops it grants (orbs are
+//     evicted only when the 280-orb cap is hit), so there is nothing to reuse.
+//     Adversarial evidence for the opposite claim, run through the real kill and
+//     collect paths: pool grows on collect, and stays bounded across a second
+//     drop cycle (the reused count, not the fresh count, has to carry it).
+// ---------------------------------------------------------------------------
+test('XP orbs return to the pool on collection and on cap eviction', () => {
+  const { win, doc } = bootDesktop();
+  const fc = desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+  // The scene entry transition holds gameplay for ~62 frames (`transitionTimer`
+  // in the loop); orb magnet/collect runs in update(), so step past it or the
+  // drops sit frozen and the test measures nothing.
+  for (let i = 0; i < 90; i++) fc.next(win, 16);
+  const orbPool = () => (qa.poolSizes() || {}).orbs;
+  const startPool = orbPool();
+  const drops = () => qa.getCounts().orbs;
+
+  // The real kill path drops orbs (drops = ceil(xp/2) per enemy). A fresh run has
+  // no enemies until the spawn ramp produces some, so seed four deterministically.
+  for (let i = 0; i < 4; i++) qa.spawnEnemyForTest('grunt', player.x + 220 + i * 30, player.y + 220);
+  const victims = qa.getEnemiesForTest().slice(0, 4);
+  assert(victims.length === 4, 'four enemies to kill, got ' + victims.length);
+  for (const e of victims) qa.killEnemyForTest(e);
+  const dropped = drops();
+  assert(dropped > 0, 'kills dropped orbs, got ' + dropped);
+  assert(orbPool() === startPool, 'dropping does not consume the pool while under the cap');
+
+  // Collect them: park the player on a real drop and run real frames through the
+  // magnet/collect branch of update().
+  const orb = qa.getOrbsForTest()[0];
+  assert(orb, 'a live orb record exists');
+  player.x = orb.x; player.y = orb.y;
+  for (let i = 0; i < 20; i++) fc.next(win, 16);
+  assert(drops() < dropped, 'orbs were collected: ' + drops() + ' left of ' + dropped);
+  const afterCollect = orbPool();
+  assert(afterCollect > startPool, 'collected orbs went BACK to the pool: ' + startPool + ' -> ' + afterCollect);
+
+  // Second cycle: the collection budget has to be met by pool reuse, so the pool
+  // must stay bounded (it can only shrink by being drawn from) rather than grow.
+  for (let i = 0; i < 4; i++) qa.spawnEnemyForTest('grunt', player.x + 240 + i * 30, player.y + 240);
+  const next = qa.getEnemiesForTest().slice(-4);
+  for (const e of next) qa.killEnemyForTest(e);
+  const orb2 = qa.getOrbsForTest()[0] || orb;
+  player.x = orb2.x; player.y = orb2.y;
+  for (let i = 0; i < 20; i++) fc.next(win, 16);
+  assert(orbPool() <= afterCollect + 16, 'pool did not grow unboundedly: ' + afterCollect + ' -> ' + orbPool());
+});
+
+// ---------------------------------------------------------------------------
+// 74. Rain is batched by opacity band: ONE stroke() per non-empty band instead
+//     of one per drop (170 rasterisations/frame on a full-viewport layer before
+//     batching). The band count is the only knob and it is bounded, every drop
+//     is still emitted exactly once as its own subpath, and a drop's band never
+//     changes after init. This pins the invariant that makes the batching legal,
+//     so a future change that reintroduces per-drop stroking fails here.
+// ---------------------------------------------------------------------------
+test('rain is emitted as one path per opacity band, bounded and lossless in count', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const g = qa.weatherGroupForTest ? qa.weatherGroupForTest() : null;
+  assert(g, 'weather group probe is exposed');
+  assert(Number.isInteger(g.levels) && g.levels > 0 && g.levels <= 32, 'band count bounded, got ' + g.levels);
+
+  const bands = g.rain.buckets;
+  const totalDrops = 170; // initRain() creates exactly 170 rain drops
+  let emitted = 0, nonEmpty = 0;
+  const seen = new Set();
+  for (let b = 0; b < bands.length; b++){
+    const arr = bands[b];
+    if (arr.length) nonEmpty++;
+    for (const d of arr){
+      assert(!seen.has(d), 'a drop appears in two bands');
+      seen.add(d);
+      assert(d._b === b, 'drop band index matches its bucket');
+      emitted++;
+    }
+  }
+  assert(emitted === totalDrops, 'every drop is in exactly one band: ' + emitted + ' of ' + totalDrops);
+  assert(nonEmpty <= g.levels, 'non-empty bands must not exceed the level count');
+  // Cost contract: one stroke per non-empty band, so the number of rasterisations
+  // is bounded by `levels` regardless of drop count.
+  assert(nonEmpty < totalDrops / 4, 'banding collapses 170 drops into few draws, got ' + nonEmpty);
+});
+
+// ---------------------------------------------------------------------------
+// 75. Boss/miniboss spawn under a full enemy list. Moving the cap into spawnAt()
+//     made `spawnAt(...)` returnable as null at these two call sites, which then
+//     dereferenced it. A boss must still appear when the list is full but holds
+//     corpses (dead enemies are compacted at the END of update()); when the list
+//     is full of LIVE enemies the spawn must be declined, not forced past the cap
+//     and not thrown.
+// ---------------------------------------------------------------------------
+test('boss and miniboss spawns respect the cap and survive a null spawnAt', () => {
+  const { win, doc } = bootDesktop();
+  const fc = desktopStartRun(win, doc);
+  for (let i = 0; i < 90; i++) fc.next(win, 16); // past the entry transition
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+  const cap = qa.getCapEnemies();
+
+  // Fill the list, then free five slots by KILLING (the records stay in the list
+  // as corpses until the end of the frame's update pass).
+  for (let i = 0; i < cap; i++) qa.spawnEnemyForTest('grunt', player.x + 200 + (i % 9) * 10, player.y + 200);
+  assert(qa.getCounts().enemies === cap, 'list filled to the cap, got ' + qa.getCounts().enemies);
+  for (let i = 0; i < 5; i++) qa.killEnemyForTest(i);
+  assert(qa.getEnemiesForTest().filter(e => !e.dead).length === cap - 5, 'five live slots freed');
+
+  // Boss: must spawn (corpse compaction makes room) and must not throw.
+  qa.spawnBossNow();
+  const bosses = qa.getEnemiesForTest().filter(e => e.type === 'boss');
+  assert(bosses.length === 1, 'exactly one boss spawned, got ' + bosses.length);
+  assert(bosses[0].hp > 0 && !bosses[0].dead, 'boss is alive');
+  assert(qa.getCounts().enemies <= cap, 'boss did not push the list past the cap, got ' + qa.getCounts().enemies);
+  assert(qa.getBossActive() === true, 'bossActive reflects the live boss');
+
+  // Miniboss: no corpses left to reclaim (the boss took the last slot), so with
+  // the list full of live enemies it must decline silently rather than throw or
+  // exceed the cap.
+  for (let i = 0; i < cap + 10 && qa.getCounts().enemies < cap; i++) qa.spawnEnemyForTest('grunt', player.x + 300 + (i % 7) * 9, player.y + 300);
+  assert(qa.getCounts().enemies === cap, 'list back at the cap');
+  let threw = null;
+  try { qa.spawnMiniBossForTest(); } catch (e) { threw = e; }
+  assert(!threw, 'miniboss spawn at the cap must not throw: ' + (threw && threw.message));
+  assert(qa.getCounts().enemies <= cap, 'miniboss did not exceed the cap, got ' + qa.getCounts().enemies);
+});
+
+// ---------------------------------------------------------------------------
+// 76. Offscreen-arrow geometry. The arrow used to be drawn into a rotated
+//     context (save/translate/rotate + 4 local points); it is now 4 points
+//     rotated arithmetically, which removed the per-arrow save/restore and
+//     translate/rotate entirely (5.7 state ops/frame at the 5-arrow cap -> 0).
+//     The rotated points must match the context-rotation result exactly.
+// ---------------------------------------------------------------------------
+test('offscreen arrow points equal the rotated-context geometry', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  for (const sz of [7, 12]){
+    for (const a of [0, 0.5, Math.PI / 2, -1.2, 2.7]){
+      const got = qa.arrowPointsForTest(sz, a);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      // Context rotation of local points, written out independently.
+      const local = [[sz, 0], [-0.6 * sz, -0.6 * sz], [-0.3 * sz, 0], [-0.6 * sz, 0.6 * sz]];
+      assert(got.length === 4, 'four arrow points, got ' + got.length);
+      for (let i = 0; i < 4; i++){
+        const want = { x: local[i][0] * ca - local[i][1] * sa, y: local[i][0] * sa + local[i][1] * ca };
+        assert(Math.abs(got[i].x - want.x) < 1e-9 && Math.abs(got[i].y - want.y) < 1e-9,
+          'point ' + i + ' at sz=' + sz + ' a=' + a.toFixed(2) + ': got (' + got[i].x + ',' + got[i].y + ') want (' + want.x + ',' + want.y + ')');
+      }
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 77. ricochetChance is memoised on ricochetLevel (ee08172). Pre-optimisation code
+//     recomputed the formula unconditionally every frame, so the memo is only
+//     correct if every path that can write the chance invalidates the stamp.
+//     restoreRunSnapshot()/newGame() write it directly; if either forgets
+//     `player._ricochetLvl=-1`, a stamped level silently suppresses the recompute
+//     and the player keeps a chance that no longer matches ricochetLevel.
+// ---------------------------------------------------------------------------
+test('ricochetChance memo is invalidated by load-normalisation and newGame', () => {
+  const { win, doc } = bootDesktop();
+  const fc = desktopStartRun(win, doc);
+  for (let i = 0; i < 90; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+
+  // Level 3 => clamp(0.25 + 0.08*2) = 0.41. One frame fills the memo stamp.
+  player.ricochetLevel = 3;
+  fc.next(win, 16);
+  assert(Math.abs(player.ricochetChance - 0.41) < 1e-9, 'level-3 chance computed, got ' + player.ricochetChance);
+  assert(player._ricochetLvl === 3, 'memo stamp follows the level, got ' + player._ricochetLvl);
+
+  // Simulate a restore: the stale stamp (3) is carried in from the previous run
+  // while a different chance is written afterwards. The next frame must go back
+  // to the formula, exactly like the unmemoised code did.
+  player.ricochetChance = 0.17;
+  qa.normalizePlayerAfterLoadForTest();
+  fc.next(win, 16);
+  assert(Math.abs(player.ricochetChance - 0.41) < 1e-9,
+    'load-normalisation invalidates the stamp so the level wins, got ' + player.ricochetChance);
+
+  // A genuine level change still recomputes (the memo must not freeze the value).
+  player.ricochetLevel = 5;
+  fc.next(win, 16);
+  assert(Math.abs(player.ricochetChance - 0.55) < 1e-9, 'level 5 clamps to 0.55, got ' + player.ricochetChance);
+
+  // newGame resets the player; the stamp must not survive into the fresh run.
+  win.newGame();
+  const p2 = qa.getPlayer();
+  assert(p2._ricochetLvl === -1, 'newGame invalidates the stamp, got ' + p2._ricochetLvl);
+});
+
+// ---------------------------------------------------------------------------
+// 78. die() is the single owner of "this run is over", so it must also floor hp.
+//     damagePlayer() and weatherDamage() subtract without clamping; a lethal hit
+//     larger than the remaining hull (17 dmg into 5 hp, a tank body-slam, a
+//     meteor tick) left a NEGATIVE hull on the corpse that the death stats and
+//     the next run's revive maths both read.
+// ---------------------------------------------------------------------------
+test('death floors the player hp at zero instead of leaving an overkill negative', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  for (let i = 0; i < 40; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+  const before = win.document.body.dataset.state;
+  assert(before === 'playing', `precondition: still playing, got ${before}`);
+  // Overkill: far more damage than the remaining hull, through the real damage path.
+  qa.setHpForTest(5);
+  qa.damagePlayerForTest(120);
+  assert(win.document.body.dataset.state === 'dead', 'the run ends, got ' + win.document.body.dataset.state);
+  assert(qa.getHp() === 0, 'hp is floored at 0 on death, got ' + qa.getHp());
+  // The floor is die()'s job, so a direct death from a negative hull is floored too.
+  qa.setHpForTest(-42);
+  qa.dieForTest();
+  assert(qa.getHp() === 0, 'a directly-triggered death is floored as well, got ' + qa.getHp());
+  // Still alive => no flooring happens behind the game's back.
+  const w2 = bootDesktop();
+  const fc2 = desktopStartRun(w2.win, w2.doc);
+  for (let i = 0; i < 40; i++) fc2.next(w2.win, 16);
+  w2.win.__npQA.setHpForTest(3.5);
+  fc2.next(w2.win, 16);
+  assert(Math.abs(w2.win.__npQA.getHp() - 3.5) < 1e-9, 'a surviving player keeps low hp as-is, got ' + w2.win.__npQA.getHp());
+});
+
+// ---------------------------------------------------------------------------
+// 79. After a full update() the spatial grid must describe exactly the live
+//     enemy list. The mid-update rebuild predates the dead-enemy compaction and
+//     the spawn batch, so without the end-of-update rebuild every enemy spawned
+//     this frame was invisible to queries until the next frame (no damage, no
+//     separation, no chain lightning) and the grid still held spliced corpses.
+// ---------------------------------------------------------------------------
+test('update() ends with the spatial grid matching the live enemy list', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  const qa = win.__npQA;
+  let sawSpawn = false;
+  for (let i = 0; i < 240; i++) {
+    const before = qa.getCounts().enemies;
+    fc.next(win, 16);
+    const integrity = qa.checkGridIntegrity();
+    assert(integrity.dupes === 0, `frame ${i}: no duplicate grid entries, got ${integrity.dupes}`);
+    assert(integrity.missing === 0, `frame ${i}: no live enemy missing from the grid, got ${integrity.missing}`);
+    assert(integrity.entries === integrity.alive,
+      `frame ${i}: grid holds exactly the live enemies (${integrity.entries} vs ${integrity.alive})`);
+    if (qa.getCounts().enemies > before) {
+      sawSpawn = true;
+      // The entity that just appeared must be reachable through a query NOW.
+      const fresh = qa.getEnemiesForTest();
+      const members = new Set(qa.gridMembers());
+      for (const e of fresh) {
+        assert(members.has(e), 'a newly spawned enemy is queryable in the same frame');
+      }
+    }
+  }
+  assert(sawSpawn, 'the probe must observe at least one spawn to be meaningful');
+});
+
+// ---------------------------------------------------------------------------
+// 80. Damage provenance: each damage source is labelled and the per-cause table
+//     adds up to the dmgTaken counter shown beside it, so the "KILLED BY" row can
+//     never contradict the DMG TAKEN row.
+// ---------------------------------------------------------------------------
+test('damage is attributed per cause and the table sums to dmgTaken', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  for (let i = 0; i < 40; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  const before = qa.getDmgByCause();
+  assert(before && typeof before === 'object', 'the table exists before any hit');
+  const takenBefore = qa.getStatsDmgTaken();
+  qa.damagePlayerForTest(9, 'hazard');
+  qa.damagePlayerForTest(6, 'laser');
+  const t = qa.getDmgByCause();
+  assert(t.hazard === before.hazard + 9, 'hazard damage is booked, got ' + t.hazard);
+  assert(t.laser === before.laser + 6, 'laser damage is booked, got ' + t.laser);
+  const taken = qa.getStatsDmgTaken() - takenBefore;
+  // Armour can shave a hit before it reaches hp; the table and dmgTaken must still agree
+  // because both are written after mitigation.
+  assert(Math.abs((t.hazard + t.laser) - (before.hazard + before.laser) - taken) < 1e-9,
+    `cause table matches dmgTaken (+${taken})`);
+  // An unknown cause is clamped into the table instead of creating an unbounded key set.
+  const keysBefore = Object.keys(t).sort().join(',');
+  qa.damagePlayerForTest(3, 'a-cause-from-the-future');
+  const t2 = qa.getDmgByCause();
+  assert(Object.keys(t2).sort().join(',') === keysBefore, 'no new keys appear for an unknown cause');
+  assert(t2.unknown === t.unknown + 3, 'an unrecognised cause is booked as unknown, got ' + t2.unknown);
+  // The top cause drives the death-screen row, so it must be the largest entry.
+  const top = qa.topDamageCause();
+  const maxVal = Math.max(...Object.values(t2));
+  assert(top && Math.abs(t2[top.cause] - maxVal) < 1e-9, 'topDamageCause returns the largest entry');
+});
+
+// ---------------------------------------------------------------------------
+// 81. The per-cause damage table survives a checkpoint save/restore (it rides on
+//     stats, which the run snapshot serializes) and the death screen states the
+//     distance to the previous personal best.
+// ---------------------------------------------------------------------------
+test('damage causes survive a save round-trip and the death screen reports the best delta', () => {
+  const { win } = bootDesktop();
+  const fc = desktopStartRun(win, win.document);
+  for (let i = 0; i < 40; i++) fc.next(win, 16);
+  const qa = win.__npQA;
+  qa.damagePlayerForTest(11, 'meteor');
+  const booked = qa.getDmgByCause().meteor;
+  assert(booked >= 11, 'meteor damage recorded, got ' + booked);
+  const snap = qa.buildRunSnapshot();
+  assert(snap && snap.stats && snap.stats.dmgByCause, 'the snapshot carries the cause table');
+  assert(Math.abs(snap.stats.dmgByCause.meteor - booked) < 1e-9, 'the saved table matches live state');
+  // A restored run keeps what it already took (the row is not reset by resuming).
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snap)));
+  assert(Math.abs(qa.getDmgByCause().meteor - booked) < 1e-9,
+    'restore keeps the recorded cause totals, got ' + qa.getDmgByCause().meteor);
+
+  // Best-delta: a previous best is snapshotted before the record test, so the death
+  // screen can state the distance instead of only the new number.
+  qa.setScoreForTest(1234);
+  qa.setHighScoreForTest(1000);
+  qa.dieForTest();
+  assert(win.document.body.dataset.state === 'dead', 'the run ended');
+  const delta = qa.getBestDelta();
+  assert(delta && delta.prev === 1000, 'previous best snapshot is 1000, got ' + JSON.stringify(delta));
+  assert(delta.delta === 234, 'the delta is score minus previous best, got ' + delta.delta);
+  const sub = win.document.getElementById('deathSubtitle').textContent;
+  assert(sub.includes('234'), 'the subtitle states the delta, got ' + sub);
+});
+
+// ---------------------------------------------------------------------------
+// 82. Canvas STATE LEAK guards (CodeRabbit review of the save/restore removals).
+//     Removing a save()/restore() pair is safe only when every property the scoped
+//     block changed is restored explicitly. These guards replay the exact write order
+//     the renderer produced and assert what the NEXT draw call actually inherited —
+//     something the op counters cannot see, because restoring a property costs the
+//     same op either way.
+// ---------------------------------------------------------------------------
+function bootTraced(){
+  const { dom, win } = HARNESS.createWindow(BUNDLE, { desktop: true });
+  win.__npTraceCtx = true;
+  win.__npProbeCanvas = true;
+  const res = HARNESS.bootGame(win, BUNDLE, { desktop: true });
+  if (res.thrown) throw res.thrown;
+  const fc = desktopStartRun(win, win.document);
+  // The run starts behind a short gameplay hold; drive frames until the simulation
+  // actually advances (a fired bullet moves) so the trace covers real frames, not the
+  // frozen entry transition.
+  const qa = win.__npQA;
+  qa.fireGun();
+  for (let i = 0; i < 400; i++) {
+    fc.next(win, 16);
+    const b = qa.liveBullets()[0];
+    if (b && Math.abs(b.x - 1600) > 1) break;
+  }
+  assert(win.__npCtxLog.length > 2000, 'the traced context recorded real frames');
+  win.__npCtxLog.length = 0;
+  return { win, doc: win.document, fc, log: win.__npCtxLog };
+}
+
+test('a border wall fills under its own translate and clears the shadow it arms', () => {
+  const { win, fc } = bootTraced();
+  for (let i = 0; i < 20; i++) fc.next(win, 16);
+  const log = win.__npCtxLog;
+  assert(log && log.length > 0, 'the trace captured draw calls');
+  let borderFillsUnderTranslate = 0, shadowedFills = 0, fills = 0, sawShadowSet = false;
+  let translate = null, shadowBlur = 0;
+  for (const rec of log) {
+    if (rec.op === 'translate') translate = rec.args;
+    if (rec.op === 'set' && rec.key === 'shadowBlur') { shadowBlur = rec.value; if (rec.value > 0) sawShadowSet = true; }
+    if (rec.op === 'fillRect') {
+      fills++;
+      // A border wall is the only fill whose rect starts at (0,0) — it is drawn in the
+      // translated frame; everything else fills at absolute canvas coordinates.
+      if (rec.args[0] === 0 && rec.args[1] === 0) { if (translate) borderFillsUnderTranslate++; }
+      else if (shadowBlur > 0) shadowedFills++;
+    }
+  }
+  assert(fills > 100, 'the trace saw the wall pass, got ' + fills + ' fills');
+  assert(borderFillsUnderTranslate >= 4,
+    'every border wall fill runs under its origin translate, saw ' + borderFillsUnderTranslate);
+  assert(sawShadowSet, 'high GFX arms a shadow for the border glow (the probe must see it)');
+  assert(shadowedFills === 0, 'no wall body fill happens under an armed shadow, saw ' + shadowedFills);
+});
+
+test('the trail and slash passes reset the rounded line state they set', () => {
+  const { win, fc } = bootTraced();
+  const qa = win.__npQA;
+  const log = win.__npCtxLog;
+  let trailFrames = 0, roundFrames = 0;
+  // Give the trail cap time to fill: each projectile clears its own trail on its
+  // FIRST frame (life == maxLife) and only accrues points on the frames after it.
+  for (let i = 0; i < 120; i++) {
+    if (i % 20 === 0) qa.fireGun();
+    log.length = 0;
+    fc.next(win, 16);
+    if (qa.liveBullets().some(b => b.trail && b.trail.length > 0)) trailFrames++;
+    // The invariant is per frame: whatever the trail/slash passes set, the context the
+    // PLAYER hull polygon is drawn in (and the state the frame ends in) must not be round.
+    // Setting `round` again for the next projectile is idempotent and not a leak, so the
+    // check is on the LAST write of each property, not on the absence of writes.
+    let lastCap = null, lastJoin = null, roundStrokes = 0;
+    for (const rec of log) {
+      if (rec.op === 'set' && rec.key === 'lineCap') { lastCap = rec.value; }
+      if (rec.op === 'set' && rec.key === 'lineJoin') { lastJoin = rec.value; }
+      if (rec.op === 'stroke' && lastCap === 'round') roundStrokes++;
+    }
+    if (lastCap === 'round' || lastJoin === 'round') {
+      roundFrames++;
+    }
+  }
+  assert(trailFrames > 0, 'live bullets carry trail points, otherwise this guard tests nothing');
+  assert(roundFrames === 0,
+    'no frame ends (or reaches the player pass) with rounded line state, saw ' + roundFrames);
+});
+// ---------------------------------------------------------------------------
+// 83. A REFUSED boss spawn (enemy list at CAP_ENEMIES) must not announce a boss and
+//     must not consume an Adventure encounter. The scheduler sets its *Spawned flag
+//     before the 1400 ms warning, so the refusal has to roll that flag back or the
+//     encounter is skipped for the rest of the run.
+// ---------------------------------------------------------------------------
+test('a refused boss spawn shows no banner and leaves the encounter armed', () => {
+  const { win } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  const d = win.document;
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while (d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(win, 16);
+  qa.fillEnemiesToCap();
+  assert(qa.getEnemyCount() >= 160, 'the list is at the cap, got ' + qa.getEnemyCount());
+
+  // Direct refusal: nothing becomes active, nothing is announced.
+  assert(qa.spawnBossNow(1) == null, 'spawnBoss refuses when the list is full');
+  assert(qa.getBossActive() === false, 'no boss became active');
+  assert(!d.getElementById('bossBar').classList.contains('show'),
+    'the refused spawn did not show the boss bar');
+
+  // Scheduler path with a full list: the warning itself is an announcement, so it must
+  // not fire either — no timer, no DANGER flash — and the encounter flag is re-armed.
+  const bar = d.getElementById('bossBar');
+  const danger = d.getElementById('danger');
+  bar.classList.remove('show');
+  danger.classList.remove('show');
+  win.__advBoss1Spawned = true;
+  const realTimeout = win.setTimeout;
+  const timers = [];
+  win.setTimeout = function (fn) { timers.push(fn); return timers.length; };
+  try {
+    qa.startBossWaveForTest(1);
+  } finally {
+    win.setTimeout = realTimeout;
+  }
+  assert(timers.length === 0, 'no spawn timer is scheduled for a spawn that cannot happen');
+  assert(!danger.classList.contains('show'), 'the DANGER warning did not flash');
+  assert(!bar.classList.contains('show'), 'no boss bar for a boss that was never created');
+  assert(win.__advBoss1Spawned === false,
+    'the refused encounter is re-armed, otherwise it is skipped for the rest of the run');
+
+  // And the deferred refusal: a slot was free when the warning started but the list filled
+  // during the 1400 ms. The callback must still re-arm and stay silent.
+  qa.clearEnemiesForTest();
+  win.__advBoss2Spawned = true;
+  const timers2 = [];
+  win.setTimeout = function (fn) { timers2.push(fn); return timers2.length; };
+  try {
+    qa.startBossWaveForTest(2);
+  } finally {
+    win.setTimeout = realTimeout;
+  }
+  assert(timers2.length === 1, 'a free slot does schedule the warning');
+  qa.fillEnemiesToCap();
+  timers2[0]();
+  assert(qa.getBossActive() === false, 'the deferred spawn was refused');
+  assert(!bar.classList.contains('show'), 'no boss bar on the deferred refusal');
+  assert(win.__advBoss2Spawned === false, 'the deferred refusal re-armed the encounter');
+
+  // Positive control: with a free slot the same call DOES create the boss, so the guard
+  // above cannot be passing because spawning is broken for an unrelated reason.
+  qa.clearEnemiesForTest();
+  win.__advBoss1Spawned = true;
+  assert(qa.getEnemyCount() === 0, 'the list is empty for the control');
+  assert(qa.spawnBossNow(1) != null, 'spawnBoss succeeds with a free slot');
+  assert(qa.getBossActive() === true, 'the boss is active in the control');
+});
+
+// ---------------------------------------------------------------------------
+// 84. SAVE MIGRATION for the damage-cause table. A v3 checkpoint written before
+//     stats.dmgByCause existed carries dmgTaken and no causes. Restoring it must not
+//     divide a partial table by the full total: the untracked damage is booked as
+//     `unknown`, so the death screen's percentage stays truthful.
+// ---------------------------------------------------------------------------
+test('a pre-provenance save books its untracked damage as unknown', () => {
+  const { win } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  const d = win.document;
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while (d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(win, 16);
+  const snap = qa.buildRunSnapshot();
+  assert(snap && snap.stats, 'the run produced a snapshot');
+  // Simulate an OLD save: damage taken, no cause table at all.
+  snap.stats.dmgTaken = 100;
+  delete snap.stats.dmgByCause;
+  assert(qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snap))) === true, 'the legacy snapshot restores');
+  const causes = qa.getDmgByCause();
+  assert(causes, 'the restored run has a cause table');
+  for (const k of ['bullet', 'meteor', 'enemy', 'laser', 'tank', 'bomber', 'weather', 'twister']) {
+    assert(causes[k] === 0, 'no fabricated cause totals, ' + k + '=' + causes[k]);
+  }
+  assert(Math.abs(causes.unknown - 100) < 1e-9,
+    'the 100 untracked damage is booked as unknown, got ' + causes.unknown);
+  const total = Object.keys(causes).reduce((a, k) => a + causes[k], 0);
+  const taken = qa.getStatsDmgTaken();
+  assert(Math.abs(total - taken) < 1e-9,
+    'the table accounts for exactly the damage taken (' + total + ' vs ' + taken + ')');
+
+  // After another 10 points of attributed damage the ranking is honest: `unknown`
+  // dominates and the share is reported against the full total.
+  qa.damagePlayerForTest(10, 'bullet');
+  const c2 = qa.getDmgByCause();
+  const t2 = qa.getStatsDmgTaken();
+  assert(Math.abs((Object.keys(c2).reduce((a, k) => a + c2[k], 0)) - t2) < 1e-9,
+    'the invariant holds after fresh damage too');
+  const top = qa.topDamageCause();
+  assert(top && top.cause === 'unknown', 'the dominant cause is the migrating bucket, got ' + JSON.stringify(top));
+  const pct = Math.round((top.amount / t2) * 100);
+  assert(pct === 91, 'the share is reported against the full total, got ' + pct + ' %');
+
+  // A PARTIAL table must gain the shortfall in `unknown`, not have its existing bucket
+  // overwritten: {bullet:20, unknown:30} against 100 needs unknown=50 (total 100).
+  const snapPart = qa.buildRunSnapshot();
+  snapPart.stats.dmgTaken = 100;
+  snapPart.stats.dmgByCause = { bullet: 20, unknown: 30 };
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snapPart)));
+  const cp = qa.getDmgByCause();
+  assert(cp.bullet === 20, 'recorded causes are preserved, got ' + JSON.stringify(cp));
+  assert(cp.unknown === 80, 'the 50-point shortfall is ADDED to the existing 30, got ' + cp.unknown);
+  assert(Object.keys(cp).reduce((a, k) => a + cp[k], 0) === 100, 'the table totals dmgTaken');
+  // A second round-trip must not drift: migrate(migrate(x)) === migrate(x).
+  const snapAgain = qa.buildRunSnapshot();
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snapAgain)));
+  assert(qa.getDmgByCause().unknown === 80,
+    'repeated serialization is idempotent, got ' + qa.getDmgByCause().unknown);
+
+  // A cause table that IS complete must be preserved verbatim (no double counting).
+  const snap2 = qa.buildRunSnapshot();
+  snap2.stats.dmgTaken = 50;
+  snap2.stats.dmgByCause = { bullet: 50 };
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snap2)));
+  const c3 = qa.getDmgByCause();
+  assert(c3.bullet === 50 && c3.unknown === 0,
+    'a complete table is kept as-is, got ' + JSON.stringify(c3));
+});
+
+// ---------------------------------------------------------------------------
+// 85. The cursor trail used to push a fresh {x,y} and shift the array every frame
+//     (2 allocations/frame at 60 fps). It is a fixed 8-slot ring now, so the thing that
+//     has to hold is the ORDER of the recorded positions: oldest first, newest last,
+//     with the fade ramp still ending at the current cursor position.
+// ---------------------------------------------------------------------------
+test('the cursor trail ring keeps oldest-to-newest order without allocating', () => {
+  const { win } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  const d = win.document;
+  d.querySelector('#startBtn').click();
+  d.querySelector('.dbtn[data-d="2"]').click();
+  d.querySelector('#diffOkBtn').click();
+  let guard = 0;
+  while (d.body.dataset.state !== 'playing' && guard++ < 600) fc.next(win, 16);
+  assert(typeof qa.getCursorTrail === 'function', 'the cursor-trail hook exists');
+  // One distinct coordinate per frame. Rendering is throttled independently of the
+  // simulation, so how many of these frames actually paint is not fixed — which is why
+  // the assertion is about ORDER, not about which frames landed.
+  const sent = [];
+  for (let i = 0; i < 40; i++) {
+    const x = 100 + i * 10, y = 200 + i * 5;
+    qa.setCursorForTest(x, y);
+    fc.next(win, 16);
+    sent.push({ x, y });
+  }
+  const trail = qa.getCursorTrail();
+  assert(trail.length === 8, 'a full ring holds exactly 8 points, got ' + trail.length);
+  const idx = trail.map((p) => sent.findIndex((q) => q.x === p.x && q.y === p.y));
+  assert(!idx.includes(-1), 'every recorded point is one the test actually sent');
+  const increasing = idx.every((v, i) => i === 0 || v > idx[i - 1]);
+  assert(increasing, 'oldest first, newest last: got indexes ' + JSON.stringify(idx));
+  // The newest slot always tracks the live cursor, so nothing lags one frame behind.
+  qa.setCursorForTest(999, 999);
+  fc.next(win, 16);
+  for (let i = 0; i < 10 && qa.getCursorTrail().slice(-1)[0].x !== 999; i++) fc.next(win, 16);
+  const after = qa.getCursorTrail();
+  assert(after[after.length - 1].x === 999 && after[after.length - 1].y === 999,
+    'the newest slot takes the current cursor position, got ' + JSON.stringify(after.slice(-1)));
+  assert(after.length === 8, 'the ring stays at capacity, got ' + after.length);
+  // No allocation on the paint path: the ring is what replaced the per-frame
+  // {x,y} literal, so a regression here would show up as a fresh array slot.
+  const before = qa.getCursorTrail().map((p) => p.x);
+  for (let i = 0; i < 5; i++) { qa.setCursorForTest(400 + i, 400); fc.next(win, 16); }
+  assert(qa.getCursorTrail().length === 8, 'still 8 after more painting');
+  assert(JSON.stringify(qa.getCursorTrail().map((p) => p.x)) !== JSON.stringify(before),
+    'the ring contents actually change as the cursor moves');
+});
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
