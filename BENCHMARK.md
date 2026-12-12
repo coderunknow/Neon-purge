@@ -1168,3 +1168,87 @@ git show e3d238a:index.html > /tmp/baseline.html
 node scripts/bench.js --ab /tmp/baseline.html index.html --repeat 5 \
   --commit e3d238ae9ad64f90f75c88fa20f83ca47c724d6b --json /tmp/ab.json
 ```
+
+## Hot-path allocation & wall-query pass — `arena/4b5e55d2` (2026-12-11 UTC)
+
+Baseline frozen **before any code change** at branch point `3f6426cb3111989585f89dbb2556c76faa5d0e1a`
+(the PR #10 merge), raw `index.html` SHA-256 `78578b0a4affe961b16a855b916bec5db6d2982f46df73a29b6db87b99a6e61d`,
+same-harness config as `GATE_CONFIG` (menu 300 / combat 600 / 15 cycles / step 16 ms,
+classic/hard), 5 repetitions: `benchmarks/aa-preopt-4b5e55d2.json`
+(combat mean 0.266 ms median, boot 511.3 ms, DOM churn 2.03 ops/frame, canvas combat
+total 817.411 ops/frame — both exact counters unchanged from PR #10).
+
+Final interleaved A/B — 15 pairs, seed 20261210, identical harness
+(`benchmarks/ab-4b5e55d2-alloc.json`, analysis via `scripts/ab-stats.js`):
+
+| Metric | Baseline | Candidate | Median paired diff | 95 % CI | Better in | p | Verdict |
+|---|---:|---:|---:|---|---:|---:|---|
+| Heap growth (MB/cycle) | 1.359 | −4.672 | −2.372 | [−5.092, −1.072] | **12/15** | **0.035** | **IMPROVED** |
+| Combat mean (ms) | 0.257 | 0.253 | −0.012 | [−0.027, +0.017] | 9/15 | 0.607 | within noise |
+| Combat p95 (ms) | 0.518 | 0.495 | −0.023 | [−0.061, +0.046] | 8/15 | 1.000 | within noise |
+| Combat p99 (ms) | 1.326 | 1.337 | −0.058 | [−0.234, +0.239] | 9/15 | 0.607 | within noise |
+| Cycle mean (ms) | 13.588 | 12.935 | −0.504 | [−1.132, +0.526] | 9/15 | 0.607 | within noise |
+| Boot (ms) | 455.5 | 447.2 | −0.169 | [−24.77, +9.40] | 8/15 | 1.000 | within noise |
+| Menu mean (ms) | 0.097 | 0.100 | +0.006 | [−0.007, +0.014] | 6/15 | 0.607 | within noise (adverse median retained) |
+
+The one metric that separates from noise is again the one this pass targets: net heap
+growth per run cycle. Adverse signals (menu mean median, boot best-of-run +1.6 %,
+combat p99 +0.8 % median) are retained above; the timing verdicts are all inside the
+documented ±12 % jsdom A/A noise floor, so **no frame-time claim is made** — the
+allocation and complexity claims rest on exact counters, not wall clock.
+
+### Exact allocation census (420-frame seeded combat probe, XORSHIFT seed 20261210)
+
+The probe fires every frame, spawns ghosts and enemy bullets, and reads the runtime
+counters. The baseline path cannot count its own allocations (the counters do not
+exist pre-change), so the candidate bundle was re-patched with the query-buffer pool
+disabled (`__NP_QUERY_BUFS 16→0`, `/tmp/probe-zero-bufs.html`): that arm runs the
+**identical call sites and workload** and takes the fallback branch for every
+out-less `gridQuery` — i.e. it counts exactly the arrays the pre-change code
+allocated there.
+
+| Counter | Baseline call path | Candidate | Note |
+|---|---:|---:|---|
+| `gridQuery` fallback allocations | 56,000 / 19,940 / 55,964 (3 runs) | **0 / 0 / 0** (3 runs) | ≈90–133 arrays per frame eliminated; run-to-run spread is workload variance, the candidate is 0 in every run |
+| Bullet pool | 133 fresh / 287 reused | same | unchanged pooling, no aliasing |
+| Ghost pool | — | 80 fresh / 200 reused (280 spawns) | new pool; ≈71 % of ghost records never allocated |
+| Enemy-bullet pool | — | ~128 fresh / ~152 reused (280 shots) | new pool; ≈54 % reused in-probe, ~100 % in steady state |
+| Pool aliasing / live overlap | — | **0 / 0** (all six pools) | `__npPoolAliasing`, `__npPoolLiveOverlap` |
+
+Complexity fixes with exact-order parity proofs (differential test sweeps 800
+random points per arena against the original linear algorithm, bit-for-bit):
+
+- `ptInWall` / `circleVsWalls` / enemy-bullet wall-block / `playerInWall` /
+  `startSmoothPushOut`: O(walls) per query → O(cells touched) via a wall cell
+  index rebuilt only in `buildWalls()` (`arenaVersion`-stamped). A busy frame ran
+  ~15k wall-rect checks (every bullet substep × walls, every ebullet × walls,
+  every enemy × walls); the index removes the per-wall scans.
+- `enemies.indexOf(e)` per kill (17 call sites) → O(1) `killEnemy(object)` with an
+  `enemyListVersion` stamp that is provably equivalent to the `indexOf>=0` scan.
+- DOM churn (2.03 ops/frame) and canvas ops (combat total 817.411) are **exactly
+  unchanged** — verified by `npm run test:perf` / `npm run test:canvas`.
+
+### Bugs the new differential test caught during this pass
+
+1. Intrusive per-cell chains shared one `_wnext` across the multiple cells a wall
+   is registered in; the last insertion truncated the chains of earlier cells, so
+   some walls became unfindable (ptInWall false negatives at the borders).
+2. Dropping the order-restore sort changed the wall-processing order for
+   overlapping walls, shifting `circleVsWalls` results by up to ~24 px (the
+   sequential resolution is order-dependent). Both were caught by the parity test
+   on random arenas before push; the final implementation uses flat per-cell
+   lists + `_wi` insertion sort and is bit-for-bit equal to the linear scan.
+
+### Mutation evidence
+
+`node test/neon-purge.js /tmp/baseline-3f6426c.html` (pre-change bundle): the 8 new
+guards FAIL (107/115 pass). On the candidate: 115/115 pass. The guards cover the
+wall-index parity, query-pool depth/allocations, `killEnemy` object semantics,
+ghost/ebullet pool integrity, DPS-window recycling, the `rollDmg` shared-result
+contract, and the wall-index rebuild.
+
+### Honest scope
+
+jsdom headless proxies (logic + GC pressure), not browser FPS or paint cost. The
+rAF-cadence and presented-FPS claims remain unmeasurable in this sandbox; see the
+prior A/A sections for the live-rAF limitations that still stand.

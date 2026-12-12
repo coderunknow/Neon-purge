@@ -133,11 +133,18 @@ function floatText(x,y,txt,color,big){
   floaters.push({x,y,txt,color,life:big?48:32,maxLife:big?48:32,big,scale:big?1.2:1.0});
 }
 function shake(a){if(screenShakeEnabled&&!reduceMotion&&!lowQuality&&!mobileLowPerf)camShake=Math.min(18,Math.max(camShake,a*0.65));}
-function rollDmg(base){if(!player)return{d:base,crit:false};let d=base*(player.dmgBuff>0?1.35:1);
+// Shared damage-roll record. All six callers destructure {d,crit} immediately
+// (the values are primitives, copied out before any nested rollDmg can run), so
+// one allocation per damage roll — every bullet hit, blast tick and beam hit —
+// is avoided.
+const __npDmgRoll={d:0,crit:false};
+function rollDmg(base){if(!player){__npDmgRoll.d=base;__npDmgRoll.crit=false;return __npDmgRoll;}
+  let d=base*(player.dmgBuff>0?1.35:1);
   // Momentum bonus
   if(player.momentum>0){const spd=player.lastMoveMag||0;if(spd>0.1)d*=(1+player.momentum*clamp(spd,0,1));}
   if(player&&player._stasisReady&&player._stasisMult>1)d*=player._stasisMult;
-  let crit=false;if(Math.random()<player.critChance){d*=player.critMult;crit=true;}return{d,crit};}
+  let crit=false;if(Math.random()<player.critChance){d*=player.critMult;crit=true;}
+  __npDmgRoll.d=d;__npDmgRoll.crit=crit;return __npDmgRoll;}
 function hurtEnemy(e,dmg,kx,ky,crit,source){if(!player)return;if(player.sunder>0)dmg*=(1+player.sunder);
   // Backward-compatible source tracking for quest system
   if(source)e.lastHitSource=source;else if(!e.lastHitSource)e.lastHitSource='unknown';
@@ -166,7 +173,7 @@ function spawnAt(type,x,y){const D=DIFF[difficulty]||DIFF[1];const t=ETYPE[type]
   }
   if (selectedAdventureMap === 'mutated') { e.r *= 1.5; e.hp *= 1.25; e.maxHp *= 1.25; }
   if(type==='mole'){e.dive=true;e.under=true;}if(type==='sniper'){e.aim=0;}
-  e.spawnT=12;enemies.push(e);return e;}
+  e.spawnT=12;e._elistV=enemyListVersion;enemies.push(e);return e;}
 function pickSpawnType(){const t=gameTime,roll=Math.random();
   if(t>250000&&roll<0.03)return'splitter';
   if(t>220000&&roll<0.04)return'laser';
@@ -212,7 +219,7 @@ function spawnMiniBoss(){if(!player)return;const D=DIFF[difficulty];const scale=
   const e=spawnAt('grunt',x,y);Object.assign(e,{type:'miniboss',r:35,hp:600*scale*D.boss,maxHp:600*scale*D.boss,spd:1.1*D.eSpd,col:'#ff5500',dmg:20*D.eDmg,xp:60,phase:0,skillT:3000,keep:250,elite:false});
   showBanner('MINI-BOSS APPEARED!','#ff5500');SFX.boss();}
 
-function enemyShot(x,y,a,spd,dmg,col,r){if(!Array.isArray(ebullets))ebullets=[];if(ebullets.length>200)return;const aa=Number.isFinite(a)?a:0,ss=Number.isFinite(spd)?spd:0;ebullets.push({x:Number.isFinite(x)?x:0,y:Number.isFinite(y)?y:0,vx:Math.cos(aa)*ss,vy:Math.sin(aa)*ss,r:r||6,dmg:Number.isFinite(dmg)?dmg:0,life:200,col});}
+function enemyShot(x,y,a,spd,dmg,col,r){if(!Array.isArray(ebullets))ebullets=[];if(ebullets.length>200)return;const aa=Number.isFinite(a)?a:0,ss=Number.isFinite(spd)?spd:0;const b=getEBullet();b.x=Number.isFinite(x)?x:0;b.y=Number.isFinite(y)?y:0;b.vx=Math.cos(aa)*ss;b.vy=Math.sin(aa)*ss;b.r=r||6;b.dmg=Number.isFinite(dmg)?dmg:0;b.life=200;b.col=col;ebullets.push(b);}
 
 function fireGun(){if(!player)return;player.fireTimer=Number.isFinite(player.gunRate)?player.gunRate:230;player.thrust=1;SFX.gun();const baseA=Number.isFinite(player.angle)?player.angle:0,n=Math.max(1,Math.floor(player.multishot||1)),spread=0.3;
   for(let i=0;i<n;i++){const off=n===1?0:lerp(-spread,spread,i/(n-1));const a=baseA+off;const b=getBullet();
@@ -249,7 +256,7 @@ function railBeam(a,dmgFactor,beamWidth,beamLife){
     if(hits>=maxHits){ len=h.t; break; }
     const fall=1-h.t/len*0.28;const {d,crit}=rollDmg(player.dmg*dmgFactor*railDmgMul*fall);
     hurtEnemy(h.e,d,cos(a)*7,sin(a)*7,crit,'rail');burst(h.e.x,h.e.y,'#8dfcff',7,6,22);
-    hits++;if(h.e.dead||h.e.hp<=0){const eIdx=enemies.indexOf(h.e);if(eIdx>=0)killEnemy(eIdx);}
+    hits++;if(h.e.dead||h.e.hp<=0)killEnemy(h.e);
   }
   tracers.push({x1:ox,y1:oy,a,len,life:beamLife,maxLife:beamLife,col:'rgba(140,245,255,.86)',width:beamWidth});
   sparkLine(ox,oy,ox+cos(a)*Math.min(len,420),oy+sin(a)*Math.min(len,420),'#8dfcff',Math.round(beamWidth*1.6));
@@ -269,7 +276,7 @@ function rocketExplode(x,y,dmg,radius,crit){const R=Number.isFinite(radius)&&rad
   const nearby=gridQuery(x,y,R+70);for(const e of nearby){if(e.dive&&e.under)continue;
     if(dist2(e.x,e.y,x,y)<R**2){const ea=Math.atan2(e.y-y,e.x-x);const d=Math.sqrt(dist2(e.x,e.y,x,y));const falloff=1-d/R;
       hurtEnemy(e,dmg*falloff,Math.cos(ea)*12*falloff,Math.sin(ea)*12*falloff,!!crit,'rocket');
-      if(e.dead||e.hp<=0){const eIdx=enemies.indexOf(e);if(eIdx>=0)killEnemy(eIdx);}}}}
+      if(e.dead||e.hp<=0)killEnemy(e);}}}
 function swingSword(){if(!player)return;player.swordCd=Number.isFinite(player.swordRate)?player.swordRate:520;player.swingAnim=1;SFX.sword();
   // Adaptive upgrades for the sword (so no upgrade is wasted):
   //  - MULTISHOT -> heavier swing (+12% dmg/level)
@@ -282,11 +289,11 @@ function swingSword(){if(!player)return;player.swordCd=Number.isFinite(player.sw
   const nearby=gridQuery(player.x,player.y,reach+70);for(const e of nearby){if(e.dive&&e.under)continue;
     if(dist2(player.x,player.y,e.x,e.y)<(reach+e.r)**2){const ea=Math.atan2(e.y-player.y,e.x-player.x);let da=Math.abs((ea-a)%TAU);if(da>Math.PI)da=TAU-da;
       if(full||da<arc){const{d,crit}=rollDmg(player.dmg*1.7*swordDmgMul);hurtEnemy(e,d,Math.cos(ea)*10,Math.sin(ea)*10,crit,'sword');burst(e.x,e.y,e.col,8,5,18);hitStop=Math.max(hitStop,3);hitList.push(e);
-        if(e.dead||e.hp<=0){const eIdx=enemies.indexOf(e);if(eIdx>=0)killEnemy(eIdx);}}}}
+        if(e.dead||e.hp<=0)killEnemy(e);}}}
   // BOUNCE on sword: chain a slash to one nearby enemy that was NOT already hit.
   if(player.bounce>0&&hitList.length){const src=hitList[0];const exclude=new Set(hitList);const ct=nearestEnemy(src.x,src.y,exclude,player.bounce*90+90);
     if(ct){const{d,crit}=rollDmg(player.dmg*1.7*swordDmgMul*0.6);hurtEnemy(ct,d,0,0,crit);sparkLine(src.x,src.y,ct.x,ct.y,'#16c98a',6);burst(ct.x,ct.y,'#16c98a',6,4,16);
-      if(ct.hp<=0){const eIdx=enemies.indexOf(ct);if(eIdx>=0)killEnemy(eIdx);}}}
+      if(ct.hp<=0)killEnemy(ct);}}
   shake(full?7:5);}
 
 function useSkill(i){if(!player||!Array.isArray(player.skills))return;const s=player.skills[i];if(!s||s.t>0)return;trackQuestEvent('skill_use',{count:1});if(player.mana<s.cost){SFX.nomana();floatText(player.x,player.y-30,'NO MANA','#5a8cff',false);return;}
@@ -294,7 +301,7 @@ function useSkill(i){if(!player||!Array.isArray(player.skills))return;const s=pl
   if(i===0){s.active=4000;const freezeR=430;for(const e of gridQuery(player.x,player.y,freezeR+90)){if(e&&e.hp>0&&!e.dead&&!(e.dive&&e.under)&&dist2(e.x,e.y,player.x,player.y)<freezeR*freezeR){e.timeFreeze=Math.max(e.timeFreeze||0,s.active);e.kx=0;e.ky=0;e.aim=0;e._prepped=false;}}for(let k=0;k<3;k++)ring(player.x,player.y,'#8c6fd6',10,300+k*90,40+k*6);burst(player.x,player.y,'#8c6fd6',50,11,70);floatText(player.x,player.y-42,'TIME FREEZE','#8dfcff',true);if(player.weapon==='rail'&&player.railUnlocked){fireRail(true);floatText(player.x,player.y-62,'TEMPORAL LANCE','#8dfcff',true);}shake(10);}
   else if(i===1){SFX.nova();player._novaCenter={x:player.x,y:player.y};for(let k=0;k<4;k++)ring(player.x,player.y,k%2?'#ffd000':'#ff7b00',10,260+k*70,30+k*4);burst(player.x,player.y,'#ff7b00',80,14,80);shake(20);
     const nearby=gridQuery(player.x,player.y,450);for(const e of nearby){if(dist2(e.x,e.y,player.x,player.y)<380**2){const ea=Math.atan2(e.y-player.y,e.x-player.x);hurtEnemy(e,player.dmg*5,Math.cos(ea)*18,Math.sin(ea)*18,true,'skill');
-      if(e.dead||e.hp<=0){const eIdx=enemies.indexOf(e);if(eIdx>=0)killEnemy(eIdx);}}}}
+      if(e.dead||e.hp<=0)killEnemy(e);}}}
   else if(i===2){s.active=2500;player.iframe=Math.max(player.iframe,150);for(let k=0;k<2;k++)ring(player.x,player.y,'#1fb6c9',10,180+k*60,26);burst(player.x,player.y,'#1fb6c9',40,11,55);}
   else if(i===3){s.active=6000;player.iframe=Math.max(player.iframe,8);
     for(let k=0;k<5;k++)ring(player.x,player.y,'#b06bff',10,80+k*40,30+k*3);
@@ -338,7 +345,7 @@ function firePlasmaStorm(){
     const ea=Math.atan2(dy,dx);let da=Math.abs((ea-a)%TAU);if(da>Math.PI)da=TAU-da;
     if(dd<60||da<halfArc){const fall=1-clamp(dd/len,0,1)*0.25;const {d,crit}=rollDmg(player.dmg*dmgFactor*fall);
       hurtEnemy(e,d,cos(a)*10,sin(a)*10,crit,'skill');burst(e.x,e.y,col.css,10,6,24);hitCount++;
-      if(e.dead||e.hp<=0){const eIdx=enemies.indexOf(e);if(eIdx>=0)killEnemy(eIdx);}}}
+      if(e.dead||e.hp<=0)killEnemy(e);}}
   floatText(ox,oy-50,'PLASMA STORM!','#ff4444',true);}
 
 const STREAK_NAMES=['','','DOUBLE KILL','TRIPLE KILL','QUADRA KILL','PENTA KILL','MEGA KILL','ULTRA KILL','GODLIKE'];

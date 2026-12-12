@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-12-11T23:43:41.500Z",
+  "commit": "3f6426cb3111989585f89dbb2556c76faa5d0e1a",
+  "config": {
+    "repeat": 5,
+    "menuFrames": 300,
+    "combatFrames": 600,
+    "cycles": 15,
+    "stepMs": 16,
+    "warmupFrames": 60,
+    "mode": "classic",
+    "difficulty": "hard",
+    "seed": null,
+    "domChurnSeed": 20261210
+  },
+  "environment": {
+    "node": "v22.22.3",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "cores": 2,
+    "ramGB": 3.8,
+    "platform": "Linux 6.1.158+"
+  },
+  "repeat": 5,
+  "results": {
+    "target": {
+      "runs": 5,
+      "bootMs": 511.344317,
+      "menu": {
+        "mean": 0.0970938666666667,
+        "med": 0.093305,
+        "p95": 0.161132,
+        "p99": 0.195314,
+        "max": 2.068873,
+        "n": 300
+      },
+      "combat": {
+        "mean": 0.26637090000000013,
+        "med": 0.216535,
+        "p95": 0.502834,
+        "p99": 1.386233,
+        "max": 7.921595,
+        "n": 600
+      },
+      "cycles": {
+        "mean": 15.203468733333333,
+        "med": 13.530934,
+        "max": 22.777257
+      },
+      "death": {
+        "mean": 0.11960151333333334,
+        "med": 0.129135,
+        "max": 2.009193
+      },
+      "heapGrowthMB": -1.2545700073242188,
+      "heapUsedMB": 55.632659912109375,
+      "rssMB": 141.234375,
+      "combatOver16": 0,
+      "state": "playing",
+      "best": {
+        "bootMs": 463.372591,
+        "menuMean": 0.08387435666666669,
+        "combatMean": 0.2419493333333333,
+        "combatP95": 0.424639,
+        "combatP99": 0.696761,
+        "cyclesMean": 13.369781666666666,
+        "heapGrowthMB": -3.154876708984375
+      },
+      "counts": {
+        "enemies": 12,
+        "bullets": 0,
+        "particles": 0,
+        "orbs": 0,
+        "turrets": 0,
+        "ebullets": 0,
+        "walls": 39
+      },
+      "perRun": [
+        {
+          "bootMs": 633.026317,
+          "menuMean": 0.1289376300000001,
+          "combatMean": 0.39148753333333336,
+          "combatP95": 0.836193,
+          "combatP99": 1.805011,
+          "cyclesMean": 16.459378533333332,
+          "heapGrowthMB": -1.2545700073242188,
+          "heapUsedMB": 63.815643310546875,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 511.344317,
+          "menuMean": 0.0970938666666667,
+          "combatMean": 0.26637090000000013,
+          "combatP95": 0.506019,
+          "combatP99": 1.574214,
+          "cyclesMean": 15.203468733333333,
+          "heapGrowthMB": -1.3119277954101562,
+          "heapUsedMB": 48.978416442871094,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 469.641265,
+          "menuMean": 0.09267711666666666,
+          "combatMean": 0.24383696999999993,
+          "combatP95": 0.501558,
+          "combatP99": 0.696761,
+          "cyclesMean": 14.326818733333337,
+          "heapGrowthMB": 11.367141723632812,
+          "heapUsedMB": 55.632659912109375,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 511.396685,
+          "menuMean": 0.08387435666666669,
+          "combatMean": 0.2419493333333333,
+          "combatP95": 0.424639,
+          "combatP99": 1.130038,
+          "cyclesMean": 13.369781666666666,
+          "heapGrowthMB": 9.135589599609375,
+          "heapUsedMB": 54.75459289550781,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 463.372591,
+          "menuMean": 0.10471425333333331,
+          "combatMean": 0.2666414133333333,
+          "combatP95": 0.502834,
+          "combatP99": 1.386233,
+          "cyclesMean": 15.414353733333334,
+          "heapGrowthMB": -3.154876708984375,
+          "heapUsedMB": 63.197914123535156,
+          "combatOver16": 0
+        }
+      ],
+      "spread": {
+        "combatMeanMin": 0.2419493333333333,
+        "combatMeanMax": 0.39148753333333336,
+        "menuMeanMin": 0.08387435666666669,
+        "menuMeanMax": 0.1289376300000001
+      },
+      "path": "/home/user/Neon-purge/index.html",
+      "sha256": "78578b0a4affe961b16a855b916bec5db6d2982f46df73a29b6db87b99a6e61d",
+      "domChurnPerFrame": {
+        "getElementById": 0,
+        "querySelector": 0,
+        "querySelectorAll": 0,
+        "classList": 1,
+        "attributes": 0,
+        "styleWrites": 1.0333333333333334,
+        "total": 2.033333333333333
+      }
+    }
+  }
+}

@@ -326,3 +326,30 @@ was performed because the manual-review gate remains unmet.
 2. **WebKit E2E flake (#4)** is not root-caused and cannot be reproduced locally (CDN blocked). It passed on the latest six-project PR matrix (`48731034829`, 9/9 WebKit) and prior green runs (`48722526171`, `48722531919`); it failed once on `dedf5cd` by test timeout (row 19), now addressed. Retries (`retries: 2` in CI) remain the mitigation for the rest.
 3. **Performance:** the latest HUD change shows a repeatable fixed-loop callback-CPU reduction (15/15 paired wins; see §3i and `BENCHMARK.md`) and fewer deterministic DOM writes. Headless live-rAF cadence did not improve detectably; no presented-FPS, physical-device, or battery claim is made. The remaining render cost still needs measurement on a physical desktop.
 4. Dead-code cleanup (#9) and the E2E time-dependence (#5) are deliberately deferred.
+
+## 3j. Hot-path allocation & wall-query pass — `arena/4b5e55d2` (2026-12-11 UTC)
+
+New session on a fresh branch from the PR #10 merge (`3f6426cb…`), branch tip frozen
+before implementation: raw `index.html` SHA-256 `78578b0a4aff…`; A/A pre-change record
+`benchmarks/aa-preopt-4b5e55d2.json`, final 15-pair interleaved A/B
+`benchmarks/ab-4b5e55d2-alloc.json`, exact-counter census and limits in `BENCHMARK.md`.
+
+| Area | Verified finding | Change / evidence |
+|---|---|---|
+| Per-frame heap allocations | Every out-less `gridQuery` call allocated an array; one call per bullet substep put this at ~90–133 arrays per busy frame (56,000 per 420-frame seeded probe on the pre-change call path). Also: one `{x,y}` per `circleVsWalls` (≈2 per enemy per frame), one `{x,y,hit}` per player move, one damage-roll object per hit, one ghost object per moving frame, one enemy-bullet object per shot, one `{t,d}` per DPS sample plus a closure per `calcDPS`, and `{x,y}` dash patterns / blackhole-centre fallbacks in render. | 16-buffer rotating query pool (contract documented; fallback counter exposed); shared scratch records for `circleVsWalls`/`moveCircleSweptSlide`/`rollDmg`; ghost and enemy-bullet pools with the existing `__pooled` double-release guard; DPS-window record recycling; dash-pattern and nova-scratch constants. Census: fallback allocations 56,000→0; pool aliasing and live overlap 0. |
+| Wall "vector loops" | `ptInWall` (per bullet substep), the ebullet wall-block scan, `circleVsWalls` (per enemy per frame) and `playerInWall`/`startSmoothPushOut` scanned all 39 walls each query — ~15k wall-rect checks per busy frame, O(entities × walls). | Wall cell index built once per arena inside `buildWalls()` (arenaVersion-stamped; rebuilt lazily if queried cold). Candidate lists restore the original wall order via `_wi` insertion sort because the sequential resolution is order-dependent. Bit-for-bit parity with the linear scan is asserted by an 800-point differential sweep per random arena. |
+| O(n) kill lookups | 17 call sites ran `enemies.indexOf(e)` per kill — O(kills × enemies) per frame. | `killEnemy` accepts the object (O(1) `enemyListVersion` stamp) or the index; the stamp is equivalent to `indexOf>=0` because within one version only the dead sweep and the dead-marked evacuation remove enemies. Stale-object, index-form and double-kill no-ops pinned by tests. |
+
+Two real bugs were caught by the new parity test during development and fixed before
+push: (1) intrusive per-cell chains shared `_wnext` across the cells a wall spans,
+truncating earlier cells' chains (border false negatives); (2) cell-ordered candidate
+concatenation without the order-restore sort changed results for overlapping walls by
+up to ~24 px. Both are documented in `BENCHMARK.md` as mutation-style evidence for
+keeping the differential test.
+
+Verification: local `npm run ci` green (lint, syntax, sync, smoke 9/9, unit 115/115,
+DOM churn 2.03 ops/frame unchanged, canvas ops combat total 817.411 unchanged,
+benchmark gate, build, version). Paired A/B: heap growth per cycle −2.372 MB
+(12/15 pairs, p=0.035) — the only metric outside noise; all timing metrics inside the
+±12 % jsdom A/A floor and reported as inconclusive with adverse medians retained. The
+8 new guards fail on the frozen pre-change bundle and pass on the candidate.

@@ -45,7 +45,7 @@ const __npTurretTargetNeighbors=[];
 function nearestTurretTarget(t,range){let best=null,bd=range*range;const usesGrid=typeof gridQuery==='function';const nearby=usesGrid?gridQuery(t.x,t.y,range,__npTurretTargetNeighbors):enemies;for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;const d=dist2(t.x,t.y,e.x,e.y);if(d<bd){bd=d;best=e;}}if(usesGrid)nearby.length=0;return best;}
 function updateTurrets(dt){if(!turrets)return;for(let i=turrets.length-1;i>=0;i--){const t=turrets[i],eng=clamp(t.eng||engineerEff(),0.5,STAT_LIMITS.engineer);t.pulse+=dt*0.1;if(t.hp<=0){burst(t.x,t.y,'#ff2b2b',12,5,22);turrets.splice(i,1);continue;}t.cd-=dt*16.67;t.healTick=(t.healTick||0)-dt*16.67;
     if(t.type==='heal'){if(t.healTick<=0){t.healTick=1000;if(dist2(t.x,t.y,player.x,player.y)<200*200&&player.hp<player.maxHp){const heal=5*eng;player.hp=Math.min(player.maxHp,player.hp+heal);floatText(player.x,player.y-32,'+'+Math.round(heal)+' HP','#16c98a',false);}}}
-    else if(t.type==='laser'){const e=nearestTurretTarget(t,500);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0){t.cd=5000;const a=t.angle;tracers.push({x1:t.x,y1:t.y,a,len:Math.sqrt(dist2(t.x,t.y,e.x,e.y)),life:220,maxLife:220,col:'rgba(255,50,80,.9)',width:5});sparkLine(t.x,t.y,e.x,e.y,'#ff2b2b',10);hurtEnemy(e,player.dmg*3*eng,cos(a)*7,sin(a)*7,false,'turret');if(e.dead||e.hp<=0){const idx=enemies.indexOf(e);if(idx>=0)killEnemy(idx);}SFX.rail();}}
+    else if(t.type==='laser'){const e=nearestTurretTarget(t,500);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0){t.cd=5000;const a=t.angle;tracers.push({x1:t.x,y1:t.y,a,len:Math.sqrt(dist2(t.x,t.y,e.x,e.y)),life:220,maxLife:220,col:'rgba(255,50,80,.9)',width:5});sparkLine(t.x,t.y,e.x,e.y,'#ff2b2b',10);hurtEnemy(e,player.dmg*3*eng,cos(a)*7,sin(a)*7,false,'turret');if(e.dead||e.hp<=0)killEnemy(e);SFX.rail();}}
     else if(t.type==='rapid'){const e=nearestTurretTarget(t,400);t.target=e;if(e)t.angle=atan2(e.y-t.y,e.x-t.x);if(e&&t.cd<=0&&bullets.length<260){t.cd=300/(1+0.25*(eng-1));const a=t.angle,b=getBullet();b.x=t.x+cos(a)*14;b.y=t.y+sin(a)*14;b.vx=cos(a)*10;b.vy=sin(a)*10;b.r=4;b.dmg=player.dmg*0.5*eng;b.source='turret';b.life=55;b.maxLife=55;b.tx=b.x;b.ty=b.y;b.pierce=0;b.bounce=0;b.hit=b.hit||new Set();b.hit.clear();b.trail=b.trail||[];b.trail.length=0;b.trailCap=getProjectileTrailCap(b);b.homing=false;b.col='#3aa0ff';b.explosive=false;bullets.push(b);SFX.gun();}}
     else if(t.type==='mine'){for(const e of enemies){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(dist2(t.x,t.y,e.x,e.y)<(60+e.r)**2){rocketExplode(t.x,t.y,player.dmg*5*eng,130*(1+0.12*(eng-1)),false);turrets.splice(i,1);break;}}}
   }}
@@ -142,13 +142,13 @@ function renderShop(){
 }
 
 /* ===== OBJECT POOLS ===== */
-const bulletPool=[],particlePool=[],orbPool=[];
+const bulletPool=[],particlePool=[],orbPool=[],ghostPool=[],ebulletPool=[];
 // Allocation accounting. The pooling claim is about objects that no longer have to be
 // allocated, and on this machine that is invisible in wall-clock time (±12 % noise
 // floor) — so it is counted instead. __npPoolProbe is false in normal play, where each
 // getter pays one boolean read; __npPoolStats() turns it on for a measurement pass.
 let __npPoolProbe=false;
-const __npPoolAlloc={bulletsFresh:0,bulletsReused:0,particlesFresh:0,particlesReused:0,orbsFresh:0,orbsReused:0,trailsFresh:0,trailsReused:0};
+const __npPoolAlloc={bulletsFresh:0,bulletsReused:0,particlesFresh:0,particlesReused:0,orbsFresh:0,orbsReused:0,trailsFresh:0,trailsReused:0,ghostsFresh:0,ghostsReused:0,ebulletsFresh:0,ebulletsReused:0};
 function getBullet(){const p=bulletPool.pop();if(__npPoolProbe){if(p)__npPoolAlloc.bulletsReused++;else __npPoolAlloc.bulletsFresh++;}const b=p||{};b.__pooled=false;if(!(b.hit instanceof Set))b.hit=new Set();else b.hit.clear();if(!Array.isArray(b.trail))b.trail=[];else clearBulletTrail(b);b.trailCap=0;b.explosive=false;b.homing=false;b.cluster=0;b.radiusBonus=1;b.col=null;b.source=null;b.bounce=0;b.pierce=0;b.maxLife=0;return b;}
 // __pooled is the double-release guard. freeBullet used to push unconditionally, so
 // any path that released the same bullet twice left ONE OBJECT in the pool twice —
@@ -196,7 +196,7 @@ window.__npTrailPoolSize=function(){return trailPointPool.length;};
 // Pool occupancy probe for the regression test. __npTrailPoolSize alone could not
 // see the bug: a bulk clear leaves the trail pool EMPTY, which looks identical to
 // "pooling never filled it".
-window.__npPoolSizes=function(){return {bullets:bulletPool.length,particles:particlePool.length,trails:trailPointPool.length};};
+window.__npPoolSizes=function(){return {bullets:bulletPool.length,particles:particlePool.length,trails:trailPointPool.length,ghosts:ghostPool.length,ebullets:ebulletPool.length};};
 // How many pool entries are duplicates of another entry, i.e. objects that could be
 // handed to two live entities at once. 0 is the only acceptable value, and it is the
 // observable consequence of the __pooled guard.
@@ -207,14 +207,14 @@ window.__npPoolStats=function(){
 window.__npPoolStatsReset=function(){__npPoolProbe=true;for(const k in __npPoolAlloc)__npPoolAlloc[k]=0;};
 window.__npPoolAliasing=function(){
   const dup=(a)=>{const seen=new Set(a);return a.length-seen.size;};
-  return {bullets:dup(bulletPool),particles:dup(particlePool),trails:dup(trailPointPool),orbs:dup(orbPool)};
+  return {bullets:dup(bulletPool),particles:dup(particlePool),trails:dup(trailPointPool),orbs:dup(orbPool),ghosts:dup(ghostPool),ebullets:dup(ebulletPool)};
 };
 // The invariant the guards exist to protect: an object that is still referenced by a
 // live list must never also sit in a pool. A bulk release that forgets to detach its
 // array breaks exactly this, and it is invisible until two entities share one object.
 window.__npPoolLiveOverlap=function(){
   const count=function(pool,live){if(!Array.isArray(live))return 0;const inPool=new Set(pool);let n=0;for(let i=0;i<live.length;i++)if(inPool.has(live[i]))n++;return n;};
-  return {bullets:count(bulletPool,bullets),particles:count(particlePool,typeof particles!=='undefined'?particles:null),orbs:count(orbPool,typeof orbs!=='undefined'?orbs:null)};
+  return {bullets:count(bulletPool,bullets),particles:count(particlePool,typeof particles!=='undefined'?particles:null),orbs:count(orbPool,typeof orbs!=='undefined'?orbs:null),ghosts:count(ghostPool,typeof ghosts!=='undefined'?ghosts:null),ebullets:count(ebulletPool,typeof ebullets!=='undefined'?ebullets:null)};
 };
 
 function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orbsReused++;else __npPoolAlloc.orbsFresh++;}const o=g||{};o.__pooled=false;o.x=0;o.y=0;o.val=0;return o;}
@@ -224,6 +224,20 @@ function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orb
 const ORB_POOL_LIMIT=512;
 function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o.__pooled=true;orbPool.push(o);}}
 
+// Ghost pool: during movement a ghost is spawned on up to 60% of frames plus
+// every dash/rush frame, and each one was a fresh object literal. Ghosts are
+// fully overwritten on spawn (x,y,r,life,maxLife,angle,col), so reuse is safe.
+function getGhost(){const p=ghostPool.pop();if(__npPoolProbe){if(p)__npPoolAlloc.ghostsReused++;else __npPoolAlloc.ghostsFresh++;}const g=p||{};g.__pooled=false;return g;}
+// Same __pooled double-release guard as the bullet pool: two live ghosts sharing
+// one object would animate two afterimages from one position.
+function freeGhost(g){if(!g||g.__pooled)return;g.__pooled=true;ghostPool.push(g);}
+function releaseGhosts(arr){if(!Array.isArray(arr))return;for(let i=arr.length-1;i>=0;i--)freeGhost(arr[i]);}
+// Enemy-bullet pool: bosses/snipers/teleporters fire constantly; each shot was
+// a fresh object literal. All fields are overwritten by enemyShot on spawn.
+function getEBullet(){const p=ebulletPool.pop();if(__npPoolProbe){if(p)__npPoolAlloc.ebulletsReused++;else __npPoolAlloc.ebulletsFresh++;}const b=p||{};b.__pooled=false;b.col=null;return b;}
+function freeEBullet(b){if(!b||b.__pooled)return;b.__pooled=true;ebulletPool.push(b);}
+function releaseEBullets(arr){if(!Array.isArray(arr))return;for(let i=arr.length-1;i>=0;i--)freeEBullet(arr[i]);}
+
 // Bumped on every arena geometry rebuild. The minimap bakes its static layer under a
 // key of (size, pad, scale, runId, wall count) — and runId is RESTORED by
 // restoreRunSnapshot(), which regenerates the walls first: a Continue in the same page
@@ -232,12 +246,94 @@ function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o
 // random but the count is fixed), so the rebuild itself is versioned.
 let arenaVersion=0;
 function buildWalls(){arenaVersion++;walls=[];const b=60;walls.push({x:-b,y:-b,w:WORLD+2*b,h:b,border:true,edge:'top'});walls.push({x:-b,y:WORLD,w:WORLD+2*b,h:b,border:true,edge:'bottom'});walls.push({x:-b,y:0,w:b,h:WORLD,border:true,edge:'left'});walls.push({x:WORLD,y:0,w:b,h:WORLD,border:true,edge:'right'});
-  for(let i=0;i<35;i++){const sz=randi(40,120),x=rand(160,WORLD-260),y=rand(160,WORLD-260);if(dist2(x,y,WORLD/2,WORLD/2)<300*300)continue;walls.push({x,y,w:sz,h:randi(40,120),crate:Math.random()<0.6});}}
-function circleVsWalls(x,y,r,pass){if(pass)return{x,y};for(const w of walls){const inside=x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h;if(inside){const ld=x-w.x,rd=w.x+w.w-x,td=y-w.y,bd=w.y+w.h-y;const m=Math.min(ld,rd,td,bd);if(m===ld)x=w.x-r-1;else if(m===rd)x=w.x+w.w+r+1;else if(m===td)y=w.y-r-1;else y=w.y+w.h+r+1;continue;}const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h);const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy;if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;x+=dx/d*push;y+=dy/d*push;}}return{x,y};}
-function ptInWall(x,y){for(const w of walls){if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return true;}return false;}
+  for(let i=0;i<35;i++){const sz=randi(40,120),x=rand(160,WORLD-260),y=rand(160,WORLD-260);if(dist2(x,y,WORLD/2,WORLD/2)<300*300)continue;walls.push({x,y,w:sz,h:randi(40,120),crate:Math.random()<0.6});}
+  rebuildWallIndex();}
+
+/* ===== WALL SPATIAL INDEX =====
+ * Walls change only inside buildWalls() (arenaVersion++), so a cell index is built
+ * once per arena instead of scanning all 39 walls per query. Before this index the
+ * per-frame wall loops were O(entities × walls): every bullet substep ran ptInWall,
+ * every ebullet ran the blocked scan, every enemy ran circleVsWalls — roughly 15k
+ * wall-rect checks per busy frame. Queries now touch only the overlapped cells.
+ * The candidate list preserves the original wall ORDER (sorted by _wi, the index
+ * in `walls`), because circleVsWalls resolves against walls sequentially and the
+ * final position depends on that order when walls overlap. */
+const WALL_CELL=256, WALL_ORIGIN=120; // border walls extend 60px past the world edge
+// Per-cell wall lists, rebuilt only inside rebuildWallIndex() (per arena — never
+// per frame). The lists hold walls in `walls` array order, so queries see the
+// same sequence the old linear scan used.
+let wallCells=null,wallGW=0,wallGH=0,wallIndexVersion=-1;
+const __npWallCand=[];let __npWallMark=0;
+function rebuildWallIndex(){
+  if(!Array.isArray(walls))return;
+  wallGW=Math.ceil((WORLD+2*WALL_ORIGIN)/WALL_CELL);wallGH=wallGW;
+  if(!wallCells||wallCells.length!==wallGW*wallGH){wallCells=new Array(wallGW*wallGH);for(let i=0;i<wallCells.length;i++)wallCells[i]=[];}
+  else for(let i=0;i<wallCells.length;i++)wallCells[i].length=0;
+  for(let wi=0;wi<walls.length;wi++){
+    const w=walls[wi];w._wi=wi;
+    const gx0=clamp(((w.x+WALL_ORIGIN)/WALL_CELL)|0,0,wallGW-1),gx1=clamp(((w.x+w.w+WALL_ORIGIN)/WALL_CELL)|0,0,wallGW-1);
+    const gy0=clamp(((w.y+WALL_ORIGIN)/WALL_CELL)|0,0,wallGH-1),gy1=clamp(((w.y+w.h+WALL_ORIGIN)/WALL_CELL)|0,0,wallGH-1);
+    for(let gy=gy0;gy<=gy1;gy++)for(let gx=gx0;gx<=gx1;gx++){wallCells[gy*wallGW+gx].push(w);}
+  }
+  wallIndexVersion=arenaVersion;
+}
+// Collect walls overlapping the rect [x0,x1]×[y0,y1] into a shared scratch (a
+// caller must not run another wall query while still consuming this one — none
+// do today: candidate processing is pure math). Duplicates are removed via a
+// monotonically increasing mark so a wall spanning several cells is checked once.
+function wallRectQuery(x0,y0,x1,y1){
+  __npWallCand.length=0;
+  if(!wallCells||wallIndexVersion!==arenaVersion)rebuildWallIndex();
+  if(!wallCells)return __npWallCand;
+  __npWallMark++;
+  const gx0=clamp(((x0+WALL_ORIGIN)/WALL_CELL)|0,0,wallGW-1),gx1=clamp(((x1+WALL_ORIGIN)/WALL_CELL)|0,0,wallGW-1);
+  const gy0=clamp(((y0+WALL_ORIGIN)/WALL_CELL)|0,0,wallGH-1),gy1=clamp(((y1+WALL_ORIGIN)/WALL_CELL)|0,0,wallGH-1);
+  for(let gy=gy0;gy<=gy1;gy++)for(let gx=gx0;gx<=gx1;gx++){
+    const cell=wallCells[gy*wallGW+gx];
+    for(let ci=0;ci<cell.length;ci++){const w=cell[ci];if(w._wmark!==__npWallMark){w._wmark=__npWallMark;__npWallCand.push(w);}}
+  }
+  // Multi-cell collection is ordered by cell, not by wall index — but the
+  // sequential per-wall resolution is order-dependent when walls overlap, so
+  // restore the original `walls` order (insertion sort: candidates are tiny,
+  // 1–3 walls per query, and the sort must not allocate).
+  for(let i=1;i<__npWallCand.length;i++){const w=__npWallCand[i];let j=i-1;while(j>=0&&__npWallCand[j]._wi>w._wi){__npWallCand[j+1]=__npWallCand[j];j--;}__npWallCand[j+1]=w;}
+  return __npWallCand;
+}
+// Shared result records. Every caller reads .x/.y/.hit synchronously before any
+// other call that writes the same scratch (verified in the audit); the two
+// scratches stay distinct so a moveCircleSweptSlide result is not clobbered by
+// the circleVsWalls calls that happen between its creation and its last read.
+const __npCircWallOut={x:0,y:0},__npMoveOut={x:0,y:0,hit:false};
+function circleVsWalls(x,y,r,pass){
+  if(pass){__npCircWallOut.x=x;__npCircWallOut.y=y;return __npCircWallOut;}
+  let px=x,py=y;
+  const cand=wallRectQuery(px-r,py-r,px+r,py+r);
+  for(let i=0;i<cand.length;i++){const w=cand[i];
+    const inside=px>w.x&&px<w.x+w.w&&py>w.y&&py<w.y+w.h;
+    if(inside){const ld=px-w.x,rd=w.x+w.w-px,td=py-w.y,bd=w.y+w.h-py;const m=Math.min(ld,rd,td,bd);if(m===ld)px=w.x-r-1;else if(m===rd)px=w.x+w.w+r+1;else if(m===td)py=w.y-r-1;else py=w.y+w.h+r+1;continue;}
+    const cx=clamp(px,w.x,w.x+w.w),cy=clamp(py,w.y,w.y+w.h);const dx=px-cx,dy=py-cy,d2=dx*dx+dy*dy;
+    if(d2<r*r){const d=Math.sqrt(d2)||0.001;const push=(r-d)+0.5;px+=dx/d*push;py+=dy/d*push;}
+  }
+  __npCircWallOut.x=px;__npCircWallOut.y=py;return __npCircWallOut;
+}
+function ptInWall(x,y){
+  const cand=wallRectQuery(x,y,x,y);
+  for(let i=0;i<cand.length;i++){const w=cand[i];if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return true;}
+  return false;
+}
+// First wall (original array order) containing the point — same wall the linear
+// scan used to return; callers pick a push-out direction from it.
+function wallContainingPoint(x,y){
+  const cand=wallRectQuery(x,y,x,y);
+  for(let i=0;i<cand.length;i++){const w=cand[i];if(x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)return w;}
+  return null;
+}
 function resolveCircleWallEntity(o,r){if(!o)return;const c=circleVsWalls(o.x,o.y,r,false);o.x=clamp(c.x,r,WORLD-r);o.y=clamp(c.y,r,WORLD-r);if(ptInWall(o.x,o.y)){o.kx=0;o.ky=0;}}
 function moveCircleSweptSlide(x,y,dx,dy,r,pass){
-  if(pass)return{x:clamp(x+dx,r,WORLD-r),y:clamp(y+dy,r,WORLD-r),hit:false};
+  // Returns the shared __npMoveOut record instead of a fresh {x,y,hit} per frame.
+  // Contract: the caller consumes x/y/hit before the next moveCircleSweptSlide
+  // call (the only caller reads them immediately after the call).
+  if(pass){__npMoveOut.x=clamp(x+dx,r,WORLD-r);__npMoveOut.y=clamp(y+dy,r,WORLD-r);__npMoveOut.hit=false;return __npMoveOut;}
   let cx=x,cy=y,hit=false;
   const dist=Math.hypot(dx,dy);
   const steps=Math.max(1,Math.ceil(dist/Math.max(2,r*0.42)));
@@ -253,7 +349,7 @@ function moveCircleSweptSlide(x,y,dx,dy,r,pass){
     cx=clamp(c.x,r,WORLD-r);cy=clamp(c.y,r,WORLD-r);
     if(ptInWall(cx,cy)){const safe=circleVsWalls(cx,cy,r,false);cx=clamp(safe.x,r,WORLD-r);cy=clamp(safe.y,r,WORLD-r);hit=true;}
   }
-  return{x:cx,y:cy,hit};
+  __npMoveOut.x=cx;__npMoveOut.y=cy;__npMoveOut.hit=hit;return __npMoveOut;
 }
 function spawnXPOrb(x,y,val){if(orbs.length>=CAP_ORBS){const old=orbs.shift();if(old)freeOrb(old);}const o=getOrb();o.x=x+rand(-12,12);o.y=y+rand(-12,12);o.val=val;orbs.push(o);return o;}
 
