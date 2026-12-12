@@ -39,10 +39,33 @@ function startBossWave(encounter){
     const spawned=spawnBoss(variant.id,encounter);
     if(!spawned){__npRearmBossEncounter(encounter);return;}
     (document.getElementById('bossBar')||__npNullEl).classList.add('show');
-    document.getElementById('bossName').textContent='DANGER '+variant.name+' · WAVE '+waveNum+'';
+    // The name label ('DANGER <variant> · WAVE n · HP%') is written by spawnBoss()
+    // via refreshBossBar() so every spawn path shares one label format.
   },1400);
   if(!window.__bossTimeouts)window.__bossTimeouts=[];
   window.__bossTimeouts.push(__spawnId);
+}
+
+// ── Boss bar updater (fill width + HP % readout) ────────────────────────────
+// FEATURE: the boss bar now shows a live HP percentage next to the boss name.
+// The name text and the fill width are both change-guarded: the width used to
+// be rewritten every frame with an identical string (a wasted style
+// invalidation), and the name must only change when the rounded percent moves.
+// __npBossNameBase holds the spawn-time label ('DANGER <variant> · WAVE n'),
+// set by spawnBoss() so every spawn path (scheduler, resume, QA) gets one.
+let __npBossNameBase='';
+let __npBossPctShown=null;
+function refreshBossBar(e){
+  const pct=(e&&Number.isFinite(e.maxHp)&&e.maxHp>0)?clamp((Number(e.hp)||0)/e.maxHp*100,0,100):0;
+  const bf=__npBossFill;
+  if(bf){const w=clamp(pct,0,100)+'%';if(bf.style.width!==w)bf.style.width=w;}
+  const nm=document.getElementById('bossName');
+  const pctText=Math.round(pct)+'%';
+  if(nm&&__npBossPctShown!==pctText){
+    // Fallback keeps the QA spawn path (no startBossWave label) readable.
+    nm.textContent=(__npBossNameBase||'BOSS')+' · '+pctText;
+    __npBossPctShown=pctText;
+  }
 }
 
 // Boss variant registry — each is a laser-weapon boss with unique behavior.
@@ -228,9 +251,9 @@ function updateBoss(e,dt,a,dToP){
   bossRef=e;
   // Dispatch to variant behavior, or fall back to legacy OVERMIND patterns.
   const v=BOSS_VARIANTS.find(x=>x.id===e.bossVariant)||BOSS_VARIANTS[0];
-  if(v&&v.fn){v.fn(e,dt,a,dToP);const bf=__npBossFill;if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';return;}
+  if(v&&v.fn){v.fn(e,dt,a,dToP);refreshBossBar(e);return;}
   updateOvermindBoss(e,dt,a,dToP);
-  const bf=__npBossFill;if(bf)bf.style.width=clamp(e.hp/e.maxHp*100,0,100)+'%';
+  refreshBossBar(e);
 }
 
 // Legacy OVERMIND boss logic — preserves the original multi-pattern behavior.
@@ -387,7 +410,11 @@ function killEnemy(eOrIdx){
   if(!e||e.dead)return;
   if(byIdx){if(enemies[eOrIdx]!==e)return;}
   else if(e._elistV!==enemyListVersion)return;
-  e.dead=true;e.hp=0;stats.kills++;SFX.kill();registerComboKill();if(!player)return; // defensive null guard — skip player-dependent effects
+  e.dead=true;e.hp=0;stats.kills++;SFX.kill();if(!player)return; // defensive null guard — skip player-dependent effects
+  // registerComboKill() runs only with a live player: its reward branches
+  // dereference player (xp/mana/dmgBuff), so counting a kill for a missing
+  // player would throw before any guard could help.
+  registerComboKill();
   const src=e.lastHitSource||'unknown';
   trackQuestEvent('kill',{source:src,elite:e.elite,miniboss:e.type==='miniboss',boss:e.type==='boss',skill:(src==='skill'||src==='turret')});
   trackDPS(e.maxHp);

@@ -583,6 +583,25 @@ if(__npContinueBtn){
     window.updateSettingsButtons();
   };
 }
+// FEATURE: restore the last-chosen difficulty and game mode (persisted by
+// saveSettings). The difficulty source must already be a real integer —
+// Number(null)/Number('') coerce to 0 (EASY), which would silently override
+// the NORMAL default on a tampered or legacy blob; false and '' are rejected
+// the same way. Numeric 0 stays valid. The mode restore only repaints the mode
+// buttons: selectGameMode() opens the adventure map panel by design for real
+// taps, which would be a surprise at boot.
+(function restoreSessionPrefs(){
+  try{
+    const d=savedSettings&&savedSettings.difficulty;
+    if(Number.isInteger(d)&&d>=0&&d<DIFF.length){
+      difficulty=d;
+      if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(d);
+      document.querySelectorAll('.dbtn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===difficulty));
+    }
+    const m=savedSettings&&savedSettings.gameMode;
+    if(m==='adventure'||m==='classic'){gameMode=m;applyGameModeStyles(m);}
+  }catch(_){}
+})();
 showContinueFromSave();
 window.newGame();state='menu';hideDeathOverlay&&hideDeathOverlay();syncSplashVisibility();syncMobileUI();refreshHowto();renderTutorialPanel();hideSplashStatsPanel();
 

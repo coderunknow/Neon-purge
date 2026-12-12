@@ -1424,3 +1424,94 @@ writes), `apply(arguments)` removal (~1.7 %), the r-neighbourhood restart in
 `circleVsWalls` (0 divergences in 400k samples but not provably equivalent), and
 the canvas pass's 6.7 % orb-reuse figure (an artefact of never collecting the
 drops it grants). See §3l for the measurements behind each rejection.
+
+## Continuation A/B — `arena/f048c9d7` vs frozen `3314e7f` (2026-12-12 UTC)
+
+Frozen baseline: commit `3314e7f200d344e054980cec654ee5e47a779eb3` (the merge tip
+this branch forked from), bundle extracted with `git show` and confirmed at
+713,080 bytes; candidate is the assembled `index.html` on this branch
+(720,654 bytes, `check:sync` green). Identical config on both arms:
+menu 300 frames, combat 600 frames, 15 update cycles, 16 ms step, hard Classic,
+60 menu warmup frames (the harness caps the combat warmup at 40;
+`warmupFrames: 60` is what all three artifacts record). Two independent
+interleaved A/B records of 5 paired reps each
+(`benchmarks/run-f048c9d7-ab-3314e7f-vs-candidate.json`,
+`benchmarks/run-f048c9d7-ab-rep2.json`), analysed with `scripts/ab-stats.js`
+(paired candidate-minus-baseline diffs, bootstrap 95 % CI of the median, exact
+sign test).
+
+Both records ran with `config.seed: null`, so the gameplay stream is
+uncontrolled: individual pairs finished their combat windows in different end
+states (e.g. one arm dead while the other was still playing). The paired numbers
+are therefore **uncontrolled timing diagnostics** — observed differences include
+random gameplay and death-state differences, not only machine noise. A
+controlled comparison would require a shared finite seed and a workload-
+equivalence check.
+
+**Verdict (per metric, both records agree or not):** menu mean, combat
+mean/p95/p99 and heap growth **reverse sign** between the two records (run 1
+favoured the candidate on combat mean/p95/p99 −14.9/−19.4/−53.2 % medians; run 2
+disfavoured it +13.3/+6.3/+51.7 %). Boot and cycle mean **rise in both records**
+(boot +3.6/+2.5 %, cycle +4.3/+5.3 %; paired median diffs positive in each) — a
+consistent direction, but small, inside this box's ±12 % A/A band, and not
+significant on the paired sign test. No metric reached `p < 0.05` in both
+records (best was `p=0.0625`, on contradictory metrics). The overall timing
+conclusion stays **inconclusive**; no performance claim is made in either
+direction. The deterministic counters are unchanged and exact: DOM ops/frame
+2.03 (1.00 classList + 1.03 style/text) in one deterministic counter pass per
+arm per record (the harness collects DOM counters once per target after the
+timing repetitions, not in every repetition), and 0 combat frames over 16.67 ms
+in every recorded timing repetition of both arms of both records. Heap-growth
+deltas (−26.1 % / +21.6 %) flip sign and are discarded per the established A/A
+experience on this box.
+
+The one deterministic work-reduction claim in this branch does not rely on these
+timings: the boss-bar fill width was written every frame unconditionally
+(`bossFill.style.width = …` in both `updateBoss` branches) and is now
+change-guarded, mirroring the HUD bars — a steady boss costs 0 width writes per
+frame instead of 1. This is pinned by a width-setter spy (test "boss bar width
+writes are change-guarded") which counts actual DOM writes, not wall-clock.
+
+### Seeded follow-up (2026-12-12 UTC) — controlled record and a negative result kept visible
+
+A controlled seeded A/B answers the review's workload-equivalence point: 10
+interleaved pairs, seed `20261212`, same config otherwise
+(`benchmarks/run-f048c9d7-ab-seeded.json`; candidate sha256 `9dc45e274bf0…`
+includes the review fixes). Counts and end state match across arms
+(enemies 12, particles 62, walls 38; both arms end `dead`), so the seeded
+workloads are equivalent.
+
+The paired sign test flagged `combat mean` as **worse (REGRESSED)**: median
++0.009 ms (≈ +3 %), 95 % CI [0.005, 0.015], 1/10 pairs better, `p=0.0215`.
+`combat p99` was worse (CI only), +0.318 ms. This negative signal was chased
+to ground instead of being dismissed:
+
+1. **Hot-line ablation** — the only edited expression in the per-frame path is
+   `updateHUD`'s `waveText` (the `TT('BOSS')` ternary). A measurement-only
+   bundle with just that line reverted (`/tmp/abl-wave.html`, sha `0934ec67…`)
+   vs the full candidate: combat mean −0.005 ms [−0.030, 0.002] — **within
+   noise; the line is not the cause**.
+2. **Kill-path ablation** — the other hot-path touch is the `killEnemy`
+   guard reorder. Reverting just that call order (`/tmp/abl-kill.html`) vs the
+   full candidate: +0.000 ms [−0.014, 0.009], 5/10 — **within noise**.
+3. **Seeded same-bundle A/A** (both arms the identical candidate file): combat
+   mean +0.002 ms [−0.014, 0.014], 4/10, `p=0.75` — the instrument's combat-mean
+   resolution at n=10 seeded is about ±0.014 ms, and there is no second-arm
+   order bias. (Same-bundle heap growth medians were 5.00 vs 1.12 MB — the
+   heap metric is unusable on this harness even seeded, per house policy.)
+
+**Verdict:** a small, reproducible seeded gap (+0.009 ms/frame, ≈3 %) exists
+between the frozen baseline bundle and this branch's bundle, and its cause is
+**unresolved**. The evidence narrows but does not close it: the waveText
+ablation CI excludes the gap's magnitude (−0.030…+0.002 ms), so that line is
+ruled out; the kill-order ablation CI reaches +0.009 ms
+(−0.014…+0.009) and therefore does **not** exclude a per-frame cause; the
+same-bundle A/A bounds the instrument's combat-mean envelope at about
+±0.014 ms, so the gap also sits at the edge of this proxy's resolution.
+Remaining candidates: the kill-order edit (not excluded), whole-bundle
+JIT/code-layout effects of the +7.5 KB growth, or instrument-level variation
+at its resolution edge. Recorded as an unattributed small proxy delta with an
+open cause — not claimed as equivalence, not claimed as a shipped-logic
+regression, and not claimed to have ruled out per-frame causes. The
+deterministic counters remain identical in every arm and record: DOM
+ops/frame 2.03, 0 combat frames over 16.67 ms.

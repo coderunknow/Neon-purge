@@ -4537,13 +4537,283 @@ test('the cursor trail ring keeps oldest-to-newest order without allocating', ()
     'the ring contents actually change as the cursor moves');
 });
 // ---------------------------------------------------------------------------
+// 50s. Regression: failed dash attempts must NOT advance the DASH TRAINING
+// quest (the counter used to fire before the direction/mana checks).
+// ---------------------------------------------------------------------------
+test('failed dash attempts do not count for the DASH TRAINING quest', () => {
+  const { win, doc } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  doc.querySelector('#startBtn').click();
+  doc.querySelector('.dbtn').click();
+  doc.querySelector('#diffOkBtn').click();
+  fc.run(win, 120, 16);
+  assert(doc.body.dataset.state === 'playing', 'run reaches playing');
+  assert(qa.installQuestProbe('dash_use', 'dash', 'use', 2, true) === true, 'quest probe installed');
+  const player = qa.getPlayer();
+  // No energy: every attempt fails. None of them may advance the quest.
+  player.mana = 0;
+  for (let i = 0; i < 5; i++) {
+    player.dashCd = 0;
+    assert(qa.attemptDashForTest(1, 0) === false, 'dash refused without mana (call ' + i + ')');
+  }
+  assert(qa.getQuest().mainProgress === 0, 'refused dashes do not advance the quest, got ' + qa.getQuest().mainProgress);
+  // A real dash (mana paid) counts exactly once. The refused attempts above
+  // leave the 200 ms no-mana cooldown penalty armed, so clear it first.
+  player.mana = 100;
+  player.dashCd = 0;
+  assert(qa.attemptDashForTest(1, 0) === true, 'dash fires with mana');
+  assert(qa.getQuest().mainProgress === 1, 'paid dash advances the quest once, got ' + qa.getQuest().mainProgress);
+  // Cooldown window: the follow-up press is refused and must not count either.
+  assert(qa.attemptDashForTest(1, 0) === false, 'dash refused during cooldown');
+  assert(qa.getQuest().mainProgress === 1, 'cooldown-refused dash does not advance the quest');
+  // No direction: refused, not counted.
+  player.dashCd = 0;
+  assert(qa.attemptDashForTest(0, 0) === false, 'dash refused without direction');
+  assert(qa.getQuest().mainProgress === 1, 'directionless press does not advance the quest');
+  win.close();
+});
+
+// ---------------------------------------------------------------------------
+// 50t. Regression: raw 'GOLD' leaked into the Vietnamese UI (reroll cost label
+// and gameplay float text). Both paths must translate.
+// ---------------------------------------------------------------------------
+test('reroll cost label and gameplay gold text translate in Vietnamese', () => {
+  const { win, doc } = bootDesktop();
+  const qa = win.__npQA;
+  // English first: the label keeps its plain 'GOLD n' form.
+  assert(/^GOLD \d+$/.test(qa.rerollCostLabelForTest()), 'EN reroll label is "GOLD n", got ' + JSON.stringify(qa.rerollCostLabelForTest()));
+  assert(qa.trForTest('GOLD +20') === 'GOLD +20', 'EN gameplay text is untouched');
+  // Switch to Vietnamese via the real language toggle.
+  doc.getElementById('langToggle').click();
+  const label = qa.rerollCostLabelForTest();
+  assert(/^VÀNG \d+$/.test(label), 'vi reroll label translates GOLD -> VÀNG, got ' + JSON.stringify(label));
+  assert(qa.trForTest('GOLD +20') === 'VÀNG +20', 'vi float text translates the reward word, got ' + JSON.stringify(qa.trForTest('GOLD +20')));
+  assert(qa.trForTest('REROLLED · GOLD -30') === 'ĐÃ ĐỔI · VÀNG -30', 'compound float text translates both words, got ' + JSON.stringify(qa.trForTest('REROLLED · GOLD -30')));
+  assert(!/GOLD/.test(qa.trForTest('NOT ENOUGH GOLD')), 'the phrase replacement still wins over the word replacement');
+  // Back to English for the rest of the suite.
+  doc.getElementById('langToggle').click();
+  assert(/^GOLD \d+$/.test(qa.rerollCostLabelForTest()), 'toggling back restores the EN label');
+  win.close();
+});
+
+// ---------------------------------------------------------------------------
+// 50u. Regression: the Adventure HUD wave label showed raw English map names
+// ('MUTATED ZONE' / 'ENDLESS SAHARA') in the Vietnamese UI.
+// ---------------------------------------------------------------------------
+test('adventure HUD wave label is translated per map', () => {
+  const { win, doc } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  win.selectGameMode('adventure');
+  qa.setSelectedMap('sahara');
+  win.startFreshRun();
+  fc.run(win, 120, 16);
+  assert(doc.body.dataset.state === 'playing', 'adventure run reaches playing');
+  qa.refreshHudForTest();
+  assert(/ENDLESS SAHARA/.test(doc.getElementById('wave').textContent), 'EN wave label names the map, got ' + JSON.stringify(doc.getElementById('wave').textContent));
+  doc.getElementById('langToggle').click();
+  qa.refreshHudForTest();
+  const viText = doc.getElementById('wave').textContent;
+  assert(/SA HARA VÔ TẬN/.test(viText), 'vi wave label uses the translated map title, got ' + JSON.stringify(viText));
+  assert(!/ENDLESS SAHARA/.test(viText), 'no raw English map name leaks into the vi label');
+  doc.getElementById('langToggle').click();
+  win.close();
+});
+
+// ---------------------------------------------------------------------------
+// 50v. Feature: the boss bar shows a live HP percentage next to the boss name.
+// ---------------------------------------------------------------------------
+test('boss bar reports a live HP percentage', () => {
+  const { win, doc } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  doc.querySelector('#startBtn').click();
+  doc.querySelector('.dbtn').click();
+  doc.querySelector('#diffOkBtn').click();
+  fc.run(win, 120, 16);
+  assert(doc.body.dataset.state === 'playing', 'run reaches playing');
+  const boss = qa.spawnBossNow();
+  assert(boss && boss.type === 'boss', 'boss spawned');
+  boss.spawnT = 0;
+  const nameEl = doc.getElementById('bossName');
+  assert(/ · 100%$/.test(nameEl.textContent), 'spawn label ends with a full-HP readout, got ' + JSON.stringify(nameEl.textContent));
+  assert(/^DANGER \w+ · WAVE \d+/.test(nameEl.textContent), 'spawn label keeps the variant/wave prefix, got ' + JSON.stringify(nameEl.textContent));
+  boss.hp = boss.maxHp / 2;
+  fc.run(win, 3, 16);
+  assert(/ · 50%$/.test(nameEl.textContent), 'percentage follows the boss HP down, got ' + JSON.stringify(nameEl.textContent));
+  const fill = doc.getElementById('bossFill');
+  assert(String(fill.style.width).indexOf('50') === 0, 'fill width tracks the same percentage, got ' + JSON.stringify(fill.style.width));
+  boss.hp = boss.maxHp * 0.049;
+  fc.run(win, 3, 16);
+  assert(/ · 5%$/.test(nameEl.textContent), 'low-HP readout rounds correctly, got ' + JSON.stringify(nameEl.textContent));
+  win.close();
+});
+
+// ---------------------------------------------------------------------------
+// 50w. Feature: difficulty and game mode persist across reloads (settings).
+// ---------------------------------------------------------------------------
+test('difficulty and game mode persist across reloads', () => {
+  const bootWithSettings = (settings) => {
+    const { dom, win } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
+    const res = HARNESS.bootGame(win, BUNDLE, { desktop: true });
+    if (res.thrown) { dom.window.close(); throw res.thrown; }
+    return { dom, win, doc: win.document };
+  };
+  const a = bootWithSettings({});
+  let saved;
+  try {
+    const qaA = a.win.__npQA;
+    assert(qaA.getDifficulty() === 1, 'default difficulty is NORMAL');
+    a.doc.querySelector('.dbtn[data-d="3"]').click();
+    assert(qaA.getDifficulty() === 3, 'clicking HELL selects it');
+    a.win.selectGameMode('adventure');
+    saved = JSON.parse(a.win.localStorage.getItem('np_settings_v3'));
+    assert(saved.difficulty === 3, 'difficulty persisted into settings, got ' + JSON.stringify(saved.difficulty));
+    assert(saved.gameMode === 'adventure', 'game mode persisted into settings, got ' + JSON.stringify(saved.gameMode));
+  } finally {
+    a.win.close();
+  }
+  // A reload with those settings restores both choices and marks the button.
+  const b = bootWithSettings(saved);
+  try {
+    assert(b.win.__npQA.getDifficulty() === 3, 'difficulty survives the reload');
+    assert(b.doc.querySelector('.dbtn[data-d="3"]').classList.contains('sel'), 'the HELL button is marked selected');
+    assert(!b.doc.querySelector('.dbtn[data-d="0"]').classList.contains('sel'), 'no other difficulty button is selected');
+    assert(b.win.__npQA.getMode() === 'adventure', 'game mode survives the reload');
+    assert(b.doc.body.getAttribute('data-adv-map-open') === '0', 'restoring the mode does NOT pop the map panel open');
+    // Adventure runs force NORMAL as the run difficulty — that override must
+    // not erase the persisted HELL preference on the next settings write.
+    b.win.startFreshRun();
+    assert(b.win.__npQA.getDifficulty() === 1, 'the adventure run overrides the live difficulty to NORMAL');
+    b.win.saveSettings();
+    const afterAdventure = JSON.parse(b.win.localStorage.getItem('np_settings_v3'));
+    assert(afterAdventure.difficulty === 3, 'the run override does not clobber the saved preference, got ' + JSON.stringify(afterAdventure.difficulty));
+  } finally {
+    b.win.close();
+  }
+  // Tampered/out-of-range settings fall back to the defaults instead of
+  // producing difficulty=99 or a mode outside {classic, adventure}.
+  const c = bootWithSettings({ difficulty: 99, gameMode: 'hacked' });
+  try {
+    assert(c.win.__npQA.getDifficulty() === 1, 'out-of-range difficulty ignored, got ' + c.win.__npQA.getDifficulty());
+    assert(c.win.__npQA.getMode() === 'classic', 'unknown mode ignored, got ' + c.win.__npQA.getMode());
+  } finally {
+    c.win.close();
+  }
+  // Number(null)/Number('') coerce to 0 — a null must not select EASY.
+  const n = bootWithSettings({ difficulty: null, gameMode: null });
+  try {
+    assert(n.win.__npQA.getDifficulty() === 1, 'null difficulty keeps the NORMAL default, got ' + n.win.__npQA.getDifficulty());
+    assert(n.win.__npQA.getMode() === 'classic', 'null mode keeps the classic default');
+  } finally {
+    n.win.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 50x. Feature: the CONTINUE button states what it will resume (wave/map + time).
+// ---------------------------------------------------------------------------
+test('CONTINUE button shows the saved run summary', () => {
+  const bootWithSettings = (settings) => {
+    const { dom, win } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
+    const res = HARNESS.bootGame(win, BUNDLE, { desktop: true });
+    if (res.thrown) { dom.window.close(); throw res.thrown; }
+    return { dom, win, doc: win.document };
+  };
+  const { win, doc } = bootWithSettings({});
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  try {
+    const cont = doc.getElementById('continueBtn');
+    assert(cont.textContent === 'CONTINUE', 'with no save the label is plain, got ' + JSON.stringify(cont.textContent));
+    doc.querySelector('#startBtn').click();
+    doc.querySelector('.dbtn').click();
+    doc.querySelector('#diffOkBtn').click();
+    fc.run(win, 150, 16);
+    assert(doc.body.dataset.state === 'playing', 'run reaches playing');
+    fc.run(win, 80, 16); // let in-game time accumulate
+    assert(qa.forceSave() === true, 'run snapshot stored');
+    win.backToMenu();
+    assert(cont.style.display !== 'none', 'CONTINUE is visible after returning to the menu');
+    assert(/^CONTINUE · WAVE \d+ · \d{2}:\d{2}$/.test(cont.textContent),
+      'classic summary is "CONTINUE · WAVE n · mm:ss", got ' + JSON.stringify(cont.textContent));
+    // The label re-renders on a language switch.
+    doc.getElementById('langToggle').click();
+    assert(/^TIẾP TỤC · LÀN SÓNG \d+ · \d{2}:\d{2}$/.test(cont.textContent),
+      'vi summary translates the label parts, got ' + JSON.stringify(cont.textContent));
+    doc.getElementById('langToggle').click();
+    // Adventure saves show the map title instead of a wave number.
+    win.selectGameMode('adventure');
+    qa.setSelectedMap('sahara');
+    win.startFreshRun();
+    fc.run(win, 120, 16);
+    assert(doc.body.dataset.state === 'playing', 'adventure run reaches playing');
+    assert(qa.forceSave() === true, 'adventure snapshot stored');
+    win.backToMenu();
+    assert(/^CONTINUE · ENDLESS SAHARA · \d{2}:\d{2}$/.test(cont.textContent),
+      'adventure summary names the map, got ' + JSON.stringify(cont.textContent));
+    // Dying clears the save; the label must fall back to plain.
+    win.startFreshRun();
+    fc.run(win, 120, 16);
+    qa.dieForTest();
+    assert(cont.textContent === 'CONTINUE', 'death clears the save and the summary, got ' + JSON.stringify(cont.textContent));
+  } finally {
+    win.close();
+  }
+});
+// ---------------------------------------------------------------------------
+// 50y. Feature: the boss-bar fill width is change-guarded (mirrors the HUD
+// bars), so a steady boss costs zero style writes per frame.
+// ---------------------------------------------------------------------------
+test('boss bar width writes are change-guarded', () => {
+  const { win, doc } = bootDesktop();
+  const qa = win.__npQA;
+  const fc = HARNESS.frameClock(16);
+  doc.querySelector('#startBtn').click();
+  doc.querySelector('.dbtn').click();
+  doc.querySelector('#diffOkBtn').click();
+  fc.run(win, 120, 16);
+  assert(doc.body.dataset.state === 'playing', 'run reaches playing');
+  const boss = qa.spawnBossNow();
+  assert(boss && boss.type === 'boss', 'boss spawned');
+  boss.spawnT = 0;
+  const fill = doc.getElementById('bossFill');
+  // Spy on the style.width setter shared by every element in this window.
+  let proto = Object.getPrototypeOf(fill.style), desc = null;
+  while (proto && !desc) {
+    desc = Object.getOwnPropertyDescriptor(proto, 'width');
+    if (!desc) proto = Object.getPrototypeOf(proto);
+  }
+  assert(desc && typeof desc.set === 'function', 'style.width exposes a settable descriptor');
+  let writes = 0;
+  Object.defineProperty(proto, 'width', Object.assign({}, desc, {
+    set(v) { writes++; desc.set.call(this, v); },
+  }));
+  try {
+    boss.hp = boss.maxHp; // steady boss: the rendered value never changes
+    fc.run(win, 10, 16);
+    assert(writes === 0, 'a steady boss costs zero width writes over 10 frames, got ' + writes);
+    boss.hp = boss.maxHp / 2;
+    fc.run(win, 5, 16);
+    assert(writes === 1, 'a real HP change writes the width exactly once, got ' + writes);
+  } finally {
+    Object.defineProperty(proto, 'width', desc);
+    win.close();
+  }
+});
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');
 console.log('=======================');
 let pass = 0;
 for(const r of results){
-  console.log((r.ok ? 'PASS' : 'FAIL') + ' - ' + r.name + (r.ok ? '' : '\n      ' + r.detail));
+  const line=(r.ok ? 'PASS' : 'FAIL') + ' - ' + r.name + (r.ok ? '' : '\n      ' + r.detail);
+  console.log(line);
+  // Failures are duplicated to stderr: stdout alone is exposed to log-window
+  // truncation, which once hid the failing test's name between summary lines.
+  if(!r.ok) console.error(line);
   if(r.ok) pass++;
 }
 console.log(`\n${pass}/${results.length} passed`);

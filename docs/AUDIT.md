@@ -498,3 +498,65 @@ A methodological note from this round: `index.html` in the working tree is what 
 counters measure, so a stale bundle silently invalidates a comparison. One earlier figure
 in this session was taken that way and has been corrected here; `--target`-based runs are
 now always compared against an explicit commit's bundle (`git show <sha>:index.html`).
+
+## 3o. Quest accounting, i18n leaks, session-pref durability, resume/boss readouts — `arena/f048c9d7` (2026-12-12 UTC)
+
+Baseline frozen before any edit: commit `3314e7f200d344e054980cec654ee5e47a779eb3`
+(full local CI green at that tip), jsdom bench config menu 300 / combat 600 /
+cycles 15 / step 16 ms / hard Classic, record `benchmarks/run-f048c9d7-baseline-3314e7f.json`.
+A/B methodology, paired statistics and verdict in `BENCHMARK.md`
+(§ "Continuation A/B"): timing deltas are inconclusive (boot and cycle mean
+drift up consistently but inside the ±12 % A/A band; menu/combat/heap flip sign
+between the two unseeded records), deterministic DOM-op counters identical; the
+only work-reduction claim is the change-guarded boss-bar width write, proven by
+a DOM-write spy test, not by wall-clock.
+
+### Findings and fixes
+
+| # | Finding | Fix | Guard |
+|---|---|---|---|
+| 1 | `updRerollBtn` used literal `'GOLD ' + cost` except in adventure mode → `GOLD` leaked into the vi reroll button (all VI_TEXT gold strings use `VÀNG`) | label is `TT('GOLD')+' '+cost` on every path | test "reroll cost label and gameplay gold text translate in Vietnamese" |
+| 2 | `trGameplayText` translated only three fixed GOLD phrases; a standalone `GOLD` token in float text stayed English in vi | trailing `/GOLD/g → TT('GOLD')` pass, run AFTER the phrase replacements so phrase wording still wins | same test (includes phrase-precedence assertion) |
+| 3 | `updateHUD` adventure branch printed raw `MUTATED ZONE` / `ENDLESS SAHARA` map names in vi | `L('MAP_MUTATED_TITLE')` / `L('MAP_SAHARA_TITLE')` (also added `"BOSS":"BOSS"` to VI_TEXT so the new literal-TT-key checker stays happy) | test "adventure HUD wave label is translated per map" |
+| 4 | `attemptDash` fired `trackQuestEvent('dash')` BEFORE the direction/mana checks — DASH TRAINING (3 free dashes) completed without a single paid dash | event fires only on the paid path; the no-mana cooldown penalty is unchanged | test "failed dash attempts do not count for the DASH TRAINING quest" |
+| 5 | Difficulty and game mode were not part of `saveSettings` — a reload reset both, silently | persisted on every difficulty click / `selectGameMode`; boot-time `restoreSessionPrefs` applies both with a tamper guard (integer index in range; mode ∈ {classic, adventure}) and does NOT auto-open the map panel | test "difficulty and game mode persist across reloads" (incl. tamper case) |
+| 6 | CONTINUE resumed a run blind (no wave/time in the label) | `__npContinueLabel(meta)` renders `CONTINUE · (WAVE n \| map title) · mm:ss` from an extended `__npCompactSaveMeta` (gameTime/gameMode/selectedAdventureMap); single label writer (`updateContinueButton`) wired into backToMenu/die/applyLang (TDZ-safe at boot), label falls back to plain when the save dies | test "CONTINUE button shows the saved run summary" |
+| 7 | Boss bar had no health feedback; the fill width was written unconditionally every frame in both `updateBoss` branches, and the name was written by `startBossWave`'s timer (wrong for resume/QA spawn paths) | `refreshBossBar(e)` renders `DANGER <variant> · WAVE n · NN%` + width mirror with change guards; label lands in `spawnBoss` itself | tests "boss bar reports a live HP percentage", "boss bar width writes are change-guarded" |
+
+### Review round (CodeRabbit, PR #13) — eight minor findings, all valid, all fixed
+
+1. BENCHMARK.md warmup description said 50 frames; the records and the harness use 60 menu warmup frames (combat warmup capped at 40). Corrected.
+2. The A/B records ran with `config.seed: null` and pairs finished combat in different end states — the numbers are uncontrolled timing diagnostics, not "machine noise" alone. The record now says so and names what a controlled comparison needs (shared finite seed + workload-equivalence check).
+3. "Every timing metric flips sign" was wrong: boot (+3.6/+2.5 %) and cycle mean (+4.3/+5.3 %) rise in BOTH records. Rewritten per metric; overall verdict stays inconclusive.
+4. DOM counters are collected in one deterministic pass per arm per record, not in every repetition. Rewritten (the 0-combat-overrun claim does hold per repetition).
+5. CHANGELOG named the vi mutated-map title `VÙNG ĐỒI BIẾN DẠNG`; the table ships `VÙNG ĐỘT BIẾN`. Corrected.
+6. `npm run ci` does not run `npm audit` (separate script). The claim was removed and `npm run audit` is now recorded separately (green, 0 vulnerabilities).
+7. **Real defect in the persistence feature**: `startFreshRun()` forces `difficulty = 1` for Adventure runs, and `saveSettings()` persisted the live value — starting Adventure after choosing HELL silently erased the preference. The persisted value now comes from `__npDifficultyPref`, written only by the difficulty buttons and the validated boot restore. Guard: the persistence test drives exactly this scenario (choose HELL → adventure run overrides live difficulty → save keeps HELL).
+8. **Real defect in the restore guard**: `Number(null)`, `Number('')` and `Number(false)` all coerce to `0`, so a `{"difficulty":null}` blob restored EASY instead of keeping the NORMAL default. The source must already be a real integer (numeric 0 stays valid). Guard: the persistence test boots a `null`-difficulty blob and requires the NORMAL default.
+
+### Cleanup pass (same branch, after the review round)
+
+- `killEnemy` called `registerComboKill()` before its `if(!player)` guard, and every combo-reward branch dereferences `player` (`xp`/`mana`/`dmgBuff`) — a player-less kill at a combo milestone would throw before the guard could help. The call moved after the guard. Defensive-only hardening: `player` is created in `newGame()` and never nulled, so the state is unreachable in live flows; no dedicated regression test is attached (the QA surface cannot manufacture a player-less kill), recorded here instead.
+- `loadAdditionalMusicTracks` (src/04) preloaded `BGM_PLAYLIST.filter(t=>t.system)` — no track has `system:true`, so it warmed nothing. The filter now matches its purpose (`t.remoteUrl&&!t.ready`); still a no-op while every track is local + pre-marked ready, correct for future remote additions.
+- **Verified, no change:** the custom confirm dialog's keydown listener is already a single managed listener (removed on close, re-added on open behind a null guard) — the "duplicate closure" note was stale. The `e.dead||e.hp<=0` attribution sites in src/11 CAN overwrite a corpse's `lastHitSource` (dead enemies stay in the list until the end-of-frame compaction, so a later damage pass in the same frame re-processes them), but the overwrite is unobservable: `lastHitSource` is only consumed inside `killEnemy`'s kill path, which early-returns on dead entities, so no quest/source bookkeeping re-fires. Left as-is rather than touch the hot loop for an invisible state change.
+- Test-runner hardening: the runner's FAIL lines (test/neon-purge.js report loop) are now duplicated to `stderr` in addition to the summary stdout. This preserves the failing test's identity when a tool retains stderr separately — as this session's tooling does — but does NOT help if stdout and stderr are combined into one truncated stream (both copies would be cut together).
+
+### Seeded follow-up and negative-result investigation (same day)
+
+A controlled seeded A/B (10 pairs, seed `20261212`, workload equivalence verified by matching counts/end state) flagged a combat-mean "REGRESSED" signal (+0.009 ms, CI [0.005, 0.015], p=0.0215). It was not dismissed: two measurement-only ablations (the `updateHUD` waveText line; the `killEnemy` call reorder) plus a seeded same-bundle A/A were run. The waveText ablation CI excludes the gap's magnitude (that line is ruled out); the kill-order ablation CI reaches +0.009 ms and does NOT exclude a per-frame cause; the A/A bounds the instrument's combat-mean envelope at ±0.014 ms. The cause is **unresolved** — candidates are the kill-order edit, bundle-level JIT/layout effects of the +7.5 KB growth, or instrument variation at its resolution edge. Recorded as an unattributed small proxy delta with an open cause, with the full evidence chain in BENCHMARK.md ("Seeded follow-up").
+
+### Known issue (honest record)
+
+One unreproduced test failure: the first `npm test` run after reassembling
+`index.html` reported 132/133 (one FAIL line, name lost to output truncation).
+Every subsequent run — the extended 140-check suite included, plus runs under
+deliberate CPU load — was green. Not root-caused; no code state explains a rare
+single failure and the runner prints failures inline in the summary block, so
+any recurrence should be captured with `npm test > file` before debugging.
+Not re-labeled as a pass: this is an open, unresolved observation.
+
+### Verification
+
+- `npm run ci` green end-to-end locally (lint incl. doc-count sync, smoke, 140 jsdom checks, DOM-churn, canvas-ops, bench gate, build, version). Note: `npm run ci` does NOT run the dependency audit — `npm run audit` is a separate command (`package.json`), run separately here and green (0 vulnerabilities at `--audit-level=moderate`). The GitHub workflow runs it as its own step.
+- `npm run check:sync` green; `index.html` is the byte-accurate assembly of `src/00`–`src/16`.
+- Two interleaved 5-pair A/B records + paired sign tests (`scripts/ab-stats.js`), both stored under `benchmarks/run-f048c9d7-ab-*.json`.

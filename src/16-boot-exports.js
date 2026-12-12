@@ -661,6 +661,26 @@ try {
       getPlayerY(){return player&&Number.isFinite(player.y)?player.y:null;},
       getMobile(){return mobileMode?mobileInput:null;},
       getQuest(){return questSystem?{mainCompleted:!!(questSystem.main&&questSystem.main.completed),side:(Array.isArray(questSystem.side)?questSystem.side.length:0),mainId:questSystem.main?questSystem.main.id:null,mainProgress:questSystem.main&&Number.isFinite(questSystem.main.progress)?questSystem.main.progress:0,mainTotal:questSystem.main&&Number.isFinite(questSystem.main.total)?questSystem.main.total:0}:null;},
+      // Install a fixed quest (as main or first side slot) so quest-progress
+      // regression tests do not depend on the random quest roll. Same shape as
+      // setComboQuestProbe, generalized to any quest type/target.
+      installQuestProbe(id,type,target,total,main){
+        if(!questSystem||typeof id!=='string'||typeof type!=='string'||typeof target!=='string'||!Number.isSafeInteger(total)||total<2)return false;
+        const q={id,type,target,title:id.toUpperCase(),total,progress:0,completed:false,main:!!main,reward:{xp:0,mats:{}}};
+        if(main){questSystem.main=q;}
+        else{if(!Array.isArray(questSystem.side))questSystem.side=[];if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);}
+        updateQuestUI();return true;
+      },
+      // Drive the real dash entry point (the same function the SPACE key and the
+      // mobile DASH button call) for the dash-quest counting regression.
+      attemptDashForTest(x,y){if(typeof attemptDash!=='function')return false;return !!attemptDash(Number(x)||0,Number(y)||0);},
+      // The exact gameplay-text translator floatText uses — lets i18n tests
+      // assert a translated string without digging floaters out of the render.
+      trForTest(s){return typeof trGameplayText==='function'?trGameplayText(s):s;},
+      // Re-render the reroll cost label and read it back (i18n regression for
+      // the raw 'GOLD' that used to leak into the vi UI).
+      rerollCostLabelForTest(){if(typeof updRerollBtn==='function')updRerollBtn();const el=document.getElementById('rerollCost');return el?el.textContent:'';},
+      getDifficulty(){return difficulty;},
       // Drive the combo/quest hot path in regression tests without changing
       // production controls or relying on a simulated enemy kill.
       tickCombo(dt){if(typeof tickCombo==='function')tickCombo(dt);},

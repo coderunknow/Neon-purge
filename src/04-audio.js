@@ -51,7 +51,11 @@ async function preloadRemoteMusicTrack(track){
 }
 function loadAdditionalMusicTracks(){
   if(musicLoadPromise)return musicLoadPromise;
-  musicLoadPromise=Promise.all(BGM_PLAYLIST.filter(t=>t.system).map(preloadRemoteMusicTrack)).then(()=>BGM_PLAYLIST);
+  // Warm only tracks that need warming: remote, not yet ready. The old
+  // `t=>t.system` filter matched nothing (all tracks are system:false) and
+  // preloaded nothing; with every current track local + pre-marked ready this
+  // is still a no-op today, but correct for future remote additions.
+  musicLoadPromise=Promise.all(BGM_PLAYLIST.filter(t=>t.remoteUrl&&!t.ready).map(preloadRemoteMusicTrack)).then(()=>BGM_PLAYLIST);
   return musicLoadPromise;
 }
 async function ensureMusicTrack(index){

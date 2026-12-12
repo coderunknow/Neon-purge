@@ -240,7 +240,13 @@ function spawnBoss(variantId,encounterOverride){
     xp:120,phase:0,skillT:4000,keep:300,elite:false,
     bossVariant:v.id,bossState:{}});
   e.currentPhase=1;
-  bossActive=true;SFX.boss();return e;
+  bossActive=true;SFX.boss();
+  // Boss-bar label: set here (not in startBossWave's warning callback) so every
+  // spawn path — scheduler, mid-fight resume, QA — gets a name and the HP %.
+  __npBossNameBase='DANGER '+v.name+' · WAVE '+waveNum;
+  __npBossPctShown=null;
+  refreshBossBar(e);
+  return e;
 }
 function spawnMiniBoss(){if(!player)return;const D=DIFF[difficulty];const scale=1+waveNum*0.12;const ang=rand(0,TAU),rad=600;const x=clamp(player.x+Math.cos(ang)*rad,100,WORLD-100),y=clamp(player.y+Math.sin(ang)*rad,100,WORLD-100);
   const e=spawnAt('grunt',x,y);
@@ -771,7 +777,9 @@ function rerollCost(){return Math.min(REROLL_BASE_COST*Math.pow(1.8,rerollCount)
 function updRerollBtn(){
   const rb=document.getElementById('rerollBtn');if(!rb)return;
   const cost=rerollCost();
-  const rc=document.getElementById('rerollCost');if(rc)rc.textContent='GOLD '+cost;
+  // I18N FIX: the reroll cost label used raw 'GOLD' — untranslated in the vi UI
+  // (the shop cost label was fixed, this site was missed). Route through TT().
+  const rc=document.getElementById('rerollCost');if(rc)rc.textContent=TT('GOLD')+' '+cost;
   const canAfford=gold>=cost;
   rb.classList.toggle('cant',!canAfford);
 }
