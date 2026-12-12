@@ -4461,6 +4461,22 @@ test('a pre-provenance save books its untracked damage as unknown', () => {
   const pct = Math.round((top.amount / t2) * 100);
   assert(pct === 91, 'the share is reported against the full total, got ' + pct + ' %');
 
+  // A PARTIAL table must gain the shortfall in `unknown`, not have its existing bucket
+  // overwritten: {bullet:20, unknown:30} against 100 needs unknown=50 (total 100).
+  const snapPart = qa.buildRunSnapshot();
+  snapPart.stats.dmgTaken = 100;
+  snapPart.stats.dmgByCause = { bullet: 20, unknown: 30 };
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snapPart)));
+  const cp = qa.getDmgByCause();
+  assert(cp.bullet === 20, 'recorded causes are preserved, got ' + JSON.stringify(cp));
+  assert(cp.unknown === 80, 'the 50-point shortfall is ADDED to the existing 30, got ' + cp.unknown);
+  assert(Object.keys(cp).reduce((a, k) => a + cp[k], 0) === 100, 'the table totals dmgTaken');
+  // A second round-trip must not drift: migrate(migrate(x)) === migrate(x).
+  const snapAgain = qa.buildRunSnapshot();
+  qa.restoreRunSnapshot(JSON.parse(JSON.stringify(snapAgain)));
+  assert(qa.getDmgByCause().unknown === 80,
+    'repeated serialization is idempotent, got ' + qa.getDmgByCause().unknown);
+
   // A cause table that IS complete must be preserved verbatim (no double counting).
   const snap2 = qa.buildRunSnapshot();
   snap2.stats.dmgTaken = 50;

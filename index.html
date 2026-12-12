@@ -9711,10 +9711,18 @@ function serializeStatsForSave(s){
   // always sums to dmgTaken and the percentage stays truthful.
   const causes=__npDmgTable();
   if(s.dmgByCause&&typeof s.dmgByCause==='object')for(const k of DMG_CAUSES){if(Number.isFinite(Number(s.dmgByCause[k])))causes[k]=Math.max(0,Number(s.dmgByCause[k]));}
+  // The shortfall is ADDED to whatever `unknown` the save already booked, never assigned
+  // over it: a table of {bullet:20, unknown:30} against dmgTaken=100 needs 50 more
+  // unknown (total 100), not 50 replacing 30 (total 70). Assigning also made repeated
+  // serialize/restore round-trips oscillate the bucket between 30 and 50.
+  //
+  // The invariant this restores is sum(causes) === dmgTaken, which is what the death
+  // screen's percentage divides by. Every writer of dmgByCause must preserve it; a
+  // deliberately under-counting table cannot survive the round-trip.
   let attributed=0;
   for(const k of DMG_CAUSES)attributed+=causes[k];
   const taken=__npToFinite(s.dmgTaken,0);
-  if(taken>attributed)causes.unknown=Math.max(0,taken-attributed);
+  if(taken>attributed)causes.unknown+=taken-attributed;
   return {dmgDealt:__npToFinite(s.dmgDealt,0),dmgTaken:__npToFinite(s.dmgTaken,0),kills:__npToFinite(s.kills,0),bossKills:__npToFinite(s.bossKills,0),upgrades:clonePlainSmall(s.upgrades,{}),bossSkillUpgrades:clonePlainSmall(s.bossSkillUpgrades,{}),goldEarned:__npToFinite(s.goldEarned,0),maxCombo:__npToFinite(s.maxCombo,0),dmgByCause:causes};
 }
 function serializeTurretsForSave(list){
