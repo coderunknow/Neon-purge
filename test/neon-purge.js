@@ -3946,6 +3946,43 @@ test('XP orbs return to the pool on collection and on cap eviction', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 74. Rain is batched by opacity band: ONE stroke() per non-empty band instead
+//     of one per drop (170 rasterisations/frame on a full-viewport layer before
+//     batching). The band count is the only knob and it is bounded, every drop
+//     is still emitted exactly once as its own subpath, and a drop's band never
+//     changes after init. This pins the invariant that makes the batching legal,
+//     so a future change that reintroduces per-drop stroking fails here.
+// ---------------------------------------------------------------------------
+test('rain is emitted as one path per opacity band, bounded and lossless in count', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const g = qa.weatherGroupForTest ? qa.weatherGroupForTest() : null;
+  assert(g, 'weather group probe is exposed');
+  assert(Number.isInteger(g.levels) && g.levels > 0 && g.levels <= 32, 'band count bounded, got ' + g.levels);
+
+  const bands = g.rain.buckets;
+  const totalDrops = 170; // initRain() creates exactly 170 rain drops
+  let emitted = 0, nonEmpty = 0;
+  const seen = new Set();
+  for (let b = 0; b < bands.length; b++){
+    const arr = bands[b];
+    if (arr.length) nonEmpty++;
+    for (const d of arr){
+      assert(!seen.has(d), 'a drop appears in two bands');
+      seen.add(d);
+      assert(d._b === b, 'drop band index matches its bucket');
+      emitted++;
+    }
+  }
+  assert(emitted === totalDrops, 'every drop is in exactly one band: ' + emitted + ' of ' + totalDrops);
+  assert(nonEmpty <= g.levels, 'non-empty bands must not exceed the level count');
+  // Cost contract: one stroke per non-empty band, so the number of rasterisations
+  // is bounded by `levels` regardless of drop count.
+  assert(nonEmpty < totalDrops / 4, 'banding collapses 170 drops into few draws, got ' + nonEmpty);
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

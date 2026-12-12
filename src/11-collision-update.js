@@ -463,13 +463,25 @@ function update(dt){
     // Giảm hệ số đẩy khi enemy đã áp sát player để tránh hiệu ứng "xoay vòng tròn"
     // quanh player do nhiều enemy cùng đẩy lẫn nhau.
     if(!(e.dive&&e.under)&&e.type!=='boss'&&isOnScreen(e,240)){
+      // The grid radius is the pair's MAX overlap distance: two circles of radii
+      // r and o.r stop touching at r+o.r, so nothing outside e.r+70 can push.
       const sepR=e.r+70;const neighbors=gridQuery(e.x,e.y,sepR,__npEnemySeparationNeighbors);
       const nearPlayer=dToP<(e.r+player.r+40);
       const sepMul=nearPlayer?0.12:0.3;
-      for(const o of neighbors){if(o===e||o.dive&&o.under||o.type==='boss')continue;
-        const sd=dist2(e.x,e.y,o.x,o.y),mr=e.r+o.r;
-        if(sd<mr*mr&&sd>0.01){const d=sqrt(sd),push=(mr-d)*sepMul/d,nx=(o.x-e.x)/d,ny=(o.y-e.y)/d;
-          e.x-=nx*push;e.y-=ny*push;}}}
+      // e.r is invariant across the loop; e.x/e.y are NOT (each overlap pushes
+      // e, and every later neighbour must see the moved position, exactly as the
+      // previous per-call dist2 did).
+      const er=e.r;
+      for(let ni=0;ni<neighbors.length;ni++){const o=neighbors[ni];
+        if(o===e||(o.dive&&o.under)||o.type==='boss')continue;
+        const dx=o.x-e.x,dy=o.y-e.y,mr=er+o.r;
+        const sd=dx*dx+dy*dy;
+        // Order the two cheap comparisons so the (rarer) sqrt below only runs for
+        // a real overlap; the strict `>0.01` floor keeps coincident centres from
+        // dividing by ~0.
+        if(sd>=mr*mr||sd<=0.01)continue;
+        const d=sqrt(sd),push=(mr-d)*sepMul/d,nx=dx/d,ny=dy/d;
+        e.x-=nx*push;e.y-=ny*push;}}
 
     if(player.lifesteal>0&&!(e.dive&&e.under)&&dToP<110){e.hp-=player.lifesteal*dt;stats.dmgDealt+=player.lifesteal*dt;if(e.hp<=0)e.lastHitSource='dot';
       // P-HIGH-2 FIX: pool particle instead of allocating literal each tick.

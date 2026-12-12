@@ -707,6 +707,8 @@ try {
       getEnemiesForTest(){return enemies?enemies.slice():[];},
       // Live orb records (not a copy): XP-orb pooling tests need the real objects.
       getOrbsForTest(){return orbs?orbs.slice():[];},
+      // Rain/snow opacity buckets, for the batching invariant (one stroke per band).
+      weatherGroupForTest(){return typeof window.__npWeatherGroup==='function'?window.__npWeatherGroup():null;},
       // Glow/particle multipliers for the CURRENT GFX level. The hoisted lookup
       // tables must produce exactly the values the old inline literals did.
       getGfxMuls(){return {gfx:GFX,lowPerf:!!(mobileLowPerf&&mobileMode),glow:glowAlphaMul(),particles:maxParticleMul()};},
