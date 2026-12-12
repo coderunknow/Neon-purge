@@ -4809,7 +4809,11 @@ console.log('\nNEON PURGE TEST RESULTS');
 console.log('=======================');
 let pass = 0;
 for(const r of results){
-  console.log((r.ok ? 'PASS' : 'FAIL') + ' - ' + r.name + (r.ok ? '' : '\n      ' + r.detail));
+  const line=(r.ok ? 'PASS' : 'FAIL') + ' - ' + r.name + (r.ok ? '' : '\n      ' + r.detail);
+  console.log(line);
+  // Failures are duplicated to stderr: stdout alone is exposed to log-window
+  // truncation, which once hid the failing test's name between summary lines.
+  if(!r.ok) console.error(line);
   if(r.ok) pass++;
 }
 console.log(`\n${pass}/${results.length} passed`);

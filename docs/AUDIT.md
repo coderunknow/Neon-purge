@@ -534,6 +534,13 @@ a DOM-write spy test, not by wall-clock.
 7. **Real defect in the persistence feature**: `startFreshRun()` forces `difficulty = 1` for Adventure runs, and `saveSettings()` persisted the live value — starting Adventure after choosing HELL silently erased the preference. The persisted value now comes from `__npDifficultyPref`, written only by the difficulty buttons and the validated boot restore. Guard: the persistence test drives exactly this scenario (choose HELL → adventure run overrides live difficulty → save keeps HELL).
 8. **Real defect in the restore guard**: `Number(null)`, `Number('')` and `Number(false)` all coerce to `0`, so a `{"difficulty":null}` blob restored EASY instead of keeping the NORMAL default. The source must already be a real integer (numeric 0 stays valid). Guard: the persistence test boots a `null`-difficulty blob and requires the NORMAL default.
 
+### Cleanup pass (same branch, after the review round)
+
+- `killEnemy` called `registerComboKill()` before its `if(!player)` guard, and every combo-reward branch dereferences `player` (`xp`/`mana`/`dmgBuff`) — a player-less kill at a combo milestone would throw before the guard could help. The call moved after the guard. Defensive-only hardening: `player` is created in `newGame()` and never nulled, so the state is unreachable in live flows; no dedicated regression test is attached (the QA surface cannot manufacture a player-less kill), recorded here instead.
+- `loadAdditionalMusicTracks` (src/04) preloaded `BGM_PLAYLIST.filter(t=>t.system)` — no track has `system:true`, so it warmed nothing. The filter now matches its purpose (`t.remoteUrl&&!t.ready`); still a no-op while every track is local + pre-marked ready, correct for future remote additions.
+- **Verified, no change:** the custom confirm dialog's keydown listener is already a single managed listener (removed on close, re-added on open behind a null guard) — the "duplicate closure" note was stale. The `e.dead||e.hp<=0` attribution sites in src/11 CAN overwrite a corpse's `lastHitSource` (dead enemies stay in the list until the end-of-frame compaction, so a later damage pass in the same frame re-processes them), but the overwrite is unobservable: `lastHitSource` is only consumed inside `killEnemy`'s kill path, which early-returns on dead entities, so no quest/source bookkeeping re-fires. Left as-is rather than touch the hot loop for an invisible state change.
+- Test-runner hardening: FAIL lines are now duplicated to `stderr` in addition to the summary stdout, so output-window truncation cannot hide the failing test's name again (exactly how the one-off flake below lost its identity).
+
 ### Known issue (honest record)
 
 One unreproduced test failure: the first `npm test` run after reassembling

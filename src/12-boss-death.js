@@ -410,7 +410,11 @@ function killEnemy(eOrIdx){
   if(!e||e.dead)return;
   if(byIdx){if(enemies[eOrIdx]!==e)return;}
   else if(e._elistV!==enemyListVersion)return;
-  e.dead=true;e.hp=0;stats.kills++;SFX.kill();registerComboKill();if(!player)return; // defensive null guard — skip player-dependent effects
+  e.dead=true;e.hp=0;stats.kills++;SFX.kill();if(!player)return; // defensive null guard — skip player-dependent effects
+  // registerComboKill() runs only with a live player: its reward branches
+  // dereference player (xp/mana/dmgBuff), so counting a kill for a missing
+  // player would throw before any guard could help.
+  registerComboKill();
   const src=e.lastHitSource||'unknown';
   trackQuestEvent('kill',{source:src,elite:e.elite,miniboss:e.type==='miniboss',boss:e.type==='boss',skill:(src==='skill'||src==='turret')});
   trackDPS(e.maxHp);

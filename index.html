@@ -4019,7 +4019,11 @@ async function preloadRemoteMusicTrack(track){
 }
 function loadAdditionalMusicTracks(){
   if(musicLoadPromise)return musicLoadPromise;
-  musicLoadPromise=Promise.all(BGM_PLAYLIST.filter(t=>t.system).map(preloadRemoteMusicTrack)).then(()=>BGM_PLAYLIST);
+  // Warm only tracks that need warming: remote, not yet ready. The old
+  // `t=>t.system` filter matched nothing (all tracks are system:false) and
+  // preloaded nothing; with every current track local + pre-marked ready this
+  // is still a no-op today, but correct for future remote additions.
+  musicLoadPromise=Promise.all(BGM_PLAYLIST.filter(t=>t.remoteUrl&&!t.ready).map(preloadRemoteMusicTrack)).then(()=>BGM_PLAYLIST);
   return musicLoadPromise;
 }
 async function ensureMusicTrack(index){
@@ -8032,7 +8036,11 @@ function killEnemy(eOrIdx){
   if(!e||e.dead)return;
   if(byIdx){if(enemies[eOrIdx]!==e)return;}
   else if(e._elistV!==enemyListVersion)return;
-  e.dead=true;e.hp=0;stats.kills++;SFX.kill();registerComboKill();if(!player)return; // defensive null guard — skip player-dependent effects
+  e.dead=true;e.hp=0;stats.kills++;SFX.kill();if(!player)return; // defensive null guard — skip player-dependent effects
+  // registerComboKill() runs only with a live player: its reward branches
+  // dereference player (xp/mana/dmgBuff), so counting a kill for a missing
+  // player would throw before any guard could help.
+  registerComboKill();
   const src=e.lastHitSource||'unknown';
   trackQuestEvent('kill',{source:src,elite:e.elite,miniboss:e.type==='miniboss',boss:e.type==='boss',skill:(src==='skill'||src==='turret')});
   trackDPS(e.maxHp);
