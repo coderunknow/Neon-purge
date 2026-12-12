@@ -5475,13 +5475,22 @@ function normalizeDecorativeEmoji(root=document){
 normalizeDecorativeEmoji();
 new MutationObserver(muts=>{for(const m of muts){for(const n of m.addedNodes){if(n.nodeType===1)normalizeDecorativeEmoji(n);}}}).observe(document.body,{childList:true,subtree:true});
 
+// FEATURE: the player's difficulty CHOICE for persistence (see saveSettings).
+// Separate from the run's live `difficulty` because startFreshRun() overrides
+// that to NORMAL for Adventure runs. Only the difficulty buttons and the
+// validated boot restore write this.
+let __npDifficultyPref=1;
+window.__npSetDifficultyPref=function(d){if(Number.isInteger(d)&&d>=0)__npDifficultyPref=d;};
 function saveSettings(){
   if(__npSuppressAutoSave) return;
   const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
   // FEATURE: remember the last-chosen difficulty and game mode across sessions.
-  // Both are plain run-entry choices that previously reset to NORMAL/classic on
-  // every reload; restoreSessionPrefs() (src/15) validates them on boot.
-  settings.difficulty=difficulty;
+  // The difficulty CHOICE is tracked separately from the active run difficulty:
+  // startFreshRun() forces NORMAL for Adventure, and saving the run value would
+  // silently erase a HELL preference the player never changed
+  // (__npDifficultyPref is only written by the difficulty buttons and the
+  // boot-time restoreSessionPrefs in src/15, which re-validates on load).
+  settings.difficulty=__npDifficultyPref;
   settings.gameMode=gameMode;
   // Keep the OS default dynamic across reloads until the player explicitly chooses a motion setting.
   if(__npReduceMotionExplicit) settings.reduceMotion=reduceMotion;
@@ -5909,7 +5918,7 @@ document.getElementById('slotSword').onclick=()=>window.setWeapon('sword');
 document.getElementById('slotRocket').onclick=()=>{if(player&&player.rocketUnlocked)window.setWeapon('rocket');};
 const slotRailEl=document.getElementById('slotRail');if(slotRailEl)slotRailEl.onclick=()=>{if(player&&player.railUnlocked)window.setWeapon('rail');};
 document.querySelectorAll('.dbtn').forEach(b=>b.onclick=()=>{document.querySelectorAll('.dbtn').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');difficulty=+b.dataset.d;// FEATURE: persist the chosen difficulty across sessions (see saveSettings).
-window.saveSettings();});
+if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(difficulty);window.saveSettings();});
 const diffCloseBtn=document.getElementById('diffCloseBtn');if(diffCloseBtn)diffCloseBtn.onclick=()=>{closeDifficultyPanel();};
 const diffOkBtn=document.getElementById('diffOkBtn');if(diffOkBtn)diffOkBtn.onclick=()=>{confirmDifficultySelection();};
 const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.onclick=()=>{if(state==='menu'&&gameMode==='classic')openDifficultyPanel();else if(state==='menu'&&gameMode==='adventure')openAdventureMapSelect();else window.startFreshRun();};
@@ -10802,15 +10811,18 @@ if(__npContinueBtn){
   };
 }
 // FEATURE: restore the last-chosen difficulty and game mode (persisted by
-// saveSettings). Both are range-checked — a tampered/corrupt settings blob must
-// not produce difficulty=99 or a mode outside {classic, adventure}. The mode
-// restore only repaints the mode buttons: selectGameMode() opens the adventure
-// map panel by design for real taps, which would be a surprise at boot.
+// saveSettings). The difficulty source must already be a real integer —
+// Number(null)/Number('') coerce to 0 (EASY), which would silently override
+// the NORMAL default on a tampered or legacy blob; false and '' are rejected
+// the same way. Numeric 0 stays valid. The mode restore only repaints the mode
+// buttons: selectGameMode() opens the adventure map panel by design for real
+// taps, which would be a surprise at boot.
 (function restoreSessionPrefs(){
   try{
-    const d=Number(savedSettings&&savedSettings.difficulty);
+    const d=savedSettings&&savedSettings.difficulty;
     if(Number.isInteger(d)&&d>=0&&d<DIFF.length){
       difficulty=d;
+      if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(d);
       document.querySelectorAll('.dbtn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===difficulty));
     }
     const m=savedSettings&&savedSettings.gameMode;

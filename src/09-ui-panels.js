@@ -168,7 +168,7 @@ document.getElementById('slotSword').onclick=()=>window.setWeapon('sword');
 document.getElementById('slotRocket').onclick=()=>{if(player&&player.rocketUnlocked)window.setWeapon('rocket');};
 const slotRailEl=document.getElementById('slotRail');if(slotRailEl)slotRailEl.onclick=()=>{if(player&&player.railUnlocked)window.setWeapon('rail');};
 document.querySelectorAll('.dbtn').forEach(b=>b.onclick=()=>{document.querySelectorAll('.dbtn').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');difficulty=+b.dataset.d;// FEATURE: persist the chosen difficulty across sessions (see saveSettings).
-window.saveSettings();});
+if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(difficulty);window.saveSettings();});
 const diffCloseBtn=document.getElementById('diffCloseBtn');if(diffCloseBtn)diffCloseBtn.onclick=()=>{closeDifficultyPanel();};
 const diffOkBtn=document.getElementById('diffOkBtn');if(diffOkBtn)diffOkBtn.onclick=()=>{confirmDifficultySelection();};
 const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.onclick=()=>{if(state==='menu'&&gameMode==='classic')openDifficultyPanel();else if(state==='menu'&&gameMode==='adventure')openAdventureMapSelect();else window.startFreshRun();};

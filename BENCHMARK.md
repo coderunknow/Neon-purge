@@ -1432,21 +1432,38 @@ this branch forked from), bundle extracted with `git show` and confirmed at
 713,080 bytes; candidate is the assembled `index.html` on this branch
 (720,654 bytes, `check:sync` green). Identical config on both arms:
 menu 300 frames, combat 600 frames, 15 update cycles, 16 ms step, hard Classic,
-50 warmup frames. Two independent interleaved A/B records of 5 paired reps each
+60 menu warmup frames (the harness caps the combat warmup at 40;
+`warmupFrames: 60` is what all three artifacts record). Two independent
+interleaved A/B records of 5 paired reps each
 (`benchmarks/run-f048c9d7-ab-3314e7f-vs-candidate.json`,
 `benchmarks/run-f048c9d7-ab-rep2.json`), analysed with `scripts/ab-stats.js`
 (paired candidate-minus-baseline diffs, bootstrap 95 % CI of the median, exact
 sign test).
 
-**Verdict: every timing metric is within noise and flips sign between the two
-records** — run 1 favoured the candidate on combat mean/p95/p99 (−14.9/−19.4/
-−53.2 % medians) while run 2 disfavoured it (+13.3/+6.3/+51.7 %), and no metric
-reached `p < 0.05` on the paired sign test in both records (best was `p=0.0625`,
-contradictory across runs). No performance claim is made in either direction.
-The deterministic counters are unchanged and exact: DOM ops/frame 2.03
-(1.00 classList + 1.03 style/text) in every rep of both arms, 0 combat frames
-over 16.67 ms in both arms of both records. Heap-growth deltas (−26.1 % / +21.6 %)
-flip sign too and are discarded per the established A/A experience on this box.
+Both records ran with `config.seed: null`, so the gameplay stream is
+uncontrolled: individual pairs finished their combat windows in different end
+states (e.g. one arm dead while the other was still playing). The paired numbers
+are therefore **uncontrolled timing diagnostics** — observed differences include
+random gameplay and death-state differences, not only machine noise. A
+controlled comparison would require a shared finite seed and a workload-
+equivalence check.
+
+**Verdict (per metric, both records agree or not):** menu mean, combat
+mean/p95/p99 and heap growth **reverse sign** between the two records (run 1
+favoured the candidate on combat mean/p95/p99 −14.9/−19.4/−53.2 % medians; run 2
+disfavoured it +13.3/+6.3/+51.7 %). Boot and cycle mean **rise in both records**
+(boot +3.6/+2.5 %, cycle +4.3/+5.3 %; paired median diffs positive in each) — a
+consistent direction, but small, inside this box's ±12 % A/A band, and not
+significant on the paired sign test. No metric reached `p < 0.05` in both
+records (best was `p=0.0625`, on contradictory metrics). The overall timing
+conclusion stays **inconclusive**; no performance claim is made in either
+direction. The deterministic counters are unchanged and exact: DOM ops/frame
+2.03 (1.00 classList + 1.03 style/text) in one deterministic counter pass per
+arm per record (the harness collects DOM counters once per target after the
+timing repetitions, not in every repetition), and 0 combat frames over 16.67 ms
+in every recorded timing repetition of both arms of both records. Heap-growth
+deltas (−26.1 % / +21.6 %) flip sign and are discarded per the established A/A
+experience on this box.
 
 The one deterministic work-reduction claim in this branch does not rely on these
 timings: the boss-bar fill width was written every frame unconditionally

@@ -505,9 +505,11 @@ Baseline frozen before any edit: commit `3314e7f200d344e054980cec654ee5e47a779eb
 (full local CI green at that tip), jsdom bench config menu 300 / combat 600 /
 cycles 15 / step 16 ms / hard Classic, record `benchmarks/run-f048c9d7-baseline-3314e7f.json`.
 A/B methodology, paired statistics and verdict in `BENCHMARK.md`
-(§ "Continuation A/B"): all timing deltas within noise, deterministic DOM-op
-counters identical; the only work-reduction claim is the change-guarded boss-bar
-width write, proven by a DOM-write spy test, not by wall-clock.
+(§ "Continuation A/B"): timing deltas are inconclusive (boot and cycle mean
+drift up consistently but inside the ±12 % A/A band; menu/combat/heap flip sign
+between the two unseeded records), deterministic DOM-op counters identical; the
+only work-reduction claim is the change-guarded boss-bar width write, proven by
+a DOM-write spy test, not by wall-clock.
 
 ### Findings and fixes
 
@@ -521,18 +523,29 @@ width write, proven by a DOM-write spy test, not by wall-clock.
 | 6 | CONTINUE resumed a run blind (no wave/time in the label) | `__npContinueLabel(meta)` renders `CONTINUE · (WAVE n \| map title) · mm:ss` from an extended `__npCompactSaveMeta` (gameTime/gameMode/selectedAdventureMap); single label writer (`updateContinueButton`) wired into backToMenu/die/applyLang (TDZ-safe at boot), label falls back to plain when the save dies | test "CONTINUE button shows the saved run summary" |
 | 7 | Boss bar had no health feedback; the fill width was written unconditionally every frame in both `updateBoss` branches, and the name was written by `startBossWave`'s timer (wrong for resume/QA spawn paths) | `refreshBossBar(e)` renders `DANGER <variant> · WAVE n · NN%` + width mirror with change guards; label lands in `spawnBoss` itself | tests "boss bar reports a live HP percentage", "boss bar width writes are change-guarded" |
 
+### Review round (CodeRabbit, PR #13) — eight minor findings, all valid, all fixed
+
+1. BENCHMARK.md warmup description said 50 frames; the records and the harness use 60 menu warmup frames (combat warmup capped at 40). Corrected.
+2. The A/B records ran with `config.seed: null` and pairs finished combat in different end states — the numbers are uncontrolled timing diagnostics, not "machine noise" alone. The record now says so and names what a controlled comparison needs (shared finite seed + workload-equivalence check).
+3. "Every timing metric flips sign" was wrong: boot (+3.6/+2.5 %) and cycle mean (+4.3/+5.3 %) rise in BOTH records. Rewritten per metric; overall verdict stays inconclusive.
+4. DOM counters are collected in one deterministic pass per arm per record, not in every repetition. Rewritten (the 0-combat-overrun claim does hold per repetition).
+5. CHANGELOG named the vi mutated-map title `VÙNG ĐỒI BIẾN DẠNG`; the table ships `VÙNG ĐỘT BIẾN`. Corrected.
+6. `npm run ci` does not run `npm audit` (separate script). The claim was removed and `npm run audit` is now recorded separately (green, 0 vulnerabilities).
+7. **Real defect in the persistence feature**: `startFreshRun()` forces `difficulty = 1` for Adventure runs, and `saveSettings()` persisted the live value — starting Adventure after choosing HELL silently erased the preference. The persisted value now comes from `__npDifficultyPref`, written only by the difficulty buttons and the validated boot restore. Guard: the persistence test drives exactly this scenario (choose HELL → adventure run overrides live difficulty → save keeps HELL).
+8. **Real defect in the restore guard**: `Number(null)`, `Number('')` and `Number(false)` all coerce to `0`, so a `{"difficulty":null}` blob restored EASY instead of keeping the NORMAL default. The source must already be a real integer (numeric 0 stays valid). Guard: the persistence test boots a `null`-difficulty blob and requires the NORMAL default.
+
 ### Known issue (honest record)
 
 One unreproduced test failure: the first `npm test` run after reassembling
 `index.html` reported 132/133 (one FAIL line, name lost to output truncation).
-14 subsequent runs — including runs under deliberate CPU load and the extended
-140-check suite — were green. Not root-caused; no code state explains a rare
+Every subsequent run — the extended 140-check suite included, plus runs under
+deliberate CPU load — was green. Not root-caused; no code state explains a rare
 single failure and the runner prints failures inline in the summary block, so
 any recurrence should be captured with `npm test > file` before debugging.
 Not re-labeled as a pass: this is an open, unresolved observation.
 
 ### Verification
 
-- `npm run ci` green end-to-end locally (lint, smoke, 140 jsdom checks, DOM-churn, canvas-ops, bench gate, build, version, audit).
+- `npm run ci` green end-to-end locally (lint incl. doc-count sync, smoke, 140 jsdom checks, DOM-churn, canvas-ops, bench gate, build, version). Note: `npm run ci` does NOT run the dependency audit — `npm run audit` is a separate command (`package.json`), run separately here and green (0 vulnerabilities at `--audit-level=moderate`). The GitHub workflow runs it as its own step.
 - `npm run check:sync` green; `index.html` is the byte-accurate assembly of `src/00`–`src/16`.
 - Two interleaved 5-pair A/B records + paired sign tests (`scripts/ab-stats.js`), both stored under `benchmarks/run-f048c9d7-ab-*.json`.

@@ -584,15 +584,18 @@ if(__npContinueBtn){
   };
 }
 // FEATURE: restore the last-chosen difficulty and game mode (persisted by
-// saveSettings). Both are range-checked — a tampered/corrupt settings blob must
-// not produce difficulty=99 or a mode outside {classic, adventure}. The mode
-// restore only repaints the mode buttons: selectGameMode() opens the adventure
-// map panel by design for real taps, which would be a surprise at boot.
+// saveSettings). The difficulty source must already be a real integer —
+// Number(null)/Number('') coerce to 0 (EASY), which would silently override
+// the NORMAL default on a tampered or legacy blob; false and '' are rejected
+// the same way. Numeric 0 stays valid. The mode restore only repaints the mode
+// buttons: selectGameMode() opens the adventure map panel by design for real
+// taps, which would be a surprise at boot.
 (function restoreSessionPrefs(){
   try{
-    const d=Number(savedSettings&&savedSettings.difficulty);
+    const d=savedSettings&&savedSettings.difficulty;
     if(Number.isInteger(d)&&d>=0&&d<DIFF.length){
       difficulty=d;
+      if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(d);
       document.querySelectorAll('.dbtn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===difficulty));
     }
     const m=savedSettings&&savedSettings.gameMode;

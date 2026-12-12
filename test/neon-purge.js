@@ -4682,6 +4682,13 @@ test('difficulty and game mode persist across reloads', () => {
     assert(!b.doc.querySelector('.dbtn[data-d="0"]').classList.contains('sel'), 'no other difficulty button is selected');
     assert(b.win.__npQA.getMode() === 'adventure', 'game mode survives the reload');
     assert(b.doc.body.getAttribute('data-adv-map-open') === '0', 'restoring the mode does NOT pop the map panel open');
+    // Adventure runs force NORMAL as the run difficulty — that override must
+    // not erase the persisted HELL preference on the next settings write.
+    b.win.startFreshRun();
+    assert(b.win.__npQA.getDifficulty() === 1, 'the adventure run overrides the live difficulty to NORMAL');
+    b.win.saveSettings();
+    const afterAdventure = JSON.parse(b.win.localStorage.getItem('np_settings_v3'));
+    assert(afterAdventure.difficulty === 3, 'the run override does not clobber the saved preference, got ' + JSON.stringify(afterAdventure.difficulty));
   } finally {
     b.win.close();
   }
@@ -4693,6 +4700,14 @@ test('difficulty and game mode persist across reloads', () => {
     assert(c.win.__npQA.getMode() === 'classic', 'unknown mode ignored, got ' + c.win.__npQA.getMode());
   } finally {
     c.win.close();
+  }
+  // Number(null)/Number('') coerce to 0 — a null must not select EASY.
+  const n = bootWithSettings({ difficulty: null, gameMode: null });
+  try {
+    assert(n.win.__npQA.getDifficulty() === 1, 'null difficulty keeps the NORMAL default, got ' + n.win.__npQA.getDifficulty());
+    assert(n.win.__npQA.getMode() === 'classic', 'null mode keeps the classic default');
+  } finally {
+    n.win.close();
   }
 });
 
