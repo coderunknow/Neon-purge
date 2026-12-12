@@ -165,7 +165,16 @@ function hurtEnemy(e,dmg,kx,ky,crit,source){if(!player)return;if(player.sunder>0
   floatText(e.x,e.y-e.r-(crit?6:0),Math.round(dmg),crit?'#ffd000':'#bfe',crit);SFX.hit();}
 
 const ETYPE={grunt:{r:15,hp:32,spd:1.0,col:'#e0418a',dmg:12,xp:3,keep:0},fast:{r:10,hp:18,spd:2.2,col:'#d8b42c',dmg:8,xp:3,keep:0},sniper:{r:13,hp:26,spd:0.55,col:'#5a8cff',dmg:22,xp:6,keep:380},mole:{r:14,hp:46,spd:1.6,col:'#9b6b3a',dmg:16,xp:7,keep:0},summoner:{r:18,hp:80,spd:0.6,col:'#b06bff',dmg:10,xp:12,keep:440},skeleton:{r:9,hp:10,spd:2.0,col:'#cfe0e8',dmg:6,xp:1,keep:0},tank:{r:22,hp:120,spd:0.5,col:'#44aa66',dmg:20,xp:10,keep:0},healer:{r:12,hp:40,spd:0.7,col:'#00ff88',dmg:6,xp:8,keep:500},bomber:{r:11,hp:20,spd:1.8,col:'#ff6622',dmg:30,xp:5,keep:0},teleporter:{r:12,hp:35,spd:0.8,col:'#cc44ff',dmg:14,xp:8,keep:600},laser:{r:16,hp:55,spd:0.4,col:'#ff0066',dmg:18,xp:9,keep:700},splitter:{r:17,hp:60,spd:1.1,col:'#44cccc',dmg:14,xp:8,keep:0},warden:{r:19,hp:95,spd:0.75,col:'#5a8cff',dmg:12,xp:11,keep:420}};
-function spawnAt(type,x,y){const D=DIFF[difficulty]||DIFF[1];const t=ETYPE[type]||ETYPE.grunt;const scale=1+gameTime/130000;
+function spawnAt(type,x,y){
+  // The cap lives HERE, not at each call site. Two call sites enforced it and
+  // two did not: the splitter death branch (2 children per splitter, forever)
+  // and the death sweep's summoner clones spawned straight past CAP_ENEMIES.
+  // Measured on the pre-fix bundle: six splitter generations took the live list
+  // to 434 enemies against a 160 cap, which multiplies every subsequent O(n)
+  // scan (separation, grid rebuild, render) by the overflow. Returning null lets
+  // every existing caller (they all null-guard or ignore the result) stay valid.
+  if(!Array.isArray(enemies)||enemies.length>=CAP_ENEMIES)return null;
+  const D=DIFF[difficulty]||DIFF[1];const t=ETYPE[type]||ETYPE.grunt;const scale=1+gameTime/130000;
   x=Number.isFinite(x)?clamp(x,80,WORLD-80):WORLD/2;y=Number.isFinite(y)?clamp(y,80,WORLD-80):WORLD/2;
   for(let attempt=0;attempt<10&&typeof ptInWall==='function'&&ptInWall(x,y);attempt++){const a=rand(0,TAU),r=rand(80,420);x=clamp((player?player.x:WORLD/2)+Math.cos(a)*r,80,WORLD-80);y=clamp((player?player.y:WORLD/2)+Math.sin(a)*r,80,WORLD-80);}
   if(typeof ptInWall==='function'&&ptInWall(x,y)){x=WORLD/2;y=WORLD/2;}

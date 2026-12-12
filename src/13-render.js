@@ -251,6 +251,11 @@ function drawEnemyShape(e,sx,sy){const s=zoom;const spawnScale=e.spawnT>0?clamp(
   }else if(e.type==='warden'){
     ctx.arc(0,0,e.r,0,TAU);ctx.fill();ctx.strokeStyle='#ffd000';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,e.r*0.7,0,PI);ctx.stroke();
   }
+  // Night eyes. Measured, not assumed: merging the four concentric "lighter"
+  // passes into fewer paths, or expressing alpha as rgba() stops instead of
+  // globalAlpha writes, was benchmarked as a NET LOSS — a numeric globalAlpha
+  // write is cheaper than building and re-parsing a colour string per enemy per
+  // frame (4 string allocations + CSS parse vs 4 float stores). Left as is.
   if(isNight&&!flashing&&e.type!=='skeleton'){const ep=sin(e.pulse*3)*0.3;const eyeR=e.type==='boss'?e.r*0.16:(e.type==='miniboss'?e.r*0.14:e.r*0.18);const eyeSpread=e.type==='boss'?e.r*0.24:e.r*0.26;const eyeY=e.type==='boss'?0:-e.r*0.08;
     ctx.globalCompositeOperation='lighter';
     ctx.fillStyle='#ff0000';ctx.globalAlpha=0.45+ep*0.25;ctx.beginPath();ctx.arc(-eyeSpread,eyeY,eyeR*3.2,0,TAU);ctx.arc(eyeSpread,eyeY,eyeR*3.2,0,TAU);ctx.fill();
@@ -537,9 +542,13 @@ function render(){
   for(const e of enemies){if(e.dead||!vis(e.x,e.y,90))continue;const sx=w2sx(e.x),sy=w2sy(e.y);
     if(e.dive&&e.under){ctx.fillStyle='rgba(120,80,40,0.4)';ctx.beginPath();ctx.ellipse(sx,sy,e.r*zoom,e.r*0.5*zoom,0,0,TAU);ctx.fill();
       ctx.strokeStyle='rgba(155,107,58,0.5)';ctx.beginPath();ctx.ellipse(sx,sy,(e.r+4)*zoom,(e.r*0.5+3)*zoom,0,0,TAU);ctx.stroke();continue;}
+    // Glow is drawn for enemies INSIDE the viewport only, while the shape below
+    // is drawn with a 90 px margin — the two visibility balls are different, so
+    // the narrower test stays. (Dropping it as "redundant" cost +3.6 blits and
+    // 14 extra glow-cache canvases per measured pass; the canvas-ops gate caught
+    // it. vis() itself is already a cached-bounds compare.)
     const gc=e.type==='boss'?(e.col||'#ff2b2b'):(e.type==='miniboss'?'#ff5500':e.col);const pulseR=(e.r+(e.type==='boss'?26:(e.type==='miniboss'?18:8))+Math.sin(e.pulse)*2)*zoom;
-    const eOnScreen=vis(e.x,e.y,0);
-    if(eOnScreen){
+    if(vis(e.x,e.y,0)){
       glow(sx,sy,gc,pulseR,e.type==='boss'?0.5:(e.type==='miniboss'?0.45:0.34));
       if(isNight&&e.type!=='skeleton'){glow(sx,sy,'#ff1a1a',(e.r+4+sin(e.pulse*3)*3)*zoom,0.18+sin(e.pulse*2)*0.08);}if(e.poison>0)glow(sx,sy,'#7bd13a',(e.r+6)*zoom,0.4);if(e.bleed>0)glow(sx,sy,'#ff2b2b',(e.r+5)*zoom,0.3);
       if(e.elite)glow(sx,sy,'#ffd000',(e.r+10)*zoom,0.3);if(e.guard>0)glow(sx,sy,'#5a8cff',(e.r+16)*zoom,0.36);if(e.timeFreeze>0)glow(sx,sy,'#8dfcff',(e.r+18)*zoom,0.48);}

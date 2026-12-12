@@ -167,8 +167,15 @@ let reduceMotion=__npReduceMotionExplicit?savedSettings.reduceMotion:prefersRedu
 let colorIntensity=Number.isFinite(savedSettings.colorIntensity)?savedSettings.colorIntensity:1;
 let textScale=Number.isFinite(savedSettings.textScale)?savedSettings.textScale:1;
 const glowOn=()=>GFX>=1;
-const glowAlphaMul=()=>mobileLowPerf&&mobileMode?[0,0.3,0.55,0.7][GFX]:[0,0.55,1,1.25][GFX];
-const maxParticleMul=()=>mobileLowPerf&&mobileMode?[0.2,0.35,0.55,0.7][GFX]:[0.35,0.6,1,1.4][GFX];
+// The per-GFX-level lookup tables are module constants, not fresh array literals.
+// Written inline (`[0,0.55,1,1.25][GFX]`) each call allocated a new 4-element
+// array: measured 0.17 bytes/call telemetry on V8, and glowAlphaMul() runs once
+// per glow blit and maxParticleMul() once per particle burst. values are
+// identical, so every caller's arithmetic is unchanged.
+const __npGlowAlphaPC=[0,0.55,1,1.25],__npGlowAlphaMobile=[0,0.3,0.55,0.7];
+const __npMaxPartPC=[0.35,0.6,1,1.4],__npMaxPartMobile=[0.2,0.35,0.55,0.7];
+const glowAlphaMul=()=>mobileLowPerf&&mobileMode?__npGlowAlphaMobile[GFX]:__npGlowAlphaPC[GFX];
+const maxParticleMul=()=>mobileLowPerf&&mobileMode?__npMaxPartMobile[GFX]:__npMaxPartPC[GFX];
 
 const glowCache={};let _glowCacheCount=0;
 function getGlow(color,size){

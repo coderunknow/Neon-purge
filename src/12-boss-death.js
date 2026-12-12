@@ -340,6 +340,9 @@ function updateCutscene(dt){cutscene.t-=dt*16.67/max(slowmo,0.01);slowmo=lerp(sl
   }}
 
 let _killDepth=0;
+// Score multiplier per difficulty, hoisted out of the per-kill path (it used to
+// be a fresh 4-element array literal on EVERY kill).
+const __npScoreDiffMul=[0.8,1,1.5,2.5];
 // Accepts the enemy object or its index in `enemies`. Callers that only held the
 // object (grid-query hits, turret targets, DoT victims) used to pay an O(n)
 // enemies.indexOf scan per kill — O(kills × enemies) on a crowded frame. The
@@ -419,14 +422,17 @@ function killEnemy(eOrIdx){
     // Miniboss gold is handled in the unified gold-drop block above.
     for(let i=0;i<10&&orbs.length<CAP_ORBS;i++)spawnXPOrb(e.x,e.y,4);
     e.dead=true;e.hp=0;return;}
-  const diffMul=[0.8,1,1.5,2.5][difficulty]||1;
+  const diffMul=__npScoreDiffMul[difficulty]||1; // hoisted table: was a fresh 4-element literal per kill
   score+=Math.round(e.xp*3*(e.elite?2:1)*diffMul);burst(e.x,e.y,e.col,16,9,50);burst(e.x,e.y,'#fff',6,6,26);ring(e.x,e.y,e.col,e.r,e.r+22,14);shake(4);
   if(e.elite){burst(e.x,e.y,'#ffd000',30,10,60);ring(e.x,e.y,'#ffd000',e.r,e.r+40,20);
     // Elite drops pickup
     if(Math.random()<0.5)spawnPickup(e.x,e.y);}
-  // Splitter splits into 2 mini versions
+  // Splitter splits into 2 mini versions. spawnAt() returns null when the
+  // enemy cap is reached; this loop used to dereference that result
+  // unconditionally (TypeError inside the kill path, i.e. mid-combat).
   if(e.type==='splitter'&&e.r>10){
     for(let si=0;si<2;si++){const sa=rand(0,TAU);const se=spawnAt('grunt',e.x+cos(sa)*20,e.y+sin(sa)*20);
+      if(!se)break;
       se.r=e.r*0.6;se.hp=e.maxHp*0.3;se.maxHp=se.hp;se.spd=e.spd*1.3;se.col='#44cccc';se.type='splitter';se.xp=2;
       burst(se.x,se.y,'#44cccc',6,4,16);}
     ring(e.x,e.y,'#44cccc',e.r,e.r+20,12);}

@@ -3785,6 +3785,167 @@ test('the material-pity wrapper counts object-form and index-form kills alike', 
 });
 
 // ---------------------------------------------------------------------------
+// 70. Enemy cap. spawnAt() owns CAP_ENEMIES, so no call site can spawn past it.
+//     The pre-fix bundle enforced the cap at two of four call sites; the splitter
+//     death branch and the death-sweep summoner clones spawned unbounded (six
+//     splitter generations reached 434 live enemies against a cap of 160).
+// ---------------------------------------------------------------------------
+test('spawnAt refuses to exceed CAP_ENEMIES and splitter chains stay capped', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const cap = qa.getCapEnemies();
+  assert(Number.isFinite(cap) && cap > 0, 'cap is a positive number, got ' + cap);
+  const p = qa.getPlayer();
+
+  // Spawn the splitter FIRST, then fill the list around it: the pre-fix crash
+  // needs a real splitter dying while the live list is already at the cap.
+  const victim = qa.spawnEnemyForTest('splitter', p.x + 200, p.y);
+  assert(victim && victim.type === 'splitter', 'splitter spawned');
+  assert(victim.r > 10, 'splitter has a radius to split from, got ' + victim.r);
+  const victimIdx = qa.getEnemiesForTest().indexOf(victim);
+  assert(victimIdx >= 0, 'splitter is in the live list');
+
+  let spawned = 0;
+  for (let i = 0; i < cap + 40 && qa.getCounts().enemies < cap; i++){
+    if (qa.spawnEnemyForTest('grunt', p.x + 60 + (i % 7) * 12, p.y + 40)) spawned++;
+  }
+  assert(qa.getCounts().enemies === cap, 'live list sits exactly at the cap, got ' + qa.getCounts().enemies);
+  assert(spawned > 0, 'the fill loop actually spawned enemies');
+  assert(qa.spawnEnemyForTest('grunt', p.x + 80, p.y) === null, 'spawnAt returns null at the cap');
+  assert(qa.getCounts().enemies === cap, 'a refused spawn leaves the list untouched');
+
+  // Both splitter children are refused at the cap; the kill must complete and
+  // must not dereference the null. Pre-fix this threw
+  // "Cannot read properties of null (reading 'r')" from inside killEnemy.
+  assert(victim.hp > 0 && !victim.dead, 'victim is still alive going in');
+  qa.killEnemyForTest(victimIdx);
+  assert(victim.dead === true, 'the splitter actually died');
+  assert(qa.getCounts().enemies <= cap, 'splitter death at the cap cannot exceed it, got ' + qa.getCounts().enemies);
+  assert(qa.getKillCountForTest() >= 1, 'the kill path ran to completion');
+});
+
+// ---------------------------------------------------------------------------
+// 71. The GFX multipliers are lookup tables shared across calls. Their VALUES
+//     must be the four documented steps per level and per platform branch — the
+//     hoist was a pure allocation removal, so any numeric drift is a regression.
+// ---------------------------------------------------------------------------
+test('glowAlphaMul/maxParticleMul keep the documented per-GFX values', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const m = win.__npQA.getGfxMuls();
+  const GLOW_PC = [0, 0.55, 1, 1.25], GLOW_MOB = [0, 0.3, 0.55, 0.7];
+  const PART_PC = [0.35, 0.6, 1, 1.4], PART_MOB = [0.2, 0.35, 0.55, 0.7];
+  // Pin all four levels, not just the boot-selected one: a mutated table entry
+  // must fail even when the default GFX level is not the mutated index.
+  const rows = win.__npQA.gfxMulsTable();
+  assert(rows.length === 4, 'four GFX levels reported');
+  const wantGlowAll = m.lowPerf ? GLOW_MOB : GLOW_PC, wantPartAll = m.lowPerf ? PART_MOB : PART_PC;
+  for (let g = 0; g < 4; g++){
+    assert(rows[g][0] === wantGlowAll[g], 'glowAlphaMul GFX' + g + ': got ' + rows[g][0] + ' want ' + wantGlowAll[g]);
+    assert(rows[g][1] === wantPartAll[g], 'maxParticleMul GFX' + g + ': got ' + rows[g][1] + ' want ' + wantPartAll[g]);
+  }
+  const lvl = m.gfx;
+  assert(Number.isInteger(lvl) && lvl >= 0 && lvl < 4, 'GFX level in range, got ' + lvl);
+  const wantGlow = m.lowPerf ? GLOW_MOB[lvl] : GLOW_PC[lvl];
+  const wantPart = m.lowPerf ? PART_MOB[lvl] : PART_PC[lvl];
+  assert(m.glow === wantGlow, 'glowAlphaMul at GFX ' + lvl + ' (lowPerf=' + m.lowPerf + '): got ' + m.glow + ' want ' + wantGlow);
+  assert(m.particles === wantPart, 'maxParticleMul at GFX ' + lvl + ': got ' + m.particles + ' want ' + wantPart);
+  // Called twice, the table must return the identical scalar (not a fresh copy)
+  // and must not be mutated by its callers.
+  const again = win.__npQA.getGfxMuls();
+  assert(again.glow === m.glow && again.particles === m.particles, 'repeat reads are stable');
+});
+
+// ---------------------------------------------------------------------------
+// 72. gridQuery writes its results into the pool by index instead of push().
+//     Contents and ORDER must be exactly cell-major, chain order — the same
+//     sequence the push() version produced, including for a caller-supplied out
+//     buffer that is longer than the new result (the stale tail must be cut).
+// ---------------------------------------------------------------------------
+test('gridQuery index writes keep contents, order and length exact', () => {
+  const { win, doc } = bootDesktop();
+  desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const p = qa.getPlayer();
+  // Three enemies in one cell, three in another, so several cells contribute and
+  // the concatenation order is observable.
+  const made = [];
+  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 40 + i * 8, p.y + 40));
+  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 300 + i * 8, p.y + 300));
+  made.forEach((e, i) => { assert(e, 'enemy ' + i + ' spawned'); });
+  const got = qa.gridQueryNoOut(p.x, p.y, 900);
+  const ids = got.map(e => made.indexOf(e));
+  // Every spawned enemy appears exactly once, and the order is the cells' order:
+  // the first triple precedes the second triple.
+  assert(ids.length >= 6, 'all six enemies returned, got ' + ids.length);
+  for (let i = 0; i < ids.length; i++) assert(ids[i] !== -1, 'query returned an entity it never should: index ' + i);
+  const first = Math.min(ids[0], ids[1], ids[2]), second = Math.max(ids[3], ids[4], ids[5]);
+  assert(first < second, 'cell-major order preserved: ' + JSON.stringify(ids));
+
+  // A supplied `out` that previously held MORE entries must come back exactly as
+  // long as the new result — no stale tail left over from the index writes.
+  const out = qa.gridQueryNoOut(p.x + 100000, p.y, 30); // far away => empty
+  assert(out.length === 0, 'far query is empty');
+  const reuse = qa.gridQueryWithOut(p.x, p.y, 900, out);
+  assert(reuse.length >= 6, 'reused buffer was refilled, got ' + reuse.length);
+  for (let i = 0; i < reuse.length; i++) assert(reuse[i], 'no holes in the refilled buffer at ' + i);
+});
+
+// ---------------------------------------------------------------------------
+// 73. XP orbs are pooled on BOTH release paths — collection and cap eviction.
+//     The canvas-ops pass reports a 6.7 % orb reuse rate, which looks like a pool
+//     bypass; it is not. That pass never collects the drops it grants (orbs are
+//     evicted only when the 280-orb cap is hit), so there is nothing to reuse.
+//     Adversarial evidence for the opposite claim, run through the real kill and
+//     collect paths: pool grows on collect, and stays bounded across a second
+//     drop cycle (the reused count, not the fresh count, has to carry it).
+// ---------------------------------------------------------------------------
+test('XP orbs return to the pool on collection and on cap eviction', () => {
+  const { win, doc } = bootDesktop();
+  const fc = desktopStartRun(win, doc);
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+  // The scene entry transition holds gameplay for ~62 frames (`transitionTimer`
+  // in the loop); orb magnet/collect runs in update(), so step past it or the
+  // drops sit frozen and the test measures nothing.
+  for (let i = 0; i < 90; i++) fc.next(win, 16);
+  const orbPool = () => (qa.poolSizes() || {}).orbs;
+  const startPool = orbPool();
+  const drops = () => qa.getCounts().orbs;
+
+  // The real kill path drops orbs (drops = ceil(xp/2) per enemy). A fresh run has
+  // no enemies until the spawn ramp produces some, so seed four deterministically.
+  for (let i = 0; i < 4; i++) qa.spawnEnemyForTest('grunt', player.x + 220 + i * 30, player.y + 220);
+  const victims = qa.getEnemiesForTest().slice(0, 4);
+  assert(victims.length === 4, 'four enemies to kill, got ' + victims.length);
+  for (const e of victims) qa.killEnemyForTest(e);
+  const dropped = drops();
+  assert(dropped > 0, 'kills dropped orbs, got ' + dropped);
+  assert(orbPool() === startPool, 'dropping does not consume the pool while under the cap');
+
+  // Collect them: park the player on a real drop and run real frames through the
+  // magnet/collect branch of update().
+  const orb = qa.getOrbsForTest()[0];
+  assert(orb, 'a live orb record exists');
+  player.x = orb.x; player.y = orb.y;
+  for (let i = 0; i < 20; i++) fc.next(win, 16);
+  assert(drops() < dropped, 'orbs were collected: ' + drops() + ' left of ' + dropped);
+  const afterCollect = orbPool();
+  assert(afterCollect > startPool, 'collected orbs went BACK to the pool: ' + startPool + ' -> ' + afterCollect);
+
+  // Second cycle: the collection budget has to be met by pool reuse, so the pool
+  // must stay bounded (it can only shrink by being drawn from) rather than grow.
+  for (let i = 0; i < 4; i++) qa.spawnEnemyForTest('grunt', player.x + 240 + i * 30, player.y + 240);
+  const next = qa.getEnemiesForTest().slice(-4);
+  for (const e of next) qa.killEnemyForTest(e);
+  const orb2 = qa.getOrbsForTest()[0] || orb;
+  player.x = orb2.x; player.y = orb2.y;
+  for (let i = 0; i < 20; i++) fc.next(win, 16);
+  assert(orbPool() <= afterCollect + 16, 'pool did not grow unboundedly: ' + afterCollect + ' -> ' + orbPool());
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');

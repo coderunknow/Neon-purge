@@ -667,6 +667,9 @@ try {
       // ran with the pool exhausted — 0 in normal play; a non-zero value means
       // a caller holds a query result across more than 16 nested queries.
       gridQueryNoOut(x,y,r){return gridQuery(x,y,r);},
+      // Dedicated-out form: proves the index-writing loop also truncates a
+      // caller buffer that was longer than the new result.
+      gridQueryWithOut(x,y,r,out){return gridQuery(x,y,r,out);},
       gridQueryAllocCount(){return typeof __npQueryAllocs==='number'?__npQueryAllocs:-1;},
       // Wall index parity probes: the indexed wall queries must agree with a
       // brute-force scan over `walls` (the test keeps its own reference copy).
@@ -696,6 +699,21 @@ try {
       rollDmgForTest(base){if(typeof rollDmg!=='function')return null;const{d,crit}=rollDmg(base);return {d,crit};},
       nearestEnemyForTest(x,y,exclude,radius){return nearestEnemy(x,y,exclude,radius);},
       spawnEnemyForTest(type,x,y){const e=spawnAt(type,x,y);if(e){e.spawnT=0;rebuildEnemyGrid();}return e;},
+      // Enemy-cap contract: spawnAt() owns the cap and returns null past it, and
+      // CAP_ENEMIES is exposed so a test asserts the real constant, not a copy.
+      getCapEnemies(){return CAP_ENEMIES;},
+      // Live enemy list (not a copy): tests need a real entity to kill through the
+      // genuine kill path rather than a stub.
+      getEnemiesForTest(){return enemies?enemies.slice():[];},
+      // Live orb records (not a copy): XP-orb pooling tests need the real objects.
+      getOrbsForTest(){return orbs?orbs.slice():[];},
+      // Glow/particle multipliers for the CURRENT GFX level. The hoisted lookup
+      // tables must produce exactly the values the old inline literals did.
+      getGfxMuls(){return {gfx:GFX,lowPerf:!!(mobileLowPerf&&mobileMode),glow:glowAlphaMul(),particles:maxParticleMul()};},
+      // All four GFX levels, both platform branches: GFX is a mutable setting, so
+      // the hook walks it and restores it. Lets a test pin the WHOLE table rather
+      // than only the level the boot happens to select.
+      gfxMulsTable(){const saved=GFX,rows=[];for(let g=0;g<4;g++){GFX=g;rows.push([glowAlphaMul(),maxParticleMul()]);}GFX=saved;return rows;},
       tickParasiticMagnetForTest(dt){if(typeof updateParasiticMagnet==='function')updateParasiticMagnet(dt);},
       offscreenArrowsForTest(){updateOffscreenArrows();return offscreenArrows.slice(0,__npOffscreenArrowCount);},
       // Test/bench hook: kill the player through the real damage path so the

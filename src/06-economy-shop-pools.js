@@ -196,7 +196,10 @@ window.__npTrailPoolSize=function(){return trailPointPool.length;};
 // Pool occupancy probe for the regression test. __npTrailPoolSize alone could not
 // see the bug: a bulk clear leaves the trail pool EMPTY, which looks identical to
 // "pooling never filled it".
-window.__npPoolSizes=function(){return {bullets:bulletPool.length,particles:particlePool.length,trails:trailPointPool.length,ghosts:ghostPool.length,ebullets:ebulletPool.length};};
+// orbs was missing from this probe, so nothing could observe orb reuse on the
+// collect path — the exact gap that let the 6.7 % canvas-pass number stand
+// unchallenged. Every pool in this file is reported.
+window.__npPoolSizes=function(){return {bullets:bulletPool.length,particles:particlePool.length,trails:trailPointPool.length,orbs:orbPool.length,ghosts:ghostPool.length,ebullets:ebulletPool.length};};
 // How many pool entries are duplicates of another entry, i.e. objects that could be
 // handed to two live entities at once. 0 is the only acceptable value, and it is the
 // observable consequence of the __pooled guard.
@@ -322,6 +325,12 @@ function circleVsWalls(x,y,r,pass){
     // This branch is the bit-exact reference algorithm; the indexed pass above
     // is only ever an accelerator for the no-contact case, which returns the
     // input unchanged (exactly what a scan over walls with no overlaps yields).
+    //
+    // Restricting this restart to an r-neighbourhood index query was tried and
+    // measured 0 divergences in 400k samples — and still REJECTED: the `inside`
+    // branch teleports the circle to w.x-r-1, not to the wall surface, so a
+    // wall far outside the input's r-neighbourhood can be entered and then
+    // resolved. Equivalence is not provable, so the O(walls) restart stays.
     px=x;py=y;
     for(let wi=0;wi<walls.length;wi++){const w=walls[wi];
       const inside=px>w.x&&px<w.x+w.w&&py>w.y&&py<w.y+w.h;
