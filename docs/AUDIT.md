@@ -580,13 +580,14 @@ a fresh run; historical results above are not reused as this run's baseline.
    script validation, DOM-id wiring) plus runtime probes for boot with hostile
    storage, Vietnamese HUD output, the hidden-tab loop, death-state ownership,
    and the new feature paths. Every finding below has a reproduction.
-3. **Fix + harden.** Implemented the fixes/features below, added 10 regression
-   tests (140 → 150) and one real-browser E2E spec. Six single-edit mutants of
+3. **Fix + harden.** Implemented the fixes/features below, added 15 regression
+   tests (140 → 155) and one real-browser E2E spec. Eleven single-edit mutants of
    the shipped bundle were each proven to fail the intended new test (M1 stale
    transition → "a death inside the entry transition stays dead"; M2 no settings
    guard → hostile-settings test; M3 literal GOLD → HUD i18n test; M4 neutered
    archive clear → archive test; M5 disabled R listener → retry test; M6 forced
-   per-frame label composition → HUD format-counter test).
+   per-frame label composition → HUD format-counter test; plus five more
+   mutants for the CodeRabbit round below).
 4. **Optimize.** Macro: cancelled stale scene transitions (removes a whole
    class of post-death resurrections) and bounded the new archive to five
    validated records with O(1)-per-frame cost. Micro: numeric/state mirrors in
@@ -627,8 +628,10 @@ a fresh run; historical results above are not reused as this run's baseline.
 - Both seeded A/B records are **inconclusive for timing**: every paired CI
   includes zero, every sign test `p >= 0.1185`, and boot/menu/p95 flip sign
   between records. Run 1 arm medians were adverse (combat mean +4.2 %, p99
-  +15.2 %, cycle mean +6.8 %); they are reported, not discarded, and are inside
-  the same-tip A/A floor. No speedup or regression is claimed.
+  +15.2 %, cycle mean +6.8 %); they are reported, not discarded. Several paired
+  deltas exceed the 10-pair A/A CI bounds (run 2 boot, run 1 combat p95, run 2
+  combat mean) and are kept as unresolved adverse signals. No speedup or
+  regression is claimed.
 - `scripts/canvas-ops.js` menu `path`/`total` is non-deterministic in BOTH arms
   (sky-phase drift); only the bit-identical combat buckets are compared.
 - Hidden-tab loop duplication was probed and **rejected as a finding**: the
@@ -639,3 +642,37 @@ a fresh run; historical results above are not reused as this run's baseline.
   not executable in this sandbox (`cdn.playwright.dev` is outside the network
   allowlist). CI executes the six-project Playwright matrix; the CD check is
   reported separately. No desktop FPS claim is made.
+
+### CodeRabbit review round (PR #14)
+
+Requested `@coderabbitai review`; the bot returned eight inline findings
+(minor severity). Each was verified against the shipped code before changing
+anything; all eight were valid and fixed:
+
+1. `BENCHMARK.md` documented `--step`, `--warmup` and `--dom-churn-seed` CLI
+   flags that `scripts/bench.js` does not accept. Replaced with the real
+   command and a note that those values are harness constants in the report's
+   `config` object.
+2. The claim "all deltas sit inside the A/A floor" was false (run 2 boot
+   +12.215 ms > +9.368 ms; run 1 combat p95 +0.017 ms > +0.016 ms; run 2
+   combat mean +0.005 ms > +0.003 ms). Corrected in BENCHMARK.md, this audit
+   and the PR body; the A/A floor is a 10-pair estimate, not a hard bound, and
+   the inconclusive verdict is unchanged.
+3. Mobile cooldown labels/clip strings were still composed per frame, so the
+   zero-composition claim was too broad. Both paths are now cached and the
+   label counter covers them; the doc distinguishes labels from quantised CSS
+   clip values.
+4. The candidate canvas record was attributed to the baseline commit. Final
+   records now carry the measured candidate commit SHA via `--commit`.
+5. **A revived run could occupy two archive slots** — both revive paths now
+   withdraw the death's provisional row; a fresh run drops the reference but
+   keeps genuinely completed rows.
+6. **A failed storage write still published a rank** — the next top-five array
+   is committed only after `saveJSON` succeeds.
+7. **Cooldown key/text rounding mismatch** (1160 → 1150 ms) — both derive from
+   one integer-tenths value.
+8. **Victory results were dismissible with `R`** — retry now requires
+   `#deathOverlay.show`.
+
+Five more guards (tests 150–154) plus extended static wiring checks; five
+additional mutants fail exactly those guards. Suite 155/155; CI matrix green.

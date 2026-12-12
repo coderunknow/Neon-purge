@@ -250,6 +250,9 @@ function __cgRevivePlayer() {
   }
 
   state = 'playing';
+  // A revived run is not completed: withdraw the death's provisional archive
+  // row so a later death/victory records the run exactly once.
+  try{__npDiscardProvisionalArchive();}catch(_){}
   hideRewardAdUI();
   hideDeathOverlay&&hideDeathOverlay();
 
@@ -497,6 +500,10 @@ function __npRetryFromDeath(){
   if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||window.__cgResuming)return false;
   if(__npTransitionGameplayHold||transitionTimer>0)return false;
   if(__npSuppressAutoSave)return false;
+  // Adventure victory also uses state='dead' but shows the splash summary, not
+  // the death screen; R must not discard those results.
+  const ov=document.getElementById('deathOverlay');
+  if(!ov||!ov.classList.contains('show'))return false;
   const dlg=document.getElementById('npConfirmOverlay');
   if(dlg&&dlg.classList.contains('show'))return false;
   hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();
@@ -527,6 +534,7 @@ if(__goldRewardBtn)__goldRewardBtn.onclick=()=>{
     player.revivesUsed = (player.revivesUsed || 0) + 1;
   }
   state = 'playing';
+  try{__npDiscardProvisionalArchive();}catch(_){}
   hideRewardAdUI();
   hideDeathOverlay&&hideDeathOverlay();
   const __spGold=document.getElementById('splash');if(__spGold)__spGold.classList.add('hide');
@@ -883,6 +891,8 @@ try {
       recordRunForTest(run){return __npRecordCompletedRun(run);},
       setRunArchiveForTest(v){__cgSetUserData(__npRunArchiveKey,typeof v==='string'?v:JSON.stringify(v));__npRunArchiveCache=null;renderRunArchive();return true;},
       clearRunArchiveForTest(){__npClearRunArchive();return true;},
+      discardProvisionalArchiveForTest(){return __npDiscardProvisionalArchive();},
+      hasProvisionalArchiveForTest(){return !!__npProvisionalArchiveEntry;},
       winAdventureModeForTest(){if(typeof winAdventureMode==='function')winAdventureMode();},
       getLastRunRank(){return __npLastRunRank;}
     };

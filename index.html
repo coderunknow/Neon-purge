@@ -2997,11 +2997,18 @@ window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,
     // When usable (ready) => overlay hidden => clip 100% from top
     // When cooling (ratio=1 => full overlay) => clip 0% => fully visible
     const topClip = usable ? 100 : (1 - safeRatio) * 100;
-    const clip = `inset(${topClip.toFixed(1)}% 0 0 0)`;
+    // Quantise to 0.1% and cache on the node: composing this CSS string for
+    // five buttons + dash every mobile frame was pure churn. A smaller delta
+    // is invisible, and the ready state pins a single shared value.
+    const clipQ = Math.round(topClip * 10) / 10;
     if(cd.style.transform!=='none')cd.style.transform = 'none';
-    if(cd.style.clipPath!==clip)cd.style.clipPath = clip;
-    // Fallback for older browsers that use -webkit-clip-path
-    if(cd.style.webkitClipPath!==clip)cd.style.webkitClipPath = clip;
+    if(cd.__npClipTop!==clipQ){
+      const clip = `inset(${clipQ.toFixed(1)}% 0 0 0)`;
+      cd.__npClipTop = clipQ;
+      if(cd.style.clipPath!==clip)cd.style.clipPath = clip;
+      // Fallback for older browsers that use -webkit-clip-path
+      if(cd.style.webkitClipPath!==clip)cd.style.webkitClipPath = clip;
+    }
   }
   let cdAttr = null;
   if(usable)cdAttr=null;
@@ -3991,6 +3998,10 @@ const __npRunArchiveKey='np_run_archive_v1';
 const __npRunArchiveLimit=5;
 let __npRunArchiveCache=null;
 let __npLastRunRank=0;
+// A death is recorded immediately, but a gold/ad revive can put the SAME run
+// back into play. Keep the exact entry object so the revive can withdraw its
+// provisional record instead of letting one run occupy two leaderboard slots.
+let __npProvisionalArchiveEntry=null;
 function __npArchiveInt(v,fb,min,max){return (typeof v==='number'&&Number.isFinite(v))?Math.min(max,Math.max(min,Math.round(v))):fb;}
 function __npSanitizeRunEntry(e){
   if(!e||typeof e!=='object'||Array.isArray(e))return null;
@@ -4027,15 +4038,36 @@ function __npRecordCompletedRun(run){
   let rank=0;
   while(rank<list.length&&!__npArchiveBetter(entry,list[rank]))rank++;
   if(rank>=__npRunArchiveLimit){__npLastRunRank=0;return 0;}
-  list.splice(rank,0,entry);
-  if(list.length>__npRunArchiveLimit)list.length=__npRunArchiveLimit;
-  saveJSON(__npRunArchiveKey,list);
+  // Build the next top-five WITHOUT mutating the live cache: a quota failure
+  // must not publish a rank for a record that will not exist after reload.
+  const next=list.slice();
+  next.splice(rank,0,entry);
+  if(next.length>__npRunArchiveLimit)next.length=__npRunArchiveLimit;
+  if(!saveJSON(__npRunArchiveKey,next)){__npLastRunRank=0;return 0;}
+  __npRunArchiveCache=next;
   __npLastRunRank=rank+1;
+  __npProvisionalArchiveEntry=entry;
   renderRunArchive();
   return __npLastRunRank;
 }
+// Called by BOTH revive paths (ad + gold) and by a fresh run: withdrawing the
+// provisional entry keeps one archive row per completed run. A genuinely new
+// run just drops the reference; its earlier completed rows stay archived.
+function __npDiscardProvisionalArchive(){
+  const entry=__npProvisionalArchiveEntry;
+  __npProvisionalArchiveEntry=null;__npLastRunRank=0;
+  if(!entry)return false;
+  const list=__npLoadRunArchive();
+  const i=list.indexOf(entry);
+  if(i<0)return false;
+  const next=list.slice();next.splice(i,1);
+  if(!saveJSON(__npRunArchiveKey,next)){__npRunArchiveCache=list;return false;}
+  __npRunArchiveCache=next;
+  renderRunArchive();
+  return true;
+}
 function __npClearRunArchive(){
-  __npRunArchiveCache=null;__npLastRunRank=0;
+  __npRunArchiveCache=null;__npLastRunRank=0;__npProvisionalArchiveEntry=null;
   try{__cgRemoveUserData(__npRunArchiveKey);}catch(_){}
   renderRunArchive();
 }
@@ -9355,6 +9387,8 @@ const __npHudLast={
   skillCdRatio:[], skillCdValue:[], skillCdReady:[], skillCdMana:[], skillCdLangs:[],
 };
 let __npHudFormatCount=0; // deterministic: labels composed since boot (QA probe)
+const __npMobileCdLabels=new Array(5).fill(null),__npMobileCdValues=new Array(5).fill(null);
+let __npMobileDashLabel=null,__npMobileDashValue=null;
 let _prevScore=0,_prevHpLow=false;
 function updateHUD(){try{
   const vignette = __npLowHpVignette;
@@ -9498,9 +9532,14 @@ function updateHUD(){try{
     const cdEl=__npHudKeyLayers[i];
     // Visible text changes only at 0.1 s boundaries (or on ready/mana/locale
     // transitions), so cache those numeric inputs rather than the string.
-    const cdValue=ready?-1:Math.round(sk.t/100)/10;
+    // ONE rounding rule: Math.round(t/100) tenths feeds both the cache key and
+    // the label. Deriving the key from `t/100` while formatting with
+    // `toFixed(1)` disagreed at values like 1150 ms (11.5 rounds to 12 but
+    // toFixed prints 1.1), leaving stale text until the key changed.
+    const cdTenths=ready?-1:Math.round(sk.t/100);
+    const cdValue=cdTenths;
     if(__npHudLast.skillCdValue[i]!==cdValue||__npHudLast.skillCdReady[i]!==ready||__npHudLast.skillCdMana[i]!==hasMana||__npHudLast.skillCdLangs[i]!==currentLang){
-      const cdText=ready?(hasMana?__npSkillKeys[i]:TT('NO MANA')):(sk.t/1000).toFixed(1)+'s';
+      const cdText=ready?(hasMana?__npSkillKeys[i]:TT('NO MANA')):(Math.max(0,cdTenths)/10).toFixed(1)+'s';
       __npHudFormatCount++;
       if(cdEl&&__npHudLast.skillCdText[i]!==cdText){cdEl.textContent=cdText;__npHudLast.skillCdText[i]=cdText;}
       __npHudLast.skillCdValue[i]=cdValue;__npHudLast.skillCdReady[i]=ready;__npHudLast.skillCdMana[i]=hasMana;__npHudLast.skillCdLangs[i]=currentLang;
@@ -9516,11 +9555,17 @@ function updateHUD(){try{
         const ready = sk.t <= 0;
         const hasMana = player.mana >= sk.cost;
         const ratio = (sk.cd > 0) ? clamp(sk.t / sk.cd, 0, 1) : 0;
+        const cdTenths=ready?-1:Math.round(sk.t/100);
+        if(__npMobileCdValues[i]!==cdTenths){
+          __npMobileCdLabels[i]=(Math.max(0,cdTenths)/10).toFixed(1)+'s';
+          __npMobileCdValues[i]=cdTenths;
+          __npHudFormatCount++;
+        }
         updateMobileCooldownButton(
           mBtn,
           ready,
           ratio,
-          (sk.t / 1000).toFixed(1) + 's',
+          __npMobileCdLabels[i],
           hasMana,
           TT('NO MANA'),
           __npMobileCdLayers[i],
@@ -9535,7 +9580,13 @@ function updateHUD(){try{
       const dashReady = player.dashCd <= 0;
       const hasDashMana = player.mana >= MANA_COST.dash;
       const ratio = clamp(Math.max(0, player.dashCd) / 650, 0, 1);
-      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, TT('NO MANA'), __npMobileDashCdLayer, __npDashBtnState);
+      const dashTenths=dashReady?-1:Math.round(player.dashCd/100);
+      if(__npMobileDashValue!==dashTenths){
+        __npMobileDashLabel=(Math.max(0,dashTenths)/10).toFixed(1)+'s';
+        __npMobileDashValue=dashTenths;
+        __npHudFormatCount++;
+      }
+      updateMobileCooldownButton(mDashBtn, dashReady, ratio, __npMobileDashLabel, hasDashMana, TT('NO MANA'), __npMobileDashCdLayer, __npDashBtnState);
     }
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
   if(_hud.sk[4]){
@@ -9867,7 +9918,7 @@ function winAdventureMode() {
 }
 
 function startFreshRun(){
-  __npLastRunRank=0; // a fresh run must not inherit the previous run's archive rank
+  __npLastRunRank=0;__npProvisionalArchiveEntry=null; // a fresh run keeps completed rows but is not a revive of the last one
   window.initAudio();
   window.closeTutorial();
   hideDeathOverlay&&hideDeathOverlay();
@@ -11378,6 +11429,9 @@ function __cgRevivePlayer() {
   }
 
   state = 'playing';
+  // A revived run is not completed: withdraw the death's provisional archive
+  // row so a later death/victory records the run exactly once.
+  try{__npDiscardProvisionalArchive();}catch(_){}
   hideRewardAdUI();
   hideDeathOverlay&&hideDeathOverlay();
 
@@ -11625,6 +11679,10 @@ function __npRetryFromDeath(){
   if(window.__cgInputLocked||window.__cgIsAdPlaying||window.__cgAdPending||window.__cgResuming)return false;
   if(__npTransitionGameplayHold||transitionTimer>0)return false;
   if(__npSuppressAutoSave)return false;
+  // Adventure victory also uses state='dead' but shows the splash summary, not
+  // the death screen; R must not discard those results.
+  const ov=document.getElementById('deathOverlay');
+  if(!ov||!ov.classList.contains('show'))return false;
   const dlg=document.getElementById('npConfirmOverlay');
   if(dlg&&dlg.classList.contains('show'))return false;
   hideDeathOverlay&&hideDeathOverlay();hideRewardAdUI&&hideRewardAdUI();
@@ -11655,6 +11713,7 @@ if(__goldRewardBtn)__goldRewardBtn.onclick=()=>{
     player.revivesUsed = (player.revivesUsed || 0) + 1;
   }
   state = 'playing';
+  try{__npDiscardProvisionalArchive();}catch(_){}
   hideRewardAdUI();
   hideDeathOverlay&&hideDeathOverlay();
   const __spGold=document.getElementById('splash');if(__spGold)__spGold.classList.add('hide');
@@ -12011,6 +12070,8 @@ try {
       recordRunForTest(run){return __npRecordCompletedRun(run);},
       setRunArchiveForTest(v){__cgSetUserData(__npRunArchiveKey,typeof v==='string'?v:JSON.stringify(v));__npRunArchiveCache=null;renderRunArchive();return true;},
       clearRunArchiveForTest(){__npClearRunArchive();return true;},
+      discardProvisionalArchiveForTest(){return __npDiscardProvisionalArchive();},
+      hasProvisionalArchiveForTest(){return !!__npProvisionalArchiveEntry;},
       winAdventureModeForTest(){if(typeof winAdventureMode==='function')winAdventureMode();},
       getLastRunRank(){return __npLastRunRank;}
     };

@@ -1527,9 +1527,13 @@ and hash-matched against the working tree. `npm run check:sync` green (all 17
 `src/` modules in sync); `npm run ci` green at this commit.
 
 **Frozen config (identical for baseline and every later candidate A/B arm):**
-`node scripts/bench.js --repeat 15 --menu-frames 300 --combat-frames 600
---cycles 15 --seed 20261212 --step 16 --warmup 60 --mode classic
---difficulty hard --dom-churn-seed 20261210`; Node v22.22.3, 2 vCPU, 3.8 GB,
+`node scripts/bench.js --target /tmp/np-e8de8006/baseline-e50e9db.html
+--repeat 15 --menu-frames 300 --combat-frames 600 --cycles 15 --seed 20261212
+--commit e50e9db5aeb37874a0a5c5e10a3540078d682945 --json <record>`; the A/B arm
+used the same flags with `--ab <frozen bundle> index.html`. `stepMs: 16`,
+`warmupFrames: 60`, `mode: 'classic'`, `difficulty: 'hard'` and
+`domChurnSeed: 20261210` are harness constants recorded in each report's
+`config` object — they are **not** CLI flags. Node v22.22.3, 2 vCPU, 3.8 GB,
 Linux 6.1.158+. Records: `benchmarks/run-e8de8006-baseline-e50e9db.json`
 (15 seeded reps), `benchmarks/run-e8de8006-aa-seeded.json` (10 interleaved
 same-bundle pairs). Lower is better for every metric.
@@ -1582,9 +1586,14 @@ immediately preceding baseline, negative = faster:
 | cycle mean (ms) | +0.462 [−0.926, 1.281], 5/15, p=0.3018 | +0.412 [−0.115, 0.903], 3/10, p=0.3438 | within noise |
 | heap growth (MB) | −0.691 [−11.281, 11.016], 10/15, p=0.3018 | −0.104 [−7.626, 14.782], 6/10, p=0.7539 | within noise |
 
-**No timing claim is made in either direction.** Every interval includes zero,
-every sign test is non-significant, and all deltas sit inside the same-tip A/A
-floor above. The adverse arm medians are kept visible rather than discarded:
+**No timing claim is made in either direction.** Every interval includes zero
+and every sign test is non-significant, so neither an improvement nor a
+regression is established. The deltas are NOT all inside the A/A bounds above:
+run 2 boot (+12.215 ms) exceeds the A/A upper +9.368 ms, run 1 combat p95
+(+0.017 ms) exceeds +0.016 ms, and run 2 combat mean (+0.005 ms) exceeds
++0.003 ms. Those values are kept as unresolved adverse signals; the A/A floor
+is a 10-pair estimate, not a hard bound. The adverse arm medians are also kept
+visible rather than discarded:
 run 1 printed combat mean +4.2 %, combat p95 +6.7 %, combat p99 +15.2 %,
 cycle mean +6.8 %; run 2 printed +0.4 %, −2.1 %, +6.1 %, +4.0 %. Boot and
 combat p95 flip sign between records. The previously published unresolved
@@ -1606,10 +1615,14 @@ runs, candidate 217.20–220.27); it drifts with the sky phase, so no menu draw
 claim is made.
 
 The candidate's HUD no longer composes `GOLD n`, `LVL n`, `scaleY(r)`, `1.2s`
-and five cooldown labels on steady frames. `__npHudFormatCount()` is an exact
-counter: 25 steady `updateHUD()` refreshes and 30 live steady frames compose
-**zero** labels (test "steady HUD frames compose zero labels while changed
-values still repaint"), while a real level/weapon-state change composes exactly
-one each. This is a deterministic work-count reduction (≈13 short-lived
-strings/frame removed by source inspection), **not** a measured wall-clock
-speedup; the timing A/B above is inconclusive, so no speed claim is attached.
+and the desktop/mobile cooldown labels on steady frames. `__npHudFormatCount()`
+is an exact counter over the INSTRUMENTED LABEL paths: 25 steady `updateHUD()`
+refreshes and 30 live steady frames compose **zero** labels in desktop mode,
+and the mobile label paths are cached and counted as well (test "steady HUD
+frames compose zero labels while changed values still repaint"). CSS clip-path
+strings in `updateMobileCooldownButton` are quantised and cached separately and
+are not part of this label counter. A real level/weapon-state change composes
+exactly one label each. This is a deterministic work-count reduction (≈13
+short-lived strings/frame removed by source inspection on the desktop path,
+plus 6 mobile labels), **not** a measured wall-clock speedup; the timing A/B
+above is inconclusive, so no speed claim is attached.

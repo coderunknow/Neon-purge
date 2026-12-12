@@ -225,6 +225,10 @@ const __npRunArchiveKey='np_run_archive_v1';
 const __npRunArchiveLimit=5;
 let __npRunArchiveCache=null;
 let __npLastRunRank=0;
+// A death is recorded immediately, but a gold/ad revive can put the SAME run
+// back into play. Keep the exact entry object so the revive can withdraw its
+// provisional record instead of letting one run occupy two leaderboard slots.
+let __npProvisionalArchiveEntry=null;
 function __npArchiveInt(v,fb,min,max){return (typeof v==='number'&&Number.isFinite(v))?Math.min(max,Math.max(min,Math.round(v))):fb;}
 function __npSanitizeRunEntry(e){
   if(!e||typeof e!=='object'||Array.isArray(e))return null;
@@ -261,15 +265,36 @@ function __npRecordCompletedRun(run){
   let rank=0;
   while(rank<list.length&&!__npArchiveBetter(entry,list[rank]))rank++;
   if(rank>=__npRunArchiveLimit){__npLastRunRank=0;return 0;}
-  list.splice(rank,0,entry);
-  if(list.length>__npRunArchiveLimit)list.length=__npRunArchiveLimit;
-  saveJSON(__npRunArchiveKey,list);
+  // Build the next top-five WITHOUT mutating the live cache: a quota failure
+  // must not publish a rank for a record that will not exist after reload.
+  const next=list.slice();
+  next.splice(rank,0,entry);
+  if(next.length>__npRunArchiveLimit)next.length=__npRunArchiveLimit;
+  if(!saveJSON(__npRunArchiveKey,next)){__npLastRunRank=0;return 0;}
+  __npRunArchiveCache=next;
   __npLastRunRank=rank+1;
+  __npProvisionalArchiveEntry=entry;
   renderRunArchive();
   return __npLastRunRank;
 }
+// Called by BOTH revive paths (ad + gold) and by a fresh run: withdrawing the
+// provisional entry keeps one archive row per completed run. A genuinely new
+// run just drops the reference; its earlier completed rows stay archived.
+function __npDiscardProvisionalArchive(){
+  const entry=__npProvisionalArchiveEntry;
+  __npProvisionalArchiveEntry=null;__npLastRunRank=0;
+  if(!entry)return false;
+  const list=__npLoadRunArchive();
+  const i=list.indexOf(entry);
+  if(i<0)return false;
+  const next=list.slice();next.splice(i,1);
+  if(!saveJSON(__npRunArchiveKey,next)){__npRunArchiveCache=list;return false;}
+  __npRunArchiveCache=next;
+  renderRunArchive();
+  return true;
+}
 function __npClearRunArchive(){
-  __npRunArchiveCache=null;__npLastRunRank=0;
+  __npRunArchiveCache=null;__npLastRunRank=0;__npProvisionalArchiveEntry=null;
   try{__cgRemoveUserData(__npRunArchiveKey);}catch(_){}
   renderRunArchive();
 }

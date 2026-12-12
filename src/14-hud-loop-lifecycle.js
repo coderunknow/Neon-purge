@@ -121,6 +121,8 @@ const __npHudLast={
   skillCdRatio:[], skillCdValue:[], skillCdReady:[], skillCdMana:[], skillCdLangs:[],
 };
 let __npHudFormatCount=0; // deterministic: labels composed since boot (QA probe)
+const __npMobileCdLabels=new Array(5).fill(null),__npMobileCdValues=new Array(5).fill(null);
+let __npMobileDashLabel=null,__npMobileDashValue=null;
 let _prevScore=0,_prevHpLow=false;
 function updateHUD(){try{
   const vignette = __npLowHpVignette;
@@ -264,9 +266,14 @@ function updateHUD(){try{
     const cdEl=__npHudKeyLayers[i];
     // Visible text changes only at 0.1 s boundaries (or on ready/mana/locale
     // transitions), so cache those numeric inputs rather than the string.
-    const cdValue=ready?-1:Math.round(sk.t/100)/10;
+    // ONE rounding rule: Math.round(t/100) tenths feeds both the cache key and
+    // the label. Deriving the key from `t/100` while formatting with
+    // `toFixed(1)` disagreed at values like 1150 ms (11.5 rounds to 12 but
+    // toFixed prints 1.1), leaving stale text until the key changed.
+    const cdTenths=ready?-1:Math.round(sk.t/100);
+    const cdValue=cdTenths;
     if(__npHudLast.skillCdValue[i]!==cdValue||__npHudLast.skillCdReady[i]!==ready||__npHudLast.skillCdMana[i]!==hasMana||__npHudLast.skillCdLangs[i]!==currentLang){
-      const cdText=ready?(hasMana?__npSkillKeys[i]:TT('NO MANA')):(sk.t/1000).toFixed(1)+'s';
+      const cdText=ready?(hasMana?__npSkillKeys[i]:TT('NO MANA')):(Math.max(0,cdTenths)/10).toFixed(1)+'s';
       __npHudFormatCount++;
       if(cdEl&&__npHudLast.skillCdText[i]!==cdText){cdEl.textContent=cdText;__npHudLast.skillCdText[i]=cdText;}
       __npHudLast.skillCdValue[i]=cdValue;__npHudLast.skillCdReady[i]=ready;__npHudLast.skillCdMana[i]=hasMana;__npHudLast.skillCdLangs[i]=currentLang;
@@ -282,11 +289,17 @@ function updateHUD(){try{
         const ready = sk.t <= 0;
         const hasMana = player.mana >= sk.cost;
         const ratio = (sk.cd > 0) ? clamp(sk.t / sk.cd, 0, 1) : 0;
+        const cdTenths=ready?-1:Math.round(sk.t/100);
+        if(__npMobileCdValues[i]!==cdTenths){
+          __npMobileCdLabels[i]=(Math.max(0,cdTenths)/10).toFixed(1)+'s';
+          __npMobileCdValues[i]=cdTenths;
+          __npHudFormatCount++;
+        }
         updateMobileCooldownButton(
           mBtn,
           ready,
           ratio,
-          (sk.t / 1000).toFixed(1) + 's',
+          __npMobileCdLabels[i],
           hasMana,
           TT('NO MANA'),
           __npMobileCdLayers[i],
@@ -301,7 +314,13 @@ function updateHUD(){try{
       const dashReady = player.dashCd <= 0;
       const hasDashMana = player.mana >= MANA_COST.dash;
       const ratio = clamp(Math.max(0, player.dashCd) / 650, 0, 1);
-      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, TT('NO MANA'), __npMobileDashCdLayer, __npDashBtnState);
+      const dashTenths=dashReady?-1:Math.round(player.dashCd/100);
+      if(__npMobileDashValue!==dashTenths){
+        __npMobileDashLabel=(Math.max(0,dashTenths)/10).toFixed(1)+'s';
+        __npMobileDashValue=dashTenths;
+        __npHudFormatCount++;
+      }
+      updateMobileCooldownButton(mDashBtn, dashReady, ratio, __npMobileDashLabel, hasDashMana, TT('NO MANA'), __npMobileDashCdLayer, __npDashBtnState);
     }
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
   if(_hud.sk[4]){
@@ -633,7 +652,7 @@ function winAdventureMode() {
 }
 
 function startFreshRun(){
-  __npLastRunRank=0; // a fresh run must not inherit the previous run's archive rank
+  __npLastRunRank=0;__npProvisionalArchiveEntry=null; // a fresh run keeps completed rows but is not a revive of the last one
   window.initAudio();
   window.closeTutorial();
   hideDeathOverlay&&hideDeathOverlay();

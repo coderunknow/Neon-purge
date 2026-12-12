@@ -5047,6 +5047,14 @@ test('static guards pin the archive wiring and localized HUD labels', () => {
   assert(/TT\('NO MANA'\)/.test(src14), 'the skill no-mana label uses the translation table');
   assert(/__npRetryFromDeath/.test(src16), 'the keyboard retry path is installed');
   assert(/id="runArchive"/.test(HTML) && /id="deathRetryHint"/.test(HTML), 'the new markup is present in the shipped single file');
+  // CodeRabbit review round (PR #14): archive commit/restore, revive identity,
+  // cooldown rounding, victory guard and mobile clip caching.
+  const src0 = fs.readFileSync(path.join(REPO,'src','00-bootstrap.js'),'utf8');
+  assert(/if\(!saveJSON\(__npRunArchiveKey,next\)\)/.test(src3), 'a failed archive write aborts the commit');
+  assert(/__npDiscardProvisionalArchive/.test(src3) && (src16.match(/__npDiscardProvisionalArchive\(\)/g)||[]).length >= 3, 'both revive paths and the QA hook withdraw provisional rows');
+  assert(/const cdTenths=ready\?-1:Math\.round\(sk\.t\/100\)/.test(src14), 'cooldown key and text share one rounding rule');
+  assert(/ov\.classList\.contains\('show'\)/.test(src16), 'retry requires the death overlay');
+  assert(/__npClipTop/.test(src0), 'mobile clip strings are quantised and cached');
 });
 
 // ---------------------------------------------------------------------------
@@ -5076,6 +5084,132 @@ test('an Adventure victory discards a pending scene transition too', () => {
     assert(doc.body.dataset.state === 'dead', 'victory ends the run');
     for(let i=0;i<100;i++) fc.next(win,16);
     assert(doc.body.dataset.state === 'dead', 'victory is not undone by a stale commit, got ' + doc.body.dataset.state);
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 150. CodeRabbit finding: a failed archive write must not publish a rank or
+//     mutate the cached top five (the record would vanish after reload).
+// ---------------------------------------------------------------------------
+test('a failed archive write publishes no rank and leaves the cached top five intact', () => {
+  const { win } = bootDesktop();
+  try{
+    const qa = win.__npQA;
+    qa.clearRunArchiveForTest();
+    assert(qa.recordRunForTest({score:100,wave:2,time:10}) === 1, 'first record persists');
+    const before = qa.getRunArchive().map(r=>r.score).join(',');
+    const provisionalBefore = qa.hasProvisionalArchiveForTest();
+    const proto = Object.getPrototypeOf(win.localStorage);
+    const orig = proto.setItem;
+    // jsdom's Storage is a Proxy: defineProperty on the instance is ignored,
+    // so fail the prototype method (the exact path __cgSetUserData uses).
+    Object.defineProperty(proto,'setItem',{configurable:true,writable:true,value:()=>{throw new Error('QuotaExceededError');}});
+    try{
+      assert(qa.recordRunForTest({score:9999,wave:9,time:1}) === 0, 'a failed write returns no rank');
+      assert(qa.getLastRunRank() === 0, 'no rank is published to the death screen');
+      assert(qa.getRunArchive().map(r=>r.score).join(',') === before, 'the cached archive is unchanged');
+      assert(qa.hasProvisionalArchiveForTest() === provisionalBefore, 'the provisional entry is not replaced by a failed write');
+    } finally {
+      Object.defineProperty(proto,'setItem',{configurable:true,writable:true,value:orig});
+    }
+    assert(qa.recordRunForTest({score:9999,wave:9,time:1}) === 1, 'the next successful write ranks normally');
+    assert(qa.getRunArchive()[0].score === 9999, 'the committed list is sorted');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 151. CodeRabbit finding: a gold/ad revive returns the SAME run to play, so
+//     the death's provisional row must be withdrawn to avoid two slots.
+// ---------------------------------------------------------------------------
+test('a revived run keeps exactly one archive row', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    const qa = win.__npQA;
+    qa.clearRunArchiveForTest();
+    win.eval('gold = 100'); // the tamper-guarded global setter accepts a small legitimate write
+    qa.setScoreForTest(555);
+    qa.dieForTest();
+    assert(qa.getRunArchive().length === 1 && qa.hasProvisionalArchiveForTest(), 'death records a provisional row');
+    doc.getElementById('goldReviveBtn').click(); // the REAL gold-revive path
+    assert(doc.body.dataset.state === 'playing', 'gold revive resumes the run');
+    assert(qa.getRunArchive().length === 0 && !qa.hasProvisionalArchiveForTest(), 'the provisional row is withdrawn');
+    qa.damagePlayerForTest(99999,'hazard');
+    assert(doc.body.dataset.state === 'dead', 'the revived run can die again');
+    assert(qa.getRunArchive().length === 1, 'the completed run occupies exactly one slot');
+    // A genuinely new run (RETRY) keeps completed rows but is not a revive.
+    doc.getElementById('deathRetryBtn').click();
+    assert(doc.body.dataset.state === 'playing', 'retry starts a fresh run');
+    assert(qa.getRunArchive().length === 1, 'completed rows survive a fresh run');
+    assert(!qa.hasProvisionalArchiveForTest(), 'the fresh run has no provisional row');
+    fc.run(win, 5, 16);
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 152. CodeRabbit finding: the cooldown cache key and the displayed text must
+//     use ONE rounding rule (1160 -> 1150 ms exposed the mismatch).
+// ---------------------------------------------------------------------------
+test('cooldown text and its cache key share one rounding rule', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    desktopStartRun(win, doc);
+    const qa = win.__npQA;
+    const p = qa.getPlayer();
+    p.mana = p.maxMana;
+    const sk = p.skills[0];
+    const label = () => doc.querySelector('.skill .kb').textContent;
+    // 1150 ms FIRST: the old two-rule code formatted 11.5 with toFixed as
+    // "1.1s" while its cache key rounded to 1.2, so the stale/mismatched
+    // label is visible on the very first sample.
+    for(const t of [1150,1160,1149,1050,999,1000,101,1]){
+      sk.t = t;
+      qa.refreshHudForTest();
+      const expected = (Math.max(0,Math.round(t/100))/10).toFixed(1) + 's';
+      assert(label() === expected, `t=${t} ms shows ${expected}, got ${label()}`);
+    }
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 153. CodeRabbit finding: Adventure victory uses state='dead' but shows the
+//     splash summary, not the death screen; R must not dismiss those results.
+// ---------------------------------------------------------------------------
+test('R does not dismiss Adventure victory results', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc = desktopStartRun(win, doc);
+    win.__npQA.winAdventureModeForTest();
+    assert(doc.body.dataset.state === 'dead', 'victory ends the run');
+    assert(!doc.getElementById('deathOverlay').classList.contains('show'), 'victory does not show the death overlay');
+    fc.run(win, 100, 16);
+    win.dispatchEvent(new win.KeyboardEvent('keydown',{key:'r',code:'KeyR',bubbles:true,cancelable:true}));
+    assert(doc.body.dataset.state === 'dead', 'R is ignored while victory results are visible');
+    assert(!doc.getElementById('splash').classList.contains('hide'), 'the victory summary stays on screen');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 154. CodeRabbit finding: the mobile HUD also composed cooldown labels every
+//     frame. Both label paths are now cached and counted.
+// ---------------------------------------------------------------------------
+test('mobile HUD label paths compose zero strings on steady frames', () => {
+  const { win } = HARNESS.createWindow(BUNDLE, {});
+  const doc = win.document;
+  try{
+    const res = HARNESS.bootGame(win, BUNDLE, {});
+    assert(!res.thrown, 'mobile boot threw ' + res.thrown);
+    const qa = win.__npQA;
+    assert(qa.getQuality().mobileMode === true, 'this window boots in mobile mode');
+    const fc = desktopStartRun(win, doc);
+    fc.run(win, 100, 16);
+    qa.refreshHudForTest();
+    const before = qa.getHudFormatCount();
+    for(let i=0;i<25;i++) qa.refreshHudForTest();
+    assert(qa.getHudFormatCount() === before, '25 steady mobile HUD refreshes compose no labels, got ' + (qa.getHudFormatCount()-before));
+    const p = qa.getPlayer();
+    p.skills[0].t = 1234; qa.refreshHudForTest();
+    assert(qa.getHudFormatCount() > before, 'a real cooldown change composes labels');
   } finally { win.close(); }
 });
 
