@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-12T08:11:15.179Z",
-  "commit": "fca1ab156024a2f3017a0f22013066352f3ef6e5",
+  "generatedAt": "2026-12-12T09:29:38.861Z",
+  "commit": "4dad71e",
   "target": "index.html",
-  "sha256": "f116547b280c78e6dc25171295f10f951b3ddbaa1e66804c79455f1fe261f02f",
+  "sha256": "d208a47f484fddd5b123d96bf6a547fbe9ad43db941f85cbb90573c81c7119ac",
   "config": {
     "menuFrames": 120,
     "combatFrames": 180,
@@ -15,7 +15,7 @@
     "seed": 20261210
   },
   "metrics": {
-    "menu.path": 217.383,
+    "menu.path": 217.908,
     "menu.draw": 60.25,
     "menu.text": 0,
     "menu.state": 8,
@@ -24,18 +24,18 @@
     "menu.style": 49,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 336.633,
+    "menu.total": 337.158,
     "menu.canvasAllocs": 0,
     "combat.path": 416.3,
     "combat.draw": 116.883,
     "combat.text": 1.428,
     "combat.state": 9.111,
-    "combat.transform": 12.867,
+    "combat.transform": 20.867,
     "combat.gradient": 0.006,
-    "combat.style": 212.178,
+    "combat.style": 218.178,
     "combat.shadowOn": 6,
     "combat.blit": 25.128,
-    "combat.total": 767.344,
+    "combat.total": 781.344,
     "combat.canvasAllocs": 0.006,
     "combat.enemies": 4,
     "combat.bullets": 1,
@@ -73,7 +73,7 @@
         "total": 90
       },
       "bg": {
-        "path": 26086,
+        "path": 26149,
         "draw": 6960,
         "text": 0,
         "state": 960,
@@ -85,7 +85,7 @@
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 40126
+        "total": 40189
       },
       "transitionCanvas": {
         "path": 0,
@@ -155,15 +155,15 @@
         "draw": 18299,
         "text": 257,
         "state": 1640,
-        "transform": 2316,
+        "transform": 3756,
         "gradient": 0,
         "dash": 0,
         "imageData": 0,
-        "style": 35519,
+        "style": 36599,
         "shadowOn": 1080,
         "blit": 4343,
         "other": 0,
-        "total": 93826
+        "total": 96346
       },
       "bg": {
         "path": 0,

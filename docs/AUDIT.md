@@ -462,4 +462,37 @@ assumed a live run stops spawning, and the `damagePlayer` shape guard pinned an 
 argument list. After the repairs: 20 consecutive full-suite runs, 128/128 each.
 
 Deterministic canvas counters are UNCHANGED by this section (combat total 767.34,
-state 9.11 ops/frame) — the fixes add no per-frame drawing work.
+state 9.11 ops/frame) — the fixes add no per-frame drawing work. The review round in
+§3n is what changes them (767.34 → 781.34), and that cost is itemised there.
+
+## 3n. CodeRabbit review round on PR #12 — five real defects, four self-inflicted (2026-12-12 UTC)
+
+The review found four regressions introduced by this PR's own render micro-churn and one
+pre-existing scheduler bug. Each was reproduced, fixed, and pinned by a test that FAILS
+when its fix is reverted (mutation-checked in this session, not assumed).
+
+| # | defect | mechanism | fix | guard |
+|---|---|---|---|---|
+| 1 | border walls drawn with a flat end colour | the cached gradient is anchored at the wall's own origin; the fill had been moved to absolute coordinates, so it sampled outside the gradient's range | fill and stroke are drawn in a frame translated to that origin, the inverse translate replacing the removed `save()/restore()` | test 82 (border fills run under a non-zero translate) |
+| 2 | teal glow bleeding into the next obstacle | the border branch armed `shadowBlur` and returned; the old `restore()` discarded it | `shadowBlur=0` before returning (a colour with blur 0 is inert) | test 82 (no wall body fill under an armed shadow) |
+| 3 | player hull stroked with round joins | trail/slash passes set `lineCap/lineJoin='round'`; the removed `save()/restore()` had scoped them, and the player's own `save()` captured the leaked value | one reset per frame after the trail/slash pass | test 82 (no frame ends with rounded line state) |
+| 4 | underground-mole outline at the plasma preview's width | the preview leaves `lineWidth=4*zoom`; the mole outline sets none of its own | explicit `lineWidth=2` | test 82 ordered-write replay |
+| 5 | **a refused boss spawn announced a boss that did not exist** | `spawnBoss` returns `null` at `CAP_ENEMIES`, but the 1400 ms warning still showed the boss bar and `DANGER`, and the Adventure scheduler had already set `*Spawned` — so the encounter was skipped for the rest of the run | `spawnBoss` returns the boss; the callback branches on it and rolls the flag back on refusal | test 83, plus a positive control that the same call succeeds with a free slot |
+
+Also fixed: v3 checkpoints that predate `stats.dmgByCause` restored with every cause at
+zero, so `KILLED BY · N%` divided a partial table by the full total (100 historical + 10
+bullet read 9 % for bullet). Untracked damage is now booked as `unknown` during restore,
+keeping the table's sum equal to `dmgTaken`. Guard: test 84 (also asserts a complete table
+is preserved verbatim, not double counted).
+
+Cost of the render fixes, measured deterministically (same config, frozen `84414cf`
+baseline): combat ops/frame 767.34 → 781.34 (+1.82 %; transform +8, style +6). That is the
+price of drawing the borders correctly and clearing the shadow; the result is still
+−4.41 % against the pre-PR baseline. Table in `BENCHMARK.md`.
+
+Suite: **132/132**, `npm run ci` green, 4 new guards.
+
+A methodological note from this round: `index.html` in the working tree is what the
+counters measure, so a stale bundle silently invalidates a comparison. One earlier figure
+in this session was taken that way and has been corrected here; `--target`-based runs are
+now always compared against an explicit commit's bundle (`git show <sha>:index.html`).

@@ -1322,6 +1322,35 @@ Config is identical for both arms and is recorded in the artefacts:
 60 warmup, 900 ramp frames, 16 ms step. Baseline bundle frozen at
 `84414cf`, sha256 `3faba3d7…487a2`.
 
+### CodeRabbit fix round (`4dad71e`): the border gradient had to be translated
+
+The review of this PR found that the wall-pass micro-optimisation dropped the
+translate that positions a border wall's cached gradient, plus the shadow reset
+the removed `save()/restore()` used to perform. Restoring both costs ops, and
+they are spent on exactly what the review says was broken:
+
+| metric (combat, ops/frame) | `d6709ff` | `4dad71e` | Δ |
+|---|---:|---:|---:|
+| transform | 12.87 | 20.87 | **+8.00** (+62 %) |
+| style | 212.18 | 218.18 | +6.00 |
+| state | 9.11 | 9.11 | 0 |
+| total | 767.34 | 781.34 | **+14.00** (+1.82 %) |
+
+Four visible border walls per frame, each needing one `translate(sx,sy)` and its
+inverse (2 transform ops) and one `shadowBlur=0` write inside the high-GFX branch:
+8 transform + 4 style. The remaining +2 style is the underground-mole outline
+setting its own `lineWidth` instead of inheriting the plasma preview's. Both arms
+were measured with `scripts/canvas-ops.js`, seed 20261210, classic/hard, rain,
+against the same frozen `84414cf` baseline (817.41 combat ops/frame):
+`benchmarks/canvas-candidate.json` is now the `4dad71e` record (−4.41 % vs
+baseline instead of −6.13 %). This is a declared, costed correctness fix, not a
+regression: the cheaper version drew border walls with a flat end colour and let
+the next obstacle body glow teal.
+
+The line-state reset is free: `lineCap/lineJoin` are reset ONCE per frame after
+the trail/slash pass (a first attempt that reset per projectile measured
++7 style ops and was consolidated).
+
 ### Timing at the final candidate (`81017dc`): still no claim
 
 `benchmarks/ab-81017dc-runtime.json` (interleaved, 15 reps, seed 20261210, same
@@ -1333,6 +1362,16 @@ timing exactly like the earlier pair. The heap figure swings sign between runs
 with identical allocation counters (−5.7 MB to +10 MB on both arms), which is
 jsdom GC scheduling, not retention. What IS exact and unchanged:
 **2.03 DOM ops/frame** and **767.34 canvas ops/frame**.
+
+### Timing at the review-fixed bundle (`4dad71e`): no claim
+
+`benchmarks/ab-4dad71e-runtime.json` (interleaved, 15 reps, seed 20261210,
+baseline `d6709ff` — the immediately preceding run, per the A/B rule): boot
+−0.6 %, menu +4.4 %, combat mean −1.1 %, p95 −3.6 %, p99 −3.7 %, cycle −1.9 %,
+heap −4.5 %; 0 frames over 16.67 ms in either arm. The same-source floor is
+boot −6.4 %, menu −1.9 %, cycle −4.0 %, p95 −1.0 %, p99 −1.2 %, so every timing
+delta is inside it and the file is archived as inconclusive for timing. DOM ops
+are exact and unchanged at **2.03/frame**.
 
 ### Timing: no claim (all inside the A/A noise floor)
 
@@ -1352,7 +1391,7 @@ repetitions, no noise floor.
 
 | metric (combat, ops/frame) | baseline | candidate | Δ |
 |---|---:|---:|---:|
-| total | 817.41 | **767.34** | **−6.13 %** |
+| total | 817.41 | **767.34** → 781.34 after the review fixes | **−6.13 %** → **−4.41 %** |
 | path | 421.30 | 416.30 | −1.19 % |
 | draw | 121.88 | 116.88 | −4.10 % |
 | text | 1.43 | 1.43 | 0 % |
