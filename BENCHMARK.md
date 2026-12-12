@@ -1515,3 +1515,101 @@ open cause — not claimed as equivalence, not claimed as a shipped-logic
 regression, and not claimed to have ruled out per-frame causes. The
 deterministic counters remain identical in every arm and record: DOM
 ops/frame 2.03, 0 combat frames over 16.67 ms.
+
+## Frozen baseline — `arena/e8de8006` (2026-12-12 UTC, pre-change)
+
+**Verified pre-change commit:** `e50e9db5aeb37874a0a5c5e10a3540078d682945`
+(merge of PR #13; this is the immediately preceding run's merged tip, not an
+arbitrary historical commit). Raw `index.html` SHA-256
+`9dc45e274bf0a43d6381d9c033fef0f9e667eb34ce5683b1fc508efebcf0cbcd`, extracted
+with `git show HEAD:index.html` into `/tmp/np-e8de8006/baseline-e50e9db.html`
+and hash-matched against the working tree. `npm run check:sync` green (all 17
+`src/` modules in sync); `npm run ci` green at this commit.
+
+**Frozen config (identical for baseline and every later candidate A/B arm):**
+`node scripts/bench.js --repeat 15 --menu-frames 300 --combat-frames 600
+--cycles 15 --seed 20261212 --step 16 --warmup 60 --mode classic
+--difficulty hard --dom-churn-seed 20261210`; Node v22.22.3, 2 vCPU, 3.8 GB,
+Linux 6.1.158+. Records: `benchmarks/run-e8de8006-baseline-e50e9db.json`
+(15 seeded reps), `benchmarks/run-e8de8006-aa-seeded.json` (10 interleaved
+same-bundle pairs). Lower is better for every metric.
+
+| metric | frozen median | frozen best (min over 15 reps) |
+|---|---:|---:|
+| boot (ms) | 404.634 | 355.091 |
+| menu mean (ms) | 0.0845 | 0.0676 |
+| combat mean (ms) | 0.2166 | 0.1848 |
+| combat p95 (ms) | 0.3632 | 0.2962 |
+| combat p99 (ms) | 1.0198 | 0.5305 |
+| cycle mean (ms) | 12.5345 | 11.3203 |
+| heap growth (MB) | 5.382 | −9.456 |
+| DOM ops/frame (exact) | 2.033 | — |
+| combat frames > 16.67 ms | 0 | — |
+
+End-state equivalence: `enemies 12, particles 62, walls 38, state dead`.
+Same-bundle A/A paired noise floor (10 pairs, seed 20261212): boot −11.6 ms
+[−58.4, +9.4], menu mean −0.004 ms [−0.012, +0.005], combat mean −0.019 ms
+[−0.031, +0.003], combat p95 −0.048 ms [−0.075, +0.016], combat p99
++0.025 ms [−0.154, +0.230], cycle mean −0.143 ms [−0.554, +0.942]; no metric
+significant (`p >= 0.34`). No A/B claim is made from a delta inside these
+intervals. This is a jsdom logic/DOM proxy, not browser FPS.
+
+### Candidate A/B — `arena/e8de8006` vs frozen `e50e9db` (2026-12-12 UTC)
+
+Candidate assembled `index.html` SHA-256
+`254927cdb4eade7f16397b4682116ed221d09829bb80b97005e18576ed5afc48`
+(726,231 bytes); frozen baseline bundle is the file recorded above. Both arms
+ran under the **identical** frozen config (15 and 10 interleaved pairs, seed
+`20261212`, 300 menu frames, 600 combat frames, 15 cycles, 16 ms step, hard
+Classic, 60 warmup frames, DOM-churn seed `20261210`, fresh child process per
+repetition). Workload equivalence holds in the 15-pair record: both arms end
+`dead` with `enemies 12, particles 62, walls 38`, zero combat frames over
+16.67 ms and **2.03 DOM ops/frame**.
+
+Records: `benchmarks/run-e8de8006-ab-e50e9db-vs-candidate.json` (15 pairs),
+`...-vs-candidate-stats.json`, `...-vs-candidate-rep2.json` (10 pairs),
+`...-vs-candidate-rep2-stats.json`. Paired bootstrap CIs (4,000
+resamples, seed `20261210`, per `scripts/ab-stats.js`), candidate minus
+immediately preceding baseline, negative = faster:
+
+| metric | run 1 median diff [95% CI] | run 2 median diff [95% CI] | verdict |
+|---|---|---|---|
+| boot (ms) | −2.197 [−20.798, 23.749], 8/15, p=1.0000 | +12.215 [−7.451, 18.156], 3/10, p=0.3438 | within noise (sign flips) |
+| menu mean (ms) | +0.001 [−0.007, 0.004], 5/15, p=0.3018 | −0.003 [−0.013, 0.003], 6/10, p=0.7539 | within noise (sign flips) |
+| combat mean (ms) | +0.001 [−0.009, 0.026], 7/15, p=1.0000 | +0.005 [−0.043, 0.027], 4/10, p=0.7539 | within noise |
+| combat p95 (ms) | +0.017 [−0.078, 0.076], 6/15, p=0.6072 | −0.008 [−0.137, 0.061], 5/10, p=1.0000 | within noise (sign flips) |
+| combat p99 (ms) | +0.154 [−0.214, 0.350], 4/15, p=0.1185 | +0.000 [−0.344, 0.227], 5/10, p=1.0000 | within noise |
+| cycle mean (ms) | +0.462 [−0.926, 1.281], 5/15, p=0.3018 | +0.412 [−0.115, 0.903], 3/10, p=0.3438 | within noise |
+| heap growth (MB) | −0.691 [−11.281, 11.016], 10/15, p=0.3018 | −0.104 [−7.626, 14.782], 6/10, p=0.7539 | within noise |
+
+**No timing claim is made in either direction.** Every interval includes zero,
+every sign test is non-significant, and all deltas sit inside the same-tip A/A
+floor above. The adverse arm medians are kept visible rather than discarded:
+run 1 printed combat mean +4.2 %, combat p95 +6.7 %, combat p99 +15.2 %,
+cycle mean +6.8 %; run 2 printed +0.4 %, −2.1 %, +6.1 %, +4.0 %. Boot and
+combat p95 flip sign between records. The previously published unresolved
++0.009 ms seeded gap (PR #13, `3314e7f` baseline) is **not reproduced at that
+magnitude here**: relative to the merged `e50e9db` tip the paired combat-mean
+deltas are +0.001/+0.005 ms with CIs spanning zero. These jsdom numbers are a
+logic/DOM proxy, not browser FPS.
+
+**Exact deterministic counters (the only work-reduction claim):** DOM ops/frame
+`2.03` (1.00 classList + 1.03 style/text) in both arms, 0 combat frames over
+16.67 ms. `scripts/canvas-ops.js --seed 20261210` against both bundles:
+`combat.total 781.344` ops/frame in both, every combat bucket bit-identical
+(`path 416.3, draw 116.883, text 1.428, state 9.111, transform 20.867,
+gradient 0.006, style 218.178, shadowOn 6, blit 25.128`). Records:
+`benchmarks/run-e8de8006-canvas-baseline-e50e9db.json`,
+`benchmarks/run-e8de8006-canvas-candidate.json`. The menu `path`/`total` is
+**not** deterministic in either arm (baseline 217.55–221.30 path across four
+runs, candidate 217.20–220.27); it drifts with the sky phase, so no menu draw
+claim is made.
+
+The candidate's HUD no longer composes `GOLD n`, `LVL n`, `scaleY(r)`, `1.2s`
+and five cooldown labels on steady frames. `__npHudFormatCount()` is an exact
+counter: 25 steady `updateHUD()` refreshes and 30 live steady frames compose
+**zero** labels (test "steady HUD frames compose zero labels while changed
+values still repaint"), while a real level/weapon-state change composes exactly
+one each. This is a deterministic work-count reduction (≈13 short-lived
+strings/frame removed by source inspection), **not** a measured wall-clock
+speedup; the timing A/B above is inconclusive, so no speed claim is attached.

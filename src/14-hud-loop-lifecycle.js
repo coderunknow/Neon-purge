@@ -112,7 +112,15 @@ const __npHudLast={
   scoreText:null, timerText:null, waveText:null, waveTimerText:null, lvlText:null, goldText:null, matText:null, matLang:null, matValues:[], wcdText:null,
   hpW:null, shieldW:null, mpW:null, xpW:null, comboKey:null,
   skillCdTransform:[], skillCdText:[], plasmaResonance:null, plasmaColor:null,
+  // Numeric/state mirrors for the labels below. updateHUD runs every frame:
+  // composing 'GOLD n', 'LVL n', 'scaleY(r)' and '1.2s' unconditionally used
+  // to allocate ~10 short-lived strings per frame that were then thrown away
+  // by the change guard. Comparing the cheap numeric inputs instead composes
+  // (and counts) a label only when the rendered value can actually change.
+  goldValue:null, goldLang:null, lvlValue:null, lvlLang:null, wcdKey:null, wcdLang:null,
+  skillCdRatio:[], skillCdValue:[], skillCdReady:[], skillCdMana:[], skillCdLangs:[],
 };
+let __npHudFormatCount=0; // deterministic: labels composed since boot (QA probe)
 let _prevScore=0,_prevHpLow=false;
 function updateHUD(){try{
   const vignette = __npLowHpVignette;
@@ -189,10 +197,19 @@ function updateHUD(){try{
   if(mpW!==__npHudLast.mpW){_hud.mpFill.style.width=mpW+'%';__npHudLast.mpW=mpW;}
   const xpW=clamp(player.xp/player.xpNext*100,0,100).toFixed(1);
   if(xpW!==__npHudLast.xpW){_hud.xpFill.style.width=xpW+'%';__npHudLast.xpW=xpW;}
-  const lvlText='LVL '+player.level;
-  if(lvlText!==__npHudLast.lvlText){_hud.lvl.textContent=lvlText;__npHudLast.lvlText=lvlText;}
-  const goldText='GOLD '+gold;
-  if(goldText!==__npHudLast.goldText){_hud.goldEl.textContent=goldText;__npHudLast.goldText=goldText;}
+  // Both labels carry translated words (TT('LVL') -> 'CẤP', TT('GOLD') ->
+  // 'VÀNG'), so the cache key includes the locale: without it a language
+  // switch left the HUD showing the old language until the number changed.
+  if(player.level!==__npHudLast.lvlValue||currentLang!==__npHudLast.lvlLang){
+    const lvlText=TT('LVL')+' '+player.level;__npHudFormatCount++;
+    if(lvlText!==__npHudLast.lvlText){_hud.lvl.textContent=lvlText;__npHudLast.lvlText=lvlText;}
+    __npHudLast.lvlValue=player.level;__npHudLast.lvlLang=currentLang;
+  }
+  if(gold!==__npHudLast.goldValue||currentLang!==__npHudLast.goldLang){
+    const goldText=TT('GOLD')+' '+gold;__npHudFormatCount++;
+    if(goldText!==__npHudLast.goldText){_hud.goldEl.textContent=goldText;__npHudLast.goldText=goldText;}
+    __npHudLast.goldValue=gold;__npHudLast.goldLang=currentLang;
+  }
   if(_hud.matEl){
     const m=ensureMaterials();let changed=__npHudLast.matLang!==currentLang;
     for(let i=0;i<__npMaterialIds.length;i++){const value=m[__npMaterialIds[i]]||0;if(__npHudLast.matValues[i]!==value)changed=true;}
@@ -205,12 +222,19 @@ function updateHUD(){try{
   }
   // Weapon cooldown display
   if(_hud.wcdEl){
-    let wcdText;
-    if(player.weapon==='gun')wcdText=player.fireTimer>0?'RELOAD':L('READY');
-    else if(player.weapon==='sword')wcdText=player.swordCd>0?'SWING':L('READY');
-    else if(player.weapon==='rocket')wcdText=player.rocketCd>0?'RELOAD':L('READY');
-    else wcdText=player.railCd>0?'CHARGE':L('READY');
-    if(wcdText!==__npHudLast.wcdText){_hud.wcdEl.textContent=wcdText;__npHudLast.wcdText=wcdText;}
+    // Numeric state key: weapon (0 gun / 1 sword / 2 rocket / 3 rail) * 2 +
+    // cooling flag. Avoids composing a label on every frame just to compare it.
+    let wcdKey;
+    if(player.weapon==='gun')wcdKey=player.fireTimer>0?1:0;
+    else if(player.weapon==='sword')wcdKey=player.swordCd>0?3:2;
+    else if(player.weapon==='rocket')wcdKey=player.rocketCd>0?5:4;
+    else wcdKey=player.railCd>0?7:6;
+    if(wcdKey!==__npHudLast.wcdKey||currentLang!==__npHudLast.wcdLang){
+      const wcdText=wcdKey===1||wcdKey===5?TT('RELOAD'):wcdKey===3?TT('SWING'):wcdKey===7?TT('CHARGE'):L('READY');
+      __npHudFormatCount++;
+      if(wcdText!==__npHudLast.wcdText){_hud.wcdEl.textContent=wcdText;__npHudLast.wcdText=wcdText;}
+      __npHudLast.wcdKey=wcdKey;__npHudLast.wcdLang=currentLang;
+    }
   }
   for(let i=0;i<player.skills.length;i++){
     const sk=player.skills[i];
@@ -227,16 +251,26 @@ function updateHUD(){try{
     if(__npSkillBtnState[i].ready!==isReady){el.classList.toggle('ready',isReady);__npSkillBtnState[i].ready=isReady;}
     if(__npSkillBtnState[i].nomana!==noMana){el.classList.toggle('nomana',noMana);__npSkillBtnState[i].nomana=noMana;}
     const cdLayer=__npHudCdLayers[i];
-    const cdTransform=isReady?'scaleY(0)':`scaleY(${ratio})`;
-    // Ready skills stay at scaleY(0) across frames. Avoid forcing a style
-    // invalidation for that unchanged overlay; the cached value is safe because
-    // these HUD nodes are static and this loop is their sole writer.
-    if(cdLayer&&__npHudLast.skillCdTransform[i]!==cdTransform){cdLayer.style.transform=cdTransform;__npHudLast.skillCdTransform[i]=cdTransform;}
+    // Quantised to 1/1000: a smaller change in the cooldown overlay's height
+    // is sub-pixel and cannot be seen, but composing `scaleY(r)` for it every
+    // frame allocates a string 60 times a second. The exact numeric value is
+    // the cache key; the composed label is only built when it can change.
+    const ratioQ=isReady?0:Math.round(ratio*1000)/1000;
+    if(cdLayer&&__npHudLast.skillCdRatio[i]!==ratioQ){
+      const cdTransform=ratioQ===0?'scaleY(0)':`scaleY(${ratioQ})`;__npHudFormatCount++;
+      if(cdTransform!==__npHudLast.skillCdTransform[i]){cdLayer.style.transform=cdTransform;__npHudLast.skillCdTransform[i]=cdTransform;}
+      __npHudLast.skillCdRatio[i]=ratioQ;
+    }
     const cdEl=__npHudKeyLayers[i];
-    const cdText=ready?(hasMana?__npSkillKeys[i]:'NO MANA'):(sk.t/1000).toFixed(1)+'s';
-    // Cooldown text is rounded to tenths, so it changes far less often than the
-    // frame rate. Keep the exact visible label while skipping redundant writes.
-    if(cdEl&&__npHudLast.skillCdText[i]!==cdText){cdEl.textContent=cdText;__npHudLast.skillCdText[i]=cdText;}
+    // Visible text changes only at 0.1 s boundaries (or on ready/mana/locale
+    // transitions), so cache those numeric inputs rather than the string.
+    const cdValue=ready?-1:Math.round(sk.t/100)/10;
+    if(__npHudLast.skillCdValue[i]!==cdValue||__npHudLast.skillCdReady[i]!==ready||__npHudLast.skillCdMana[i]!==hasMana||__npHudLast.skillCdLangs[i]!==currentLang){
+      const cdText=ready?(hasMana?__npSkillKeys[i]:TT('NO MANA')):(sk.t/1000).toFixed(1)+'s';
+      __npHudFormatCount++;
+      if(cdEl&&__npHudLast.skillCdText[i]!==cdText){cdEl.textContent=cdText;__npHudLast.skillCdText[i]=cdText;}
+      __npHudLast.skillCdValue[i]=cdValue;__npHudLast.skillCdReady[i]=ready;__npHudLast.skillCdMana[i]=hasMana;__npHudLast.skillCdLangs[i]=currentLang;
+    }
   }
 
   if (mobileMode) {
@@ -254,7 +288,7 @@ function updateHUD(){try{
           ratio,
           (sk.t / 1000).toFixed(1) + 's',
           hasMana,
-          'NO MANA',
+          TT('NO MANA'),
           __npMobileCdLayers[i],
           __npSkillBtnState[i]
         );
@@ -267,7 +301,7 @@ function updateHUD(){try{
       const dashReady = player.dashCd <= 0;
       const hasDashMana = player.mana >= MANA_COST.dash;
       const ratio = clamp(Math.max(0, player.dashCd) / 650, 0, 1);
-      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, 'NO MANA', __npMobileDashCdLayer, __npDashBtnState);
+      updateMobileCooldownButton(mDashBtn, dashReady, ratio, (player.dashCd / 1000).toFixed(1) + 's', hasDashMana, TT('NO MANA'), __npMobileDashCdLayer, __npDashBtnState);
     }
   }  // Plasma Storm slot tints from blue -> deep red to telegraph its kill resonance.
   if(_hud.sk[4]){
@@ -558,6 +592,11 @@ window.selectAdventureMap = function(mapId) {
 
 
 function winAdventureMode() {
+  // Victory is also a run-ending state change. Cancel any pending wipe (the
+  // UFO evacuation cutscene can end while an entry/other transition is armed)
+  // so a stale 'playing' commit cannot restart the finished run afterwards.
+  SceneManager.nextState=null;SceneManager.onCommit=null;__npTransitionGameplayHold=false;
+  transitionTimer=0;formWipe=null;
   state = 'dead'; resetInput(); clearBossTimeouts(); syncMobileUI();
   const isMutated = selectedAdventureMap === 'mutated';
   unlockArtifact(isMutated ? 'mutated' : 'sahara');
@@ -566,6 +605,9 @@ function winAdventureMode() {
   const bonusGold = randi(25, 61);
   addGold(bonusGold);
   saveProfile(); clearRunSave();
+  // Victory is the other run-ending path; archive it too (ranked like a death,
+  // flagged as a win) so the leaderboard is not limited to failed runs.
+  __npRecordCompletedRun({score,wave:waveNum,kills:stats.kills,time:Math.floor(gameTime/1000),mode:gameMode,map:selectedAdventureMap,difficulty,victory:true,cause:''});
 
   const badgeName = isMutated ? L('BADGE_MUTATED') : L('BADGE_SAHARA');
   const badgeEffect = isMutated ? L('BADGE_MUTATED_EFF') : L('BADGE_SAHARA_EFF');
@@ -591,6 +633,7 @@ function winAdventureMode() {
 }
 
 function startFreshRun(){
+  __npLastRunRank=0; // a fresh run must not inherit the previous run's archive rank
   window.initAudio();
   window.closeTutorial();
   hideDeathOverlay&&hideDeathOverlay();
@@ -1040,7 +1083,7 @@ function reapplyUpgradesFromCounter(){
 }
 function __cgMigrateLocalStorageToData(){
   if(!__cgDataAvailable())return;
-  const keys=[...Object.values(STORE),__npRunSaveKey,'np_next_revive_ad_ts','np_shop_reward_next_ts','np_adv_badges','np_artifacts'];
+  const keys=[...Object.values(STORE),__npRunSaveKey,__npRunArchiveKey,'np_next_revive_ad_ts','np_shop_reward_next_ts','np_adv_badges','np_artifacts'];
   const data=__cgGetDataModule();
   if(!data||typeof data.getItem!=='function'||typeof data.setItem!=='function')return;
   for(const key of keys){
@@ -1070,6 +1113,7 @@ function reloadProfileFromCrazyGamesData(){
     if(typeof advBadges!=='undefined')advBadges=loadJSON('np_adv_badges',advBadges||{mutated:0,sahara:0});
     const ach=loadJSON(STORE.achieve,achievements||{});if(ach&&typeof ach==='object'){Object.assign(achievements,ach);}
     const savedRun=loadSavedRunSnapshot();__npSavedSnapshotCache=savedRun?__npCompactSaveMeta(savedRun):null;
+    __npRunArchiveCache=null;renderRunArchive();
     updateHighscoreDisplay();updateContinueButton();if(player){updateHUD&&updateHUD();}
   }catch(_){}
 }
@@ -1149,6 +1193,7 @@ function clearAllGameData(){
     }
   }catch(e){}
   try{ // làm sạch cache runtime để giao diện đổi ngay cả trước khi reload
+    __npClearRunArchive();
     __npSavedSnapshotCache=null;
     shopOwned={};
     gold=0;

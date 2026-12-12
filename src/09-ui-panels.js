@@ -222,6 +222,7 @@ const langToggle=document.getElementById('langToggle');if(langToggle)langToggle.
 const tutorialBtn=document.getElementById('tutorialBtn');if(tutorialBtn)tutorialBtn.onclick=()=>{window.initAudio();window.openTutorial();};
 const tutorialCloseBtn=document.getElementById('tutorialCloseBtn');if(tutorialCloseBtn)tutorialCloseBtn.onclick=()=>window.closeTutorial();
 const splashStatsToggle=document.getElementById('splashStatsToggle');if(splashStatsToggle)splashStatsToggle.onclick=()=>window.toggleSplashStats();
+const runArchiveToggle=document.getElementById('runArchiveToggle');if(runArchiveToggle)runArchiveToggle.onclick=()=>window.toggleRunArchive();
 const clearDataBtn=document.getElementById('clearDataBtn');if(clearDataBtn)clearDataBtn.onclick=()=>window.clearAllGameData();
 document.getElementById('volSlider').oninput=e=>{vol=e.target.value/100;if(musicEl)musicEl.volume=window.__cgAudioMutedBySDK?0:vol;renderMusicControls();window.saveSettings();};
 document.getElementById('sfxSlider').oninput=e=>{sfxVol=e.target.value/100;if(sfxGain)sfxGain.gain.value=window.__cgAudioMutedBySDK?0:sfxVol*0.56;window.saveSettings();};

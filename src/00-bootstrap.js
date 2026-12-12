@@ -96,6 +96,7 @@ window.updateMobileCooldownButton=function updateMobileCooldownButton(btn,ready,
   try{if(typeof openTutorial==='function')window.openTutorial=openTutorial;}catch(_){}
   try{if(typeof closeTutorial==='function')window.closeTutorial=closeTutorial;}catch(_){}
   try{if(typeof toggleSplashStats==='function')window.toggleSplashStats=toggleSplashStats;}catch(_){}
+  try{if(typeof toggleRunArchive==='function')window.toggleRunArchive=toggleRunArchive;}catch(_){}
   try{if(typeof clearAllGameData==='function')window.clearAllGameData=clearAllGameData;}catch(_){}
   try{if(typeof die==='function')window.die=die;}catch(_){}
 })();

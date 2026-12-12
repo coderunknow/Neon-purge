@@ -510,7 +510,7 @@ function __npBuildDeathStatsHtml(newRecord){
     <div class="row"><b>${TT('KILLS')}</b><span>${stats.kills}</span></div><div class="row"><b>${TT('BOSSES')}</b><span>${stats.bossKills}</span></div>
     <div class="row"><b>${TT('DMG DEALT')}</b><span>${Math.round(stats.dmgDealt)}</span></div><div class="row"><b>${TT('DMG TAKEN')}</b><span>${Math.round(stats.dmgTaken)}</span></div>
     <div class="row"><b>${TT('Gold Earned')}</b><span>${stats.goldEarned}</span></div><div class="row"><b>${TT('MAX COMBO')}</b><span>${stats.maxCombo}</span></div>
-    <div class="row"><b>${TT('DIFFICULTY')}</b><span>${TT(DIFF[difficulty].name)}</span></div>${__npKillerRowHtml()}<div class="up">${TT('UPGRADES')}: ${ups==='None'?TT('None'):ups}</div>`;
+    <div class="row"><b>${TT('DIFFICULTY')}</b><span>${TT(DIFF[difficulty].name)}</span></div>${__npArchiveRankRowHtml()}${__npKillerRowHtml()}<div class="up">${TT('UPGRADES')}: ${ups==='None'?TT('None'):ups}</div>`;
 }
 // The single largest contributor to the damage that reached hp, which is the nearest
 // honest answer to "what killed me". Percentages are of stats.dmgTaken (the same
@@ -521,10 +521,28 @@ function __npTopDamageCause(){
   for(let i=0;i<DMG_CAUSES.length;i++){const c=DMG_CAUSES[i];const v=Number(t[c])||0;if(v>bestV){bestV=v;best=c;}}
   return best&&bestV>0?{cause:best,amount:bestV}:null;
 }
+// A run that entered the bounded top-5 archive says so on the death screen,
+// so a new high score is distinguishable from "a good run that ranked #3".
+function __npArchiveRankRowHtml(){
+  return __npLastRunRank>0?`<div class="row"><b>${TT('ARCHIVE RANK')}</b><span>#${__npLastRunRank}</span></div>`:'';
+}
+// Upgrade of the single "KILLED BY" row: the top three contributors are listed
+// with their share of the SAME dmgTaken total printed above, so the percentages
+// can never contradict the damage row. Causes come from the fixed DMG_CAUSES
+// table; escaping keeps the template safe if a translation is ever edited.
 function __npKillerRowHtml(){
   const top=__npTopDamageCause();if(!top)return '';
-  const share=stats.dmgTaken>0?Math.round(top.amount/stats.dmgTaken*100):0;
-  return `<div class="row"><b>${TT('KILLED BY')}</b><span>${TT(top.cause)} · ${share}%</span></div>`;
+  const total=Number(stats.dmgTaken)>0?stats.dmgTaken:0;
+  const share=total>0?Math.round(top.amount/total*100):0;
+  let html=`<div class="row"><b>${TT('KILLED BY')}</b><span>${__npEsc(TT(top.cause))} · ${share}%</span></div>`;
+  const t=stats.dmgByCause||{};const rows=[];
+  for(let i=0;i<DMG_CAUSES.length;i++){const c=DMG_CAUSES[i],v=Number(t[c])||0;if(v>0)rows.push({c,v});}
+  rows.sort((a,b)=>b.v-a.v);
+  if(rows.length>1){
+    const parts=rows.slice(0,3).map(r=>`${__npEsc(TT(r.c))} ${total>0?Math.round(r.v/total*100):0}%`);
+    html+=`<div class="row"><b>${TT('DAMAGE BREAKDOWN')}</b><span>${parts.join(' · ')}</span></div>`;
+  }
+  return html;
 }
 // Personal-best delta: the death screen used to show a bare score, so a player who beat
 // their record by 3 points and one who lost to it by 40 000 read the same. `highScore`
@@ -562,7 +580,16 @@ function hideDeathOverlay(){const ov=document.getElementById('deathOverlay');if(
 // reader (death stats, pause summary, revive maths on the next run). The floor runs
 // before the re-entrancy guard so it is idempotent, and here rather than in each
 // subtractor so a future damage source cannot reintroduce the gap.
-function die(){if(player)player.hp=max(0,player.hp);if(state==='dead')return;const d=1200;formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
+function die(){if(player)player.hp=max(0,player.hp);if(state==='dead')return;const d=1200;
+// A run can end inside the 1200 ms ENTRY wipe (or any other pending scene
+// transition). startFreshRun() arms SceneManager.nextState='playing' and an
+// onCommit callback; tickSceneTransition() commits those at the end of THIS
+// death wipe unless they are discarded here — which used to set state back to
+// 'playing' ~1 s after the death screen appeared, with the player still at 0
+// HP. backToMenu() already discards them for the same reason; death is the
+// other owner of a run-ending wipe and must do the same.
+SceneManager.nextState=null;SceneManager.onCommit=null;__npTransitionGameplayHold=false;
+formWipe={t:0,duration:d,lead:196,committed:false};transitionTimer=d;SceneManager.duration=d;state='dead';mouse.down=false;resetInput();clearBossTimeouts();syncMobileUI();
 // updateHUD() (which owns the low-HP vignette) only runs while state==='playing',
 // so without this the red damage vignette stayed on screen for the whole death
 // screen and the cached class state went stale. Clear both here.
@@ -576,6 +603,10 @@ __npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a'
   __npRecordPrevBest();
   const newRecord=score>highScore;if(newRecord){highScore=score;submitCrazyGamesScoreSafe(score);}
   saveProfile();
+  // The death screen is the single "run over" owner, so it also archives the
+  // run. __npRecordCompletedRun reduces the live state to a bounded, validated
+  // record and returns its rank in the top-5 (0 when it did not place).
+  __npRecordCompletedRun({score,wave:waveNum,kills:stats.kills,time:Math.floor(gameTime/1000),mode:gameMode,map:selectedAdventureMap,difficulty,victory:false,cause:(__npTopDamageCause()||{}).cause||'unknown'});
   clearRunSave();
   (document.getElementById('bossBar')||__npNullEl).classList.remove('show');
   flashScreen('#ff0000',0.4,0.01);
