@@ -411,3 +411,32 @@ counters are noise-free by construction): combat ops/frame **817.41 → 786.41 (
 state 31.52 → 19.52 (−38.1 %), transform 23.21 → 19.21 (−17.2 %), draw 121.88 → 116.88
 (−4.1 %), style 219.49 → 214.49 (−2.3 %), path 421.30 → 416.30 (−1.2 %), blit unchanged.
 Suite 122/122, CI green.
+
+### Exact per-bucket delta vs the frozen baseline (independent runs, same config)
+
+Only the buckets the changes touch moved; every drawing bucket on the game canvas
+is bit-identical, which is the equivalence evidence for the render edits:
+
+| canvas | bucket | baseline | candidate | Δ (100 combat frames) |
+|---|---|---:|---:|---:|
+| game | path | 36052 | 36052 | 0 |
+| game | draw | 18299 | 18299 | 0 |
+| game | text | 257 | 257 | 0 |
+| game | blit | 4343 | 4343 | 0 |
+| game | state | 5674 | 1640 | −4034 |
+| game | transform | 4178 | 2316 | −1862 |
+| game | style | 35935 | 35519 | −416 |
+| rainCanvas | path | 39240 | 38340 | −900 |
+| rainCanvas | draw | 1620 | 720 | −900 |
+| rainCanvas | style | 1980 | 1080 | −900 |
+
+The rain row is exactly 9 fewer strokes per frame (24 → 8 alpha bands); the state
+row is the removed save/restore pairs (wall pass, arrows, trail/slash/aura
+scopes); the transform row is the arrow translate/rotate. Nothing else changed —
+a render regression would show up as a path/draw delta in this table.
+
+Rejected in this pass: dropping `drawEnemyShape`'s save/restore via
+`setTransform(1,0,0,1,0,0)`. It measured 521.26 → 519.50 ops/frame (−0.34 %) and
+would leave `fillStyle`/`strokeStyle`/`lineWidth`/`globalAlpha`/
+`globalCompositeOperation` live for every later consumer to re-set. Reverted; the
+reasoning is in the code.

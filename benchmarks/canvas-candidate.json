@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-12T05:14:54.261Z",
-  "commit": "06ccd14942b82f6bafacf2439cb1dc53664bc604",
+  "generatedAt": "2026-12-12T05:32:52.166Z",
+  "commit": "649fbcaa24a2e54b9580728c0f2977d85685dadf",
   "target": "index.html",
-  "sha256": "498f15fe855567a611803afb96732c17e288656326307491aefe0254816520e0",
+  "sha256": "30f4ae28a32b9325b4d34a9a7c8122ea59c73d1b4f5a5b58d475fece5886e8f5",
   "config": {
     "menuFrames": 120,
     "combatFrames": 180,
@@ -15,7 +15,7 @@
     "seed": 20261210
   },
   "metrics": {
-    "menu.path": 217.442,
+    "menu.path": 217.617,
     "menu.draw": 60.25,
     "menu.text": 0,
     "menu.state": 8,
@@ -24,18 +24,18 @@
     "menu.style": 49,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 336.692,
+    "menu.total": 336.867,
     "menu.canvasAllocs": 0,
     "combat.path": 416.3,
     "combat.draw": 116.883,
     "combat.text": 1.428,
-    "combat.state": 13.178,
+    "combat.state": 9.111,
     "combat.transform": 12.867,
     "combat.gradient": 0.006,
-    "combat.style": 210.144,
+    "combat.style": 212.178,
     "combat.shadowOn": 6,
     "combat.blit": 25.128,
-    "combat.total": 769.378,
+    "combat.total": 767.344,
     "combat.canvasAllocs": 0.006,
     "combat.enemies": 4,
     "combat.bullets": 1,
@@ -73,7 +73,7 @@
         "total": 90
       },
       "bg": {
-        "path": 26093,
+        "path": 26114,
         "draw": 6960,
         "text": 0,
         "state": 960,
@@ -85,7 +85,7 @@
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 40133
+        "total": 40154
       },
       "transitionCanvas": {
         "path": 0,
@@ -154,16 +154,16 @@
         "path": 36052,
         "draw": 18299,
         "text": 257,
-        "state": 2372,
+        "state": 1640,
         "transform": 2316,
         "gradient": 0,
         "dash": 0,
         "imageData": 0,
-        "style": 35153,
+        "style": 35519,
         "shadowOn": 1080,
         "blit": 4343,
         "other": 0,
-        "total": 94192
+        "total": 93826
       },
       "bg": {
         "path": 0,

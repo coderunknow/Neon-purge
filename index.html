@@ -8218,6 +8218,11 @@ function vis(x,y,m){
   return x>__npViewL-m&&x<__npViewR+m&&y>__npViewT-m&&y<__npViewB+m;
 }
 
+// Deliberately keeps its save()/restore() pair: it sets fillStyle, strokeStyle,
+// lineWidth, globalAlpha and globalCompositeOperation, and the transform. Using
+// setTransform(1,0,0,1,0,0) instead measured only 521.26 -> 519.50 ops/frame
+// (-0.34 %) and would leave that style state live for every later consumer to
+// re-set — a silent coupling that a future draw call would eventually break.
 function drawEnemyShape(e,sx,sy){const s=zoom;const spawnScale=e.spawnT>0?clamp(1-e.spawnT/12,0.1,1):1;
   ctx.save();ctx.translate(sx,sy);ctx.scale(s*spawnScale,s*spawnScale);if(e.spawnT>0)ctx.rotate(e.spin+(1-spawnScale)*PI*2);else ctx.rotate(e.spin);
   const flashing=e.flash>0;ctx.fillStyle=flashing?'#fff':e.col;ctx.beginPath();
@@ -8593,7 +8598,8 @@ function render(){
     const r = len * zoom;
     const startAng = player.angle - halfArc;
     const endAng = player.angle + halfArc;
-    ctx.save();
+    // Enclosing composite here is 'source-over' (set just above), so the pair is
+    // replaced by explicit restores of the three properties it scoped.
     ctx.globalCompositeOperation = 'lighter';
     const pulse = 0.35 + 0.15 * Math.sin(gameTime * 0.015);
     ctx.fillStyle = `rgba(0, 255, 255, ${pulse * 0.4})`;
@@ -8607,7 +8613,7 @@ function render(){
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.restore();
+    ctx.shadowBlur=0;ctx.shadowColor='rgba(0,0,0,0)';
   }
   ctx.globalCompositeOperation='source-over';
   for(const e of enemies){if(e.dead||!vis(e.x,e.y,90))continue;const sx=w2sx(e.x),sy=w2sy(e.y);
@@ -8638,8 +8644,13 @@ function render(){
     if(player&&player.ultimates&&b.source==='rocket'&&player.ultimates.bounce)col='#ffcc44'; 
 
     // Render trail as a unified continuous path
+    // The save()/restore() pair here existed only to scope
+    // globalCompositeOperation='screen'. The enclosing value is not arbitrary —
+    // render() sets 'lighter' immediately before this loop and nothing inside it
+    // changes it again — so the trail restores that constant directly. One less
+    // save/restore per bullet-with-trail per frame; the composite, the path, the
+    // stroke style and the call order are unchanged.
     if(b.trail && b.trail.length > 0){
-      ctx.save();
       ctx.globalCompositeOperation='screen';
       ctx.beginPath();
       ctx.moveTo(w2sx(b.trail[0].x), w2sy(b.trail[0].y));
@@ -8654,7 +8665,7 @@ function render(){
       ctx.lineCap='round';
       ctx.lineJoin='round';
       ctx.stroke();
-      ctx.restore();
+      ctx.globalCompositeOperation='lighter';
     }
 
     // Render Bullet Head
@@ -8670,9 +8681,11 @@ function render(){
       ctx.fill();
     }
   }
+  // Same scoping as the bullet trail above: the enclosing composite is 'lighter'
+  // already (set for the bullet/laser pass), so the pair is replaced by an
+  // explicit alpha restore. The slash path is three strokes over ONE path, so the
+  // path state (not the context) is what carries between them.
   for(const s of slashes){const sx=w2sx(s.x),sy=w2sy(s.y);const lifeRatio=clamp(s.life/Math.max(1,s.maxLife),0,1);const t=Math.pow(lifeRatio,1.8);
-    ctx.save();
-    ctx.globalCompositeOperation='lighter';
     ctx.globalAlpha=t*0.26;
     ctx.strokeStyle='#16c98a';
     ctx.lineWidth=(10+12*t)*zoom;
@@ -8685,7 +8698,7 @@ function render(){
     ctx.lineWidth=Math.max(2,2.2*zoom);
     ctx.strokeStyle='#fff';
     ctx.stroke();
-    ctx.restore();}
+    ctx.globalAlpha=1;}
   ctx.globalCompositeOperation='source-over';
 
   if(state!=='dead'){const flick=player.iframe>0&&Math.floor(player.iframe/3)%2===0&&player.skills[2].active<=0;
