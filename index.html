@@ -6389,7 +6389,20 @@ function spawnBoss(variantId,encounterOverride){
     : (gameMode==='adventure' && window.__advBoss2Spawned && !window.__advBoss2Defeated) ? 2 : 0;
   if(!player)return;const v=BOSS_VARIANTS.find(x=>x.id===variantId)||BOSS_VARIANTS[0];
   const D=DIFF[difficulty];const scale=1+waveNum*0.18;
-  const e=spawnAt('grunt',player.x,player.y-700);
+  // spawnAt returns null at the enemy cap, so this deref can fail. Dead enemies
+  // are only compacted at the END of update(), so when the list is full of live
+  // enemies the correct action is to decline the spawn rather than mutate the
+  // list under the caller. A full list can still contain corpses (kills earlier
+  // in the same frame, before the compaction step): O(n) single pass, in place,
+  // no allocation — that is the only way to make room without touching a fresh
+  // boss's position or id.
+  let e=spawnAt('grunt',player.x,player.y-700);
+  if(!e&&Array.isArray(enemies)){
+    let w=0;for(let i=0;i<enemies.length;i++){const en=enemies[i];if(!en.dead){if(w!==i)enemies[w]=en;w++;}}
+    enemies.length=w;
+    if(w<CAP_ENEMIES){e=spawnAt('grunt',player.x,player.y-700);}
+  }
+  if(!e)return;
   Object.assign(e,{type:'boss',advEncounter:__advEncounter,r:50,
     hp:1500*scale*D.boss*v.hpMul,
     maxHp:1500*scale*D.boss*v.hpMul,
@@ -6401,7 +6414,9 @@ function spawnBoss(variantId,encounterOverride){
   bossActive=true;SFX.boss();
 }
 function spawnMiniBoss(){if(!player)return;const D=DIFF[difficulty];const scale=1+waveNum*0.12;const ang=rand(0,TAU),rad=600;const x=clamp(player.x+Math.cos(ang)*rad,100,WORLD-100),y=clamp(player.y+Math.sin(ang)*rad,100,WORLD-100);
-  const e=spawnAt('grunt',x,y);Object.assign(e,{type:'miniboss',r:35,hp:600*scale*D.boss,maxHp:600*scale*D.boss,spd:1.1*D.eSpd,col:'#ff5500',dmg:20*D.eDmg,xp:60,phase:0,skillT:3000,keep:250,elite:false});
+  const e=spawnAt('grunt',x,y);
+  if(!e)return; // enemy cap reached: no miniboss slot, and nothing else to clean up
+  Object.assign(e,{type:'miniboss',r:35,hp:600*scale*D.boss,maxHp:600*scale*D.boss,spd:1.1*D.eSpd,col:'#ff5500',dmg:20*D.eDmg,xp:60,phase:0,skillT:3000,keep:250,elite:false});
   showBanner('MINI-BOSS APPEARED!','#ff5500');SFX.boss();}
 
 function enemyShot(x,y,a,spd,dmg,col,r){if(!Array.isArray(ebullets))ebullets=[];if(ebullets.length>200)return;const aa=Number.isFinite(a)?a:0,ss=Number.isFinite(spd)?spd:0;const b=getEBullet();b.x=Number.isFinite(x)?x:0;b.y=Number.isFinite(y)?y:0;b.vx=Math.cos(aa)*ss;b.vy=Math.sin(aa)*ss;b.r=r||6;b.dmg=Number.isFinite(dmg)?dmg:0;b.life=200;b.col=col;ebullets.push(b);}
@@ -11183,6 +11198,7 @@ try {
       // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
       // observe the entity without waiting on jsdom timers.
       spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
+      spawnMiniBossForTest(){if(typeof spawnMiniBoss!=='function')return false;spawnMiniBoss();return true;},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
       // Test/bench hook: pin the weather so a measurement window has a known

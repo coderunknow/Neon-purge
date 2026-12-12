@@ -630,6 +630,7 @@ try {
       // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
       // observe the entity without waiting on jsdom timers.
       spawnBossNow(enc){spawnBoss(BOSS_VARIANTS[0].id,enc);},
+      spawnMiniBossForTest(){if(typeof spawnMiniBoss!=='function')return false;spawnMiniBoss();return true;},
       getMap(){return selectedAdventureMap;},
       getWeather(){return typeof weather==='string'?weather:'';},
       // Test/bench hook: pin the weather so a measurement window has a known

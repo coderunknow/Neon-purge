@@ -3983,6 +3983,48 @@ test('rain is emitted as one path per opacity band, bounded and lossless in coun
 });
 
 // ---------------------------------------------------------------------------
+// 75. Boss/miniboss spawn under a full enemy list. Moving the cap into spawnAt()
+//     made `spawnAt(...)` returnable as null at these two call sites, which then
+//     dereferenced it. A boss must still appear when the list is full but holds
+//     corpses (dead enemies are compacted at the END of update()); when the list
+//     is full of LIVE enemies the spawn must be declined, not forced past the cap
+//     and not thrown.
+// ---------------------------------------------------------------------------
+test('boss and miniboss spawns respect the cap and survive a null spawnAt', () => {
+  const { win, doc } = bootDesktop();
+  const fc = desktopStartRun(win, doc);
+  for (let i = 0; i < 90; i++) fc.next(win, 16); // past the entry transition
+  const qa = win.__npQA;
+  const player = qa.getPlayer();
+  const cap = qa.getCapEnemies();
+
+  // Fill the list, then free five slots by KILLING (the records stay in the list
+  // as corpses until the end of the frame's update pass).
+  for (let i = 0; i < cap; i++) qa.spawnEnemyForTest('grunt', player.x + 200 + (i % 9) * 10, player.y + 200);
+  assert(qa.getCounts().enemies === cap, 'list filled to the cap, got ' + qa.getCounts().enemies);
+  for (let i = 0; i < 5; i++) qa.killEnemyForTest(i);
+  assert(qa.getEnemiesForTest().filter(e => !e.dead).length === cap - 5, 'five live slots freed');
+
+  // Boss: must spawn (corpse compaction makes room) and must not throw.
+  qa.spawnBossNow();
+  const bosses = qa.getEnemiesForTest().filter(e => e.type === 'boss');
+  assert(bosses.length === 1, 'exactly one boss spawned, got ' + bosses.length);
+  assert(bosses[0].hp > 0 && !bosses[0].dead, 'boss is alive');
+  assert(qa.getCounts().enemies <= cap, 'boss did not push the list past the cap, got ' + qa.getCounts().enemies);
+  assert(qa.getBossActive() === true, 'bossActive reflects the live boss');
+
+  // Miniboss: no corpses left to reclaim (the boss took the last slot), so with
+  // the list full of live enemies it must decline silently rather than throw or
+  // exceed the cap.
+  for (let i = 0; i < cap + 10 && qa.getCounts().enemies < cap; i++) qa.spawnEnemyForTest('grunt', player.x + 300 + (i % 7) * 9, player.y + 300);
+  assert(qa.getCounts().enemies === cap, 'list back at the cap');
+  let threw = null;
+  try { qa.spawnMiniBossForTest(); } catch (e) { threw = e; }
+  assert(!threw, 'miniboss spawn at the cap must not throw: ' + (threw && threw.message));
+  assert(qa.getCounts().enemies <= cap, 'miniboss did not exceed the cap, got ' + qa.getCounts().enemies);
+});
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 console.log('\nNEON PURGE TEST RESULTS');
