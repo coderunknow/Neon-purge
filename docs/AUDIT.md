@@ -593,10 +593,11 @@ a fresh run; historical results above are not reused as this run's baseline.
    validated records with O(1)-per-frame cost. Micro: numeric/state mirrors in
    `updateHUD()` remove ~13 short-lived string compositions per frame while
    preserving the exact change-guarded DOM-write contract.
-5. **Measure.** Two interleaved seeded A/B records against the SAME frozen
-   bundle (15 and 10 pairs), workload equivalence checked, paired bootstrap CIs
-   and exact sign tests, deterministic DOM/canvas counters, and an explicit
-   A/A noise floor. Full numbers and adverse medians in `BENCHMARK.md`
+5. **Measure.** Three interleaved seeded A/B records against the SAME frozen
+   bundle (15, 10, 10 pairs) on the FINAL reviewed candidate, workload
+   equivalence checked, paired bootstrap CIs and exact sign tests, deterministic
+   DOM/canvas counters, and an explicit same-bundle A/A noise floor. Full
+   numbers, adverse medians and the unresolved boot outlier in `BENCHMARK.md`
    ("Candidate A/B").
 6. **Verify + document.** Full local `npm run ci` chain, mutation tests, docs
    count sync, CHANGELOG/README/ROADMAP/BENCHMARK/TESTING updates, then PR,
@@ -625,13 +626,17 @@ a fresh run; historical results above are not reused as this run's baseline.
 
 ### Negative / unresolved signals (kept visible)
 
-- Both seeded A/B records are **inconclusive for timing**: every paired CI
-  includes zero, every sign test `p >= 0.1185`, and boot/menu/p95 flip sign
-  between records. Run 1 arm medians were adverse (combat mean +4.2 %, p99
-  +15.2 %, cycle mean +6.8 %); they are reported, not discarded. Several paired
-  deltas exceed the 10-pair A/A CI bounds (run 2 boot, run 1 combat p95, run 2
-  combat mean) and are kept as unresolved adverse signals. No speedup or
-  regression is claimed.
+- All three final seeded A/B records are **inconclusive for timing/memory**:
+  every sign test `p >= 0.1094`, and boot/menu/p95/cycle/heap flip sign between
+  records. Rep1 arm medians were adverse (combat p99 +17.5 %, cycle mean +4.4 %,
+  boot +2.2 %) and are reported, not discarded. Rep1 flagged cycle mean as
+  "worse (CI only)" and rep1/rep2 flagged heap as "better (CI only)"; rep3
+  flips the cycle signal and every paired median difference is inside that
+  metric's same-bundle A/A interval, so neither is a real effect. The one
+  outlier kept explicit: rep1 boot (+13.008 ms) exceeds the A/A upper endpoint
+  (+9.368 ms) but flips sign in rep2/rep3 with a wide CI. Rep3's
+  menu/combat-mean "better (CI only)" is NOT claimed as a speedup (inside the
+  A/A envelope, not significant elsewhere). No speedup or regression claim.
 - `scripts/canvas-ops.js` menu `path`/`total` is non-deterministic in BOTH arms
   (sky-phase drift); only the bit-identical combat buckets are compared.
 - Hidden-tab loop duplication was probed and **rejected as a finding**: the
@@ -676,3 +681,17 @@ anything; all eight were valid and fixed:
 
 Five more guards (tests 150–154) plus extended static wiring checks; five
 additional mutants fail exactly those guards. Suite 155/155; CI matrix green.
+
+### Final verification state
+
+- `npm run ci` green: lint (155 unit / 9 smoke doc-count sync), smoke 9/9,
+  155/155 unit checks, DOM-churn budget, canvas-op budget, benchmark gate,
+  production build, version consistency; `npm run audit` 0 vulnerabilities.
+- 11 single-edit mutants each fail their intended new guard; six from the
+  initial fix round, five from the CodeRabbit round.
+- CI on PR #14: lint/unit job pass; Playwright E2E pass on all six projects
+  (chromium, firefox, webkit, mobile-chrome, mobile-safari, tablet-ipad);
+  CodeRabbit review pass with all 8 inline findings resolved; Vercel preview
+  pass.
+- Final A/B + canvas records attribute the candidate to commit `d1fe982` and
+  the frozen baseline to its exact SHA-256, with three paired records.

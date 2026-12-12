@@ -6,18 +6,18 @@
     "boot (ms)": {
       "key": "bootMs",
       "lowerIsBetter": true,
-      "baselineMedian": 445.4680255,
-      "candidateMedian": 453.7537745,
-      "deltaPct": 1.860009815676436,
-      "medianPairedDiff": 12.214642999999995,
+      "baselineMedian": 420.494099,
+      "candidateMedian": 429.914091,
+      "deltaPct": 2.2402197848678918,
+      "medianPairedDiff": -0.31401049999999486,
       "ci95": [
-        -7.451370999999995,
-        18.155523499999987
+        -16.682694999999995,
+        49.727116999999964
       ],
-      "candidateBetterIn": 3,
+      "candidateBetterIn": 5,
       "nNonTied": 10,
       "ties": 0,
-      "pValue": 0.34375,
+      "pValue": 1,
       "significant": false,
       "ciExcludesZero": false,
       "verdict": "within noise"
@@ -25,18 +25,18 @@
     "menu mean (ms)": {
       "key": "menuMean",
       "lowerIsBetter": true,
-      "baselineMedian": 0.08685058666666665,
-      "candidateMedian": 0.085960125,
-      "deltaPct": -1.0252799674045354,
-      "medianPairedDiff": -0.003018483333333273,
+      "baselineMedian": 0.08529720666666665,
+      "candidateMedian": 0.08240081833333326,
+      "deltaPct": -3.395642655277327,
+      "medianPairedDiff": -0.0056836349999999855,
       "ci95": [
-        -0.012721753333333266,
-        0.0029137633333333815
+        -0.008834396666666633,
+        0.006406638333333291
       ],
-      "candidateBetterIn": 6,
+      "candidateBetterIn": 7,
       "nNonTied": 10,
       "ties": 0,
-      "pValue": 0.75390625,
+      "pValue": 0.34375,
       "significant": false,
       "ciExcludesZero": false,
       "verdict": "within noise"
@@ -44,15 +44,15 @@
     "combat mean (ms)": {
       "key": "combatMean",
       "lowerIsBetter": true,
-      "baselineMedian": 0.23832008750000017,
-      "candidateMedian": 0.23935443,
-      "deltaPct": 0.4340139813014461,
-      "medianPairedDiff": 0.00513894499999995,
+      "baselineMedian": 0.22215108666666655,
+      "candidateMedian": 0.22688174333333333,
+      "deltaPct": 2.1294771669359585,
+      "medianPairedDiff": -0.0030287908333333086,
       "ci95": [
-        -0.04303860666666684,
-        0.02738812666666654
+        -0.007870168333333205,
+        0.014843268333333354
       ],
-      "candidateBetterIn": 4,
+      "candidateBetterIn": 6,
       "nNonTied": 10,
       "ties": 0,
       "pValue": 0.75390625,
@@ -63,18 +63,18 @@
     "combat p95 (ms)": {
       "key": "combatP95",
       "lowerIsBetter": true,
-      "baselineMedian": 0.4251495,
-      "candidateMedian": 0.416219,
-      "deltaPct": -2.100555216459153,
-      "medianPairedDiff": -0.007609500000000019,
+      "baselineMedian": 0.3644155,
+      "candidateMedian": 0.3817025,
+      "deltaPct": 4.74376089930313,
+      "medianPairedDiff": 0.0026560000000000195,
       "ci95": [
-        -0.13715699999999997,
-        0.06138900000000003
+        -0.011308999999999986,
+        0.03360000000000002
       ],
-      "candidateBetterIn": 5,
+      "candidateBetterIn": 3,
       "nNonTied": 10,
       "ties": 0,
-      "pValue": 1,
+      "pValue": 0.34375,
       "significant": false,
       "ciExcludesZero": false,
       "verdict": "within noise"
@@ -82,18 +82,18 @@
     "combat p99 (ms)": {
       "key": "combatP99",
       "lowerIsBetter": true,
-      "baselineMedian": 0.7752865,
-      "candidateMedian": 0.822684,
-      "deltaPct": 6.113546411552372,
-      "medianPairedDiff": 0.00020299999999995322,
+      "baselineMedian": 0.9587005,
+      "candidateMedian": 1.1432855000000002,
+      "deltaPct": 19.25366681252385,
+      "medianPairedDiff": -0.015248999999999957,
       "ci95": [
-        -0.3438685000000001,
-        0.22654950000000007
+        -0.16362849999999995,
+        0.4036745
       ],
-      "candidateBetterIn": 5,
+      "candidateBetterIn": 6,
       "nNonTied": 10,
       "ties": 0,
-      "pValue": 1,
+      "pValue": 0.75390625,
       "significant": false,
       "ciExcludesZero": false,
       "verdict": "within noise"
@@ -101,13 +101,13 @@
     "cycle mean (ms)": {
       "key": "cyclesMean",
       "lowerIsBetter": true,
-      "baselineMedian": 13.024633266666669,
-      "candidateMedian": 13.541446433333336,
-      "deltaPct": 3.9679671287891285,
-      "medianPairedDiff": 0.41181466666666644,
+      "baselineMedian": 12.365006666666666,
+      "candidateMedian": 12.840056533333334,
+      "deltaPct": 3.8418892886430656,
+      "medianPairedDiff": 0.40822746666666454,
       "ci95": [
-        -0.11497140000000172,
-        0.9033284666666717
+        -0.6739244999999991,
+        1.248651033333335
       ],
       "candidateBetterIn": 3,
       "nNonTied": 10,
@@ -120,21 +120,21 @@
     "heap growth (MB)": {
       "key": "heapGrowthMB",
       "lowerIsBetter": true,
-      "baselineMedian": 5.2075653076171875,
-      "candidateMedian": 5.203639984130859,
-      "deltaPct": -0.07537732614868013,
-      "medianPairedDiff": -0.10352706909179688,
+      "baselineMedian": 5.390491485595703,
+      "candidateMedian": 4.069305419921875,
+      "deltaPct": -24.509565949677476,
+      "medianPairedDiff": -1.2388916015625,
       "ci95": [
-        -7.625907897949219,
-        14.781929016113281
+        -1.9785232543945312,
+        -0.0637359619140625
       ],
-      "candidateBetterIn": 6,
+      "candidateBetterIn": 8,
       "nNonTied": 10,
       "ties": 0,
-      "pValue": 0.75390625,
+      "pValue": 0.109375,
       "significant": false,
-      "ciExcludesZero": false,
-      "verdict": "within noise"
+      "ciExcludesZero": true,
+      "verdict": "better (CI only)"
     }
   }
 }

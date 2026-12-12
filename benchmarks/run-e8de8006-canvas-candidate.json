@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-12T15:11:34.971Z",
-  "commit": "e50e9db5aeb37874a0a5c5e10a3540078d682945",
+  "generatedAt": "2026-12-12T15:51:16.751Z",
+  "commit": "d1fe9829d5d0b233c4fd2eec667717f677f1ef6c",
   "target": "index.html",
-  "sha256": "254927cdb4eade7f16397b4682116ed221d09829bb80b97005e18576ed5afc48",
+  "sha256": "90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84",
   "config": {
     "menuFrames": 120,
     "combatFrames": 180,
@@ -15,7 +15,7 @@
     "seed": 20261210
   },
   "metrics": {
-    "menu.path": 220.267,
+    "menu.path": 218.075,
     "menu.draw": 60.25,
     "menu.text": 0,
     "menu.state": 8,
@@ -24,7 +24,7 @@
     "menu.style": 49,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 339.517,
+    "menu.total": 337.325,
     "menu.canvasAllocs": 0,
     "combat.path": 416.3,
     "combat.draw": 116.883,
@@ -73,7 +73,7 @@
         "total": 90
       },
       "bg": {
-        "path": 26432,
+        "path": 26169,
         "draw": 6960,
         "text": 0,
         "state": 960,
@@ -85,7 +85,7 @@
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 40472
+        "total": 40209
       },
       "transitionCanvas": {
         "path": 0,

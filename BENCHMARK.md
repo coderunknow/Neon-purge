@@ -1560,47 +1560,52 @@ intervals. This is a jsdom logic/DOM proxy, not browser FPS.
 
 ### Candidate A/B — `arena/e8de8006` vs frozen `e50e9db` (2026-12-12 UTC)
 
-Candidate assembled `index.html` SHA-256
-`254927cdb4eade7f16397b4682116ed221d09829bb80b97005e18576ed5afc48`
-(726,231 bytes); frozen baseline bundle is the file recorded above. Both arms
-ran under the **identical** frozen config (15 and 10 interleaved pairs, seed
-`20261212`, 300 menu frames, 600 combat frames, 15 cycles, 16 ms step, hard
-Classic, 60 warmup frames, DOM-churn seed `20261210`, fresh child process per
-repetition). Workload equivalence holds in the 15-pair record: both arms end
-`dead` with `enemies 12, particles 62, walls 38`, zero combat frames over
-16.67 ms and **2.03 DOM ops/frame**.
+**Final candidate:** commit `d1fe9829d5d0b233c4fd2eec667717f677f1ef6c`
+(after the CodeRabbit review round), assembled `index.html` SHA-256
+`90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84`
+(729,769 bytes). Frozen baseline bundle is the file recorded above; all three
+records below were produced from these exact two files. Every A/B arm ran under
+the **identical** frozen config (interleaved pairs, seed `20261212`, 300 menu
+frames, 600 combat frames, 15 cycles, fresh child process per repetition);
+`stepMs 16`, `warmupFrames 60`, classic/hard and DOM-churn seed `20261210` are
+harness constants in each report's `config`. `--commit <candidate SHA>` records
+the measured source commit. Workload equivalence holds: both arms of the
+15-pair record end `dead` with `enemies 12, particles 62, walls 38`, zero
+combat frames over 16.67 ms and **2.03 DOM ops/frame**.
 
 Records: `benchmarks/run-e8de8006-ab-e50e9db-vs-candidate.json` (15 pairs),
-`...-vs-candidate-stats.json`, `...-vs-candidate-rep2.json` (10 pairs),
-`...-vs-candidate-rep2-stats.json`. Paired bootstrap CIs (4,000
-resamples, seed `20261210`, per `scripts/ab-stats.js`), candidate minus
+`...-rep2.json` and `...-rep3.json` (10 pairs each), with matching
+`...-stats.json` paired analyses (4,000 bootstrap resamples, seed `20261210`,
+exact two-sided sign test). Paired median differences, candidate minus
 immediately preceding baseline, negative = faster:
 
-| metric | run 1 median diff [95% CI] | run 2 median diff [95% CI] | verdict |
-|---|---|---|---|
-| boot (ms) | −2.197 [−20.798, 23.749], 8/15, p=1.0000 | +12.215 [−7.451, 18.156], 3/10, p=0.3438 | within noise (sign flips) |
-| menu mean (ms) | +0.001 [−0.007, 0.004], 5/15, p=0.3018 | −0.003 [−0.013, 0.003], 6/10, p=0.7539 | within noise (sign flips) |
-| combat mean (ms) | +0.001 [−0.009, 0.026], 7/15, p=1.0000 | +0.005 [−0.043, 0.027], 4/10, p=0.7539 | within noise |
-| combat p95 (ms) | +0.017 [−0.078, 0.076], 6/15, p=0.6072 | −0.008 [−0.137, 0.061], 5/10, p=1.0000 | within noise (sign flips) |
-| combat p99 (ms) | +0.154 [−0.214, 0.350], 4/15, p=0.1185 | +0.000 [−0.344, 0.227], 5/10, p=1.0000 | within noise |
-| cycle mean (ms) | +0.462 [−0.926, 1.281], 5/15, p=0.3018 | +0.412 [−0.115, 0.903], 3/10, p=0.3438 | within noise |
-| heap growth (MB) | −0.691 [−11.281, 11.016], 10/15, p=0.3018 | −0.104 [−7.626, 14.782], 6/10, p=0.7539 | within noise |
+| metric | rep1 (15) diff [95% CI] | rep2 (10) diff [95% CI] | rep3 (10) diff [95% CI] | A/A median-diff CI |
+|---|---|---|---|---|
+| boot (ms) | +13.008 [−18.761, 36.832], 7/15, p=1.0000 | −0.314 [−16.683, 49.727], 5/10, p=1.0000 | −15.728 [−24.574, 7.261], 7/10, p=0.3438 | [−58.352, 9.368] |
+| menu mean (ms) | +0.001 [−0.004, 0.014], 7/15, p=1.0000 | −0.006 [−0.009, 0.006], 7/10, p=0.3438 | −0.006 [−0.013, −0.001], 8/10, p=0.1094 | [−0.012, 0.005] |
+| combat mean (ms) | −0.003 [−0.008, 0.002], 11/15, p=0.1185 | −0.003 [−0.008, 0.015], 6/10, p=0.7539 | −0.011 [−0.024, −0.001], 8/10, p=0.1094 | [−0.031, 0.003] |
+| combat p95 (ms) | +0.001 [−0.018, 0.022], 7/15, p=1.0000 | +0.003 [−0.011, 0.034], 3/10, p=0.3438 | −0.018 [−0.040, 0.003], 7/10, p=0.3438 | [−0.075, 0.016] |
+| combat p99 (ms) | +0.041 [−0.056, 0.329], 6/15, p=0.6072 | −0.015 [−0.164, 0.404], 6/10, p=0.7539 | −0.024 [−0.180, 0.159], 6/10, p=0.7539 | [−0.154, 0.230] |
+| cycle mean (ms) | +0.262 [0.126, 1.321], 4/15, p=0.1185 | +0.408 [−0.674, 1.249], 3/10, p=0.3438 | −0.164 [−0.913, 0.525], 6/10, p=0.7539 | [−0.554, 0.942] |
+| heap growth (MB) | −1.771 [−2.514, −0.381], 11/15, p=0.1185 | −1.239 [−1.979, −0.064], 8/10, p=0.1094 | −1.687 [−3.502, 4.261], 8/10, p=0.1094 | [−8.071, 6.760] |
 
-**No timing claim is made in either direction.** Every interval includes zero
-and every sign test is non-significant, so neither an improvement nor a
-regression is established. The deltas are NOT all inside the A/A bounds above:
-run 2 boot (+12.215 ms) exceeds the A/A upper +9.368 ms, run 1 combat p95
-(+0.017 ms) exceeds +0.016 ms, and run 2 combat mean (+0.005 ms) exceeds
-+0.003 ms. Those values are kept as unresolved adverse signals; the A/A floor
-is a 10-pair estimate, not a hard bound. The adverse arm medians are also kept
-visible rather than discarded:
-run 1 printed combat mean +4.2 %, combat p95 +6.7 %, combat p99 +15.2 %,
-cycle mean +6.8 %; run 2 printed +0.4 %, −2.1 %, +6.1 %, +4.0 %. Boot and
-combat p95 flip sign between records. The previously published unresolved
-+0.009 ms seeded gap (PR #13, `3314e7f` baseline) is **not reproduced at that
-magnitude here**: relative to the merged `e50e9db` tip the paired combat-mean
-deltas are +0.001/+0.005 ms with CIs spanning zero. These jsdom numbers are a
-logic/DOM proxy, not browser FPS.
+**Verdict: no timing or memory claim is made in either direction.** Every
+sign test is non-significant (`p >= 0.1094`); the two "CI only" flags in rep1
+(cycle mean worse, heap better) and rep2/rep3 (heap/menu/combat better) do NOT
+replicate as significant effects, and every paired median difference above is
+inside that metric's same-bundle A/A median-diff interval — including rep1's
+cycle mean (+0.262 in [−0.554, 0.942]) and all three heap deltas (inside
+[−8.071, 6.760]). One exception is kept explicit: rep1 boot (+13.008 ms)
+exceeds the A/A upper endpoint (+9.368 ms), but boot flips sign in rep2/rep3
+and its own CI is [−18.761, 36.832]. Adverse arm medians are also kept visible:
+rep1 printed combat p99 +17.5 %, cycle mean +4.4 %, boot +2.2 %; rep2 printed
+combat p99 +19.3 %, cycle mean +3.8 %; rep3 printed combat p99 −32.3 %.
+Rep3's menu/combat-mean "better (CI only)" is **not** claimed as a speedup:
+those deltas sit inside the A/A envelope, the other two records do not reach
+significance, and jsdom timing is a logic/DOM proxy, not browser FPS. The
+previously published unresolved +0.009 ms seeded gap (PR #13, `3314e7f`
+baseline) is not reproduced relative to the merged `e50e9db` tip: combat-mean
+paired deltas are −0.003/−0.003/−0.011 ms with no significant sign test.
 
 **Exact deterministic counters (the only work-reduction claim):** DOM ops/frame
 `2.03` (1.00 classList + 1.03 style/text) in both arms, 0 combat frames over
@@ -1608,21 +1613,22 @@ logic/DOM proxy, not browser FPS.
 `combat.total 781.344` ops/frame in both, every combat bucket bit-identical
 (`path 416.3, draw 116.883, text 1.428, state 9.111, transform 20.867,
 gradient 0.006, style 218.178, shadowOn 6, blit 25.128`). Records:
-`benchmarks/run-e8de8006-canvas-baseline-e50e9db.json`,
-`benchmarks/run-e8de8006-canvas-candidate.json`. The menu `path`/`total` is
-**not** deterministic in either arm (baseline 217.55–221.30 path across four
-runs, candidate 217.20–220.27); it drifts with the sky phase, so no menu draw
-claim is made.
+`benchmarks/run-e8de8006-canvas-baseline-e50e9db.json` (external target,
+`commit: "unknown"`) and `benchmarks/run-e8de8006-canvas-candidate.json`
+(`commit: d1fe982…`). The menu `path`/`total` is **not** deterministic in
+either arm (baseline 217.55–221.30 path across four runs, candidate
+217.20–220.27); it drifts with the sky phase, so no menu draw claim is made.
 
 The candidate's HUD no longer composes `GOLD n`, `LVL n`, `scaleY(r)`, `1.2s`
-and the desktop/mobile cooldown labels on steady frames. `__npHudFormatCount()`
+or the desktop/mobile cooldown labels on steady frames. `__npHudFormatCount()`
 is an exact counter over the INSTRUMENTED LABEL paths: 25 steady `updateHUD()`
 refreshes and 30 live steady frames compose **zero** labels in desktop mode,
-and the mobile label paths are cached and counted as well (test "steady HUD
-frames compose zero labels while changed values still repaint"). CSS clip-path
-strings in `updateMobileCooldownButton` are quantised and cached separately and
-are not part of this label counter. A real level/weapon-state change composes
-exactly one label each. This is a deterministic work-count reduction (≈13
-short-lived strings/frame removed by source inspection on the desktop path,
-plus 6 mobile labels), **not** a measured wall-clock speedup; the timing A/B
-above is inconclusive, so no speed claim is attached.
+and the mobile label paths are cached and counted as well (tests "steady HUD
+frames compose zero labels while changed values still repaint" and "mobile HUD
+label paths compose zero strings on steady frames"). CSS clip-path strings in
+`updateMobileCooldownButton` are quantised and cached separately and are not
+part of this label counter. A real level/weapon-state change composes exactly
+one label each. This is a deterministic work-count reduction (≈13 short-lived
+strings/frame removed by source inspection on the desktop path, plus 6 mobile
+labels), **not** a measured wall-clock speedup; the timing A/B above is
+inconclusive, so no speed claim is attached.

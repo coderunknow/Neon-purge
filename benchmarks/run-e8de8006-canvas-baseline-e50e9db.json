@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T15:11:33.530Z",
+  "generatedAt": "2026-12-12T15:51:15.462Z",
   "commit": "unknown",
   "target": "../../../tmp/np-e8de8006/baseline-e50e9db.html",
   "sha256": "9dc45e274bf0a43d6381d9c033fef0f9e667eb34ce5683b1fc508efebcf0cbcd",
@@ -15,7 +15,7 @@
     "seed": 20261210
   },
   "metrics": {
-    "menu.path": 217.55,
+    "menu.path": 218.067,
     "menu.draw": 60.25,
     "menu.text": 0,
     "menu.state": 8,
@@ -24,7 +24,7 @@
     "menu.style": 49,
     "menu.shadowOn": 1,
     "menu.blit": 0,
-    "menu.total": 336.8,
+    "menu.total": 337.317,
     "menu.canvasAllocs": 0,
     "combat.path": 416.3,
     "combat.draw": 116.883,
@@ -73,7 +73,7 @@
         "total": 90
       },
       "bg": {
-        "path": 26106,
+        "path": 26168,
         "draw": 6960,
         "text": 0,
         "state": 960,
@@ -85,7 +85,7 @@
         "shadowOn": 120,
         "blit": 0,
         "other": 0,
-        "total": 40146
+        "total": 40208
       },
       "transitionCanvas": {
         "path": 0,
