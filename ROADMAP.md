@@ -4,10 +4,12 @@
 - [x] v1.2.0 features: six UTC-rotated daily contracts with persistent progress/streaks, three milestone achievements, and the localized accessible 19-entry gallery
 - [x] v1.2.1 audit candidate: malformed-save recovery, daily reset countdown, bounded retry/UTC-rollover preservation for daily progress, accessible locked-only achievement filtering and progress, ARSENAL prerequisite alignment, validated cloud ship-class refresh, localized share difficulty
 - [x] Current source CI: 169 readable + 169 minified-artifact checks, stress/perf/canvas/build gates; `npm audit` reports zero vulnerabilities
-- [ ] Current-source E2E refresh pending: local Playwright could not launch because its managed Chromium executable is absent; verify through this PR's GitHub Actions matrix
+- [x] Current-source E2E: PR Actions run [49128751752](https://github.com/coderunknow/Neon-purge/actions/runs/49128751752) passed 90/90 executions across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad; local Playwright lacked its managed Chromium executable
 - [x] Previous candidate E2E: GitHub Actions passed 90/90 executions across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad
 - [x] Frozen-base 30-pair A/B + same-source 30-pair A/A: timing metrics within noise; standard heap-growth proxy has a nominal +0.555 MB signal (unadjusted `p=0.0161`), while forced-GC diagnostic estimates +0.016 MB; no performance-improvement claim, caveats in `BENCHMARK.md`
-- [ ] Refresh PR CI, mergeability/conflict status and CodeRabbit review after pushing follow-up commits
+- [x] Current-source PR and push CI passed on commit `2c04d6a` (runs [49128751752](https://github.com/coderunknow/Neon-purge/actions/runs/49128751752) and [49128747100](https://github.com/coderunknow/Neon-purge/actions/runs/49128747100))
+- [ ] CodeRabbit review for the latest follow-up is in progress; refresh mergeability after it completes
+- [ ] Keep PR #16 open: do not merge before 2026-12-14 05:00 UTC or while the heap-growth finding remains unresolved
 - [ ] Physical-device E2E remains NOT RUN (no physical devices available)
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
 - [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled
