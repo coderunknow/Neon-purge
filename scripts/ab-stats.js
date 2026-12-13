@@ -72,7 +72,12 @@ function analyse(record) {
   const A = record && record.results && record.results.baseline && record.results.baseline.perRun;
   const B = record && record.results && record.results.candidate && record.results.candidate.perRun;
   if (!Array.isArray(A) || !Array.isArray(B)) throw new Error('record has no results.<arm>.perRun — re-run bench.js --ab with a build that records repetitions');
-  const out = { file: null, pairs: Math.min(A.length, B.length), seed: (record.config || {}).seed, metrics: {} };
+  const out = {
+    file: null, pairs: Math.min(A.length, B.length), seed: (record.config || {}).seed,
+    baselineCommit: record.baselineCommit || null, candidateCommit: record.commit || null,
+    baselineSha256: record.results.baseline.sha256 || null, candidateSha256: record.results.candidate.sha256 || null,
+    metrics: {},
+  };
   for (const [name, key, lower] of METRICS) {
     const pairs = [];
     for (let i = 0; i < out.pairs; i++) {
@@ -128,8 +133,8 @@ function main() {
   out.file = path.relative(process.cwd(), target);
 
   console.log('NEON PURGE paired A/B analysis — ' + out.file);
-  console.log('  baseline ' + record.results.baseline.path + '  (' + (record.commit || record.results.baseline.commit || '?') + ')');
-  console.log('  candidate ' + record.results.candidate.path + '  (' + String(record.results.candidate.sha256 || '').slice(0, 12) + '…)');
+  console.log('  baseline ' + record.results.baseline.path + '  (commit ' + (out.baselineCommit || 'UNSPECIFIED') + ', sha256 ' + (out.baselineSha256 || 'UNSPECIFIED') + ')');
+  console.log('  candidate ' + record.results.candidate.path + '  (commit ' + (out.candidateCommit || 'UNSPECIFIED') + ', sha256 ' + (out.candidateSha256 || 'UNSPECIFIED') + ')');
   console.log('  ' + out.pairs + ' interleaved pairs, seed ' + out.seed + ' — significance level 0.05');
   console.log('  (paired diffs are candidate minus baseline; negative = candidate better)\n');
   console.log('  metric                 baseline   candidate      Δ%    median diff     95% CI          better in    p      verdict');

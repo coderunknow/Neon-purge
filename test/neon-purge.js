@@ -3079,6 +3079,10 @@ test('a double release cannot put the same object in a pool twice', () => {
 test('the paired A/B statistics are exact, and the published record is consistent', () => {
   const stats = require('../scripts/ab-stats');
   const { signTest, median, bootstrapMedianCI, analyse } = stats;
+  const pairedRun={bootMs:1,menuMean:1,combatMean:1,combatP95:1,combatP99:1,cyclesMean:1,heapGrowthMB:1};
+  const provenance=analyse({commit:'candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{sha256:'a'.repeat(64),perRun:[pairedRun]},candidate:{sha256:'b'.repeat(64),perRun:[pairedRun]}}});
+  assert(provenance.baselineCommit==='baseline-sha'&&provenance.candidateCommit==='candidate-sha', 'paired stats retain distinct baseline and candidate commits');
+  assert(provenance.baselineSha256==='a'.repeat(64)&&provenance.candidateSha256==='b'.repeat(64), 'paired stats retain both full bundle hashes');
   assert(median([3, 1, 2]) === 2, 'odd median');
   assert(median([4, 1, 3, 2]) === 2.5, 'even median averages the middle pair');
   // Exact binomial tails: 14 of 15 agreeing pairs is p = 2*(15+1)/2^15, and a coin-flip

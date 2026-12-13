@@ -721,14 +721,15 @@ JSON preserves all 15 repetitions for paired analysis.
   coverage includes hostile selector text, unknown maps, and missing modal DOM.
 - **Auto-fire could only target the nearest enemy.** Added persisted, schema-
   validated `nearest` / `elite` / `boss` priority with nearest-target fallback
-  when no preferred enemy is alive; target indicator and firing aim share the
-  same selector. `O` toggles auto-fire and `V` cycles priority; repeated keydown
+  when no preferred enemy is alive; priority and fallback resolve in one
+  spatial-grid pass, and target indicator and firing aim share the selector. `O` toggles auto-fire and `V` cycles priority; repeated keydown
   events are ignored. English/Vietnamese control hints and tutorial text, settings
   UI, and regression coverage are included.
 - **Benchmark provenance defect:** the A/B summary printed the candidate commit
   as the baseline commit. The runner now accepts `--baseline-commit`, records it
   separately, prints both commit IDs and full bundle hashes, and explicitly marks
-  missing baseline provenance as unspecified. The first output was discarded;
+  missing baseline provenance as unspecified. The paired-stats reporter now also
+  preserves and prints both commits and bundle hashes. The first output was discarded;
   the corrected paired run is pending. A regression assertion pins the labels.
 - Full audit additionally re-reviewed all 17 source modules, game-loop/input,
   spatial grid, storage, save/restore, economy/crafting, quests/weather, rendering,
