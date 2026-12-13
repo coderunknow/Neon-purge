@@ -12,6 +12,11 @@ Hot-path CPU is noisy on the shared 2-vCPU sandbox. Small proxy timing differenc
 are not a trustworthy signal; use the fresh whole-runtime A/A and preregistered
 workload-specific gate below rather than the historical ±12% summary.
 
+`npm run check:benchmarks` verifies every schema-2 paired-stats sidecar against a
+fresh deterministic analysis of its source report, including the recorded report
+path and arm provenance. It runs as part of `npm run ci` to catch stale or mismatched
+benchmark artifacts.
+
 ## Fresh whole-runtime A/A and preregistered gate
 
 Recorded **before any runtime source edits** for the whole-runtime audit. The frozen

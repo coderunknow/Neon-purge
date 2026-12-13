@@ -828,8 +828,11 @@ tests check multi-run minima, absent/non-finite samples, and null handling. A
 fresh 30-pair A/B and same-bundle A/A replay uses byte-verified bundles and the
 unchanged config documented in `BENCHMARK.md`; no performance claim is made. A
 repository-wide check confirmed all 11 schema-2 report arms match their named
-Git bundle hashes, and all 11 paired-stats files match their report provenance
-and bundle hashes.
+Git bundle hashes. A renamed A/A report was found to have a stale `file` path in
+its sidecar; the sidecar was regenerated, and a new `check:benchmarks` CI validator
+now recomputes every schema-2 paired analysis and compares the full result,
+including path, commits, and arm hashes. All 11 paired-stats files now match
+byte-for-byte. A regression fixture confirms a stale report path is rejected.
 
 `npm test` (157/157), `npm run ci`, `npm run audit` (0 vulnerabilities), and
 `git diff --check` passed locally after the reporting changes and again after

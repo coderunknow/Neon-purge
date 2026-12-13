@@ -1,6 +1,6 @@
 {
   "provenanceSchema": 2,
-  "file": "benchmarks/run-aa-55c846f-best-30b.json",
+  "file": "benchmarks/run-aa-55c846f-best-30.json",
   "pairs": 30,
   "seed": null,
   "baselineCommit": "55c846f901f120a8fdd105b27212530980284a49",

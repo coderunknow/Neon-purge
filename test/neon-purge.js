@@ -3185,6 +3185,18 @@ test('the paired A/B statistics are exact, and the published record is consisten
   assert(transitional.baselineCommit==='baseline-sha'&&transitional.candidateCommit===null, 'pre-v2 candidate metadata is not trusted without verified provenance');
   const inconsistent=analyse({provenanceSchema:2,commit:'one-sha',candidateCommit:'another-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
   assert(inconsistent.candidateCommit===null, 'schema-v2 candidate provenance must agree across the compatibility and explicit fields');
+  const artifactDir=fs.mkdtempSync(path.join(require('os').tmpdir(),'neon-bench-artifacts-'));
+  try {
+    const reportPath=path.join(artifactDir,'run-fixture.json');
+    const record={provenanceSchema:2,commit:'candidate-sha',candidateCommit:'candidate-sha',baselineCommit:'baseline-sha',config:{seed:null},results:{baseline:{sha256:'a'.repeat(64),perRun:[pairedRun]},candidate:{sha256:'b'.repeat(64),perRun:[pairedRun]}}};
+    fs.writeFileSync(reportPath,JSON.stringify(record));
+    const expected=analyse(record); expected.file=path.relative(process.cwd(),reportPath);
+    const statsPath=path.join(artifactDir,'run-fixture-stats.json');
+    fs.writeFileSync(statsPath,JSON.stringify(expected));
+    assert(require('../scripts/check-benchmarks').validateDirectory(artifactDir).errors.length===0, 'matching report and paired-stat artifacts validate');
+    expected.file='stale-report-name.json'; fs.writeFileSync(statsPath,JSON.stringify(expected));
+    assert(require('../scripts/check-benchmarks').validateDirectory(artifactDir).errors.length===1, 'stale paired-stat report paths are rejected');
+  } finally { fs.rmSync(artifactDir,{recursive:true,force:true}); }
   assert(median([3, 1, 2]) === 2, 'odd median');
   assert(median([4, 1, 3, 2]) === 2.5, 'even median averages the middle pair');
   // Exact binomial tails: 14 of 15 agreeing pairs is p = 2*(15+1)/2^15, and a coin-flip
@@ -3213,7 +3225,6 @@ test('the paired A/B statistics are exact, and the published record is consisten
   // The committed record: structure, provenance and internal consistency. Specific
   // verdicts are NOT asserted (a re-run on different hardware may legitimately change
   // them), but a significant flag must always agree with its own confidence interval.
-  const fs = require('fs');
   const file = '../benchmarks/ab-43246bf-final.json';
   if (!fs.existsSync(require('path').join(__dirname, file))) return; // record not shipped in this checkout
   const out = analyse(JSON.parse(fs.readFileSync(require('path').join(__dirname, file), 'utf8')));
