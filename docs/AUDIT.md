@@ -799,12 +799,14 @@ fixed in the current working changes:
   the obsolete `e3d238a` command was removed because that commit is absent from
   this checkout and cannot verify baseline bytes.
 
-Regression coverage now checks option parsing, matching/mismatching commit-to-
-bundle provenance, no inferred HEAD for external paths, and legacy/transitional
-stats records. A one-repetition smoke benchmark confirmed generated schema 2
-metadata and paired stats. Full CI/audit and a new remote E2E run for these
-benchmark-tooling edits are pending; do not treat the prior green CI on
-`334b130` as verification of these current changes. The CodeRabbit run could
-not analyze assembled `index.html` (ast-grep timeout); its five source findings
-were otherwise addressed, and automated review coverage is limited to those
-findings.
+Regression coverage now checks option parsing (including a negative numeric
+seed and clean CLI failure), matching/mismatching commit-to-bundle provenance,
+no inferred HEAD for external paths, and legacy/transitional stats records. A
+one-repetition smoke benchmark confirmed generated schema 2 metadata and paired
+stats. After these edits, `npm run ci`, `npm run audit` (0 vulnerabilities),
+and `git diff --check` passed locally. Remote lint/unit and Vercel checks passed
+on `92e0c77`; its six Playwright jobs were still pending at the last poll. A
+second CodeRabbit review was requested, but no new review had appeared by
+05:17 UTC. The prior CodeRabbit run could not analyze assembled `index.html`
+(ast-grep timeout); its five source findings were otherwise addressed, and
+review coverage is limited to those findings.

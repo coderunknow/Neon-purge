@@ -1424,6 +1424,8 @@ test('benchmark measurement completes and returns metrics', () => {
   let rejectedMissingSeed=false;
   try { parseArgs(['node', 'scripts/bench.js', '--seed', '--json', 'out.json']); } catch (error) { rejectedMissingSeed=/--seed requires a value/.test(error.message); }
   assert(rejectedMissingSeed, 'an option-shaped numeric value is rejected instead of consuming a later flag');
+  const cliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--baseline-commit','--json','/tmp/should-not-exist.json'],{cwd:REPO,encoding:'utf8'});
+  assert(cliFailure.status!==0&&/BENCH FAILED: --baseline-commit requires a value/.test(cliFailure.stderr)&&!cliFailure.stderr.includes(' at '), 'CLI reports malformed arguments without a stack trace');
   const head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], {cwd:REPO, encoding:'utf8'}).trim();
   const headBundle=require('child_process').execFileSync('git', ['show', 'HEAD:index.html'], {cwd:REPO});
   const headHash=require('crypto').createHash('sha256').update(headBundle).digest('hex');

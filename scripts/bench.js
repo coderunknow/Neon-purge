@@ -55,6 +55,14 @@ function parseArgs(argv) {
   return args;
 }
 
+function parseArgsOrExit(argv) {
+  try { return parseArgs(argv); }
+  catch (error) {
+    console.error('BENCH FAILED:', error.message);
+    process.exit(2);
+  }
+}
+
 function median(values) {
   const s = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
   if (!s.length) return NaN;
@@ -188,7 +196,7 @@ if (IS_CHILD) {
   const argv = process.argv;
   const idx = argv.indexOf('--child-measure');
   const target = argv[idx + 1];
-  const args = parseArgs(argv);
+  const args = parseArgsOrExit(argv);
   const bundle = loadBundle(target);
   // Only a FINITE seed is forwarded. args.seed defaults to NaN, and NaN is typeof
   // 'number', so passing it through overrode DEFAULTS.seed and reached the harness as
@@ -207,7 +215,7 @@ if (IS_CHILD) {
 // ---------------------------------------------------------------------------
 // Parent mode
 // ---------------------------------------------------------------------------
-const args = parseArgs(process.argv);
+const args = parseArgsOrExit(process.argv);
 if (args.help) {
   console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 22).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
