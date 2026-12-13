@@ -2,9 +2,10 @@
 
 - [x] v1.0.0 release: single-file HTML5 runtime, Vercel production hosting; optional GitHub Pages workflow is disabled by owner decision
 - [x] v1.2.0 features: six UTC-rotated daily contracts with persistent progress/streaks, three milestone achievements, and the localized accessible 19-entry gallery
-- [x] v1.2.1 audit candidate: malformed shop/badge/artifact save recovery, UTC daily-reset countdown, and accessible achievement progress bars
-- [x] v1.2.1 local CI: 167 source + 167 minified-artifact checks, stress/perf/canvas/build gates; `npm audit` reports zero vulnerabilities
-- [x] Candidate E2E: 30/30 desktop Chromium + Mobile Chrome executions passed in the sandbox; GitHub Actions passed 90/90 executions across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad
+- [x] v1.2.1 audit candidate: malformed-save recovery, daily reset countdown, bounded retry/UTC-rollover preservation for daily progress, accessible locked-only achievement filtering and progress, ARSENAL prerequisite alignment, validated cloud ship-class refresh, localized share difficulty
+- [x] Current source CI: 169 readable + 169 minified-artifact checks, stress/perf/canvas/build gates; `npm audit` reports zero vulnerabilities
+- [ ] Current-source E2E refresh pending: local Playwright could not launch because its managed Chromium executable is absent; verify through this PR's GitHub Actions matrix
+- [x] Previous candidate E2E: GitHub Actions passed 90/90 executions across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad
 - [ ] Physical-device E2E remains NOT RUN (no physical devices available)
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
 - [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled

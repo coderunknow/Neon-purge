@@ -217,6 +217,8 @@ let _phantomWasActive=false; // tracks Phantom Rush active state for wall push-o
 let weather='clear',weatherTimer=0,lightningFlash=0;
 let eliteChance=0,pendingLevelUpCount=0;
 
+// The ARSENAL achievement deliberately requires an expanded weapon set, not only the starter pair.
+const __NP_ARSENAL_ACHIEVEMENT_MIN_WEAPONS=3;
 // Achievements
 const ACHIEVE_LIST=[
   {id:'first_strike',name:'FIRST STRIKE',desc:'Complete your first takedown',progressSource:'kills',progressTarget:1},
@@ -233,7 +235,7 @@ const ACHIEVE_LIST=[
   {id:'wave20',name:'IMMORTAL',desc:'Reach wave 20',progressSource:'wave',progressTarget:20},
   {id:'kills500',name:'OVERRUN',desc:'Defeat 500 enemies in one run',progressSource:'kills',progressTarget:500},
   {id:'score10000',name:'LEGENDARY',desc:'Score 10000 points',progressSource:'score',progressTarget:10000},
-  {id:'all_weapons',name:'ARSENAL',desc:'Use every unlocked weapon in one run',progressSource:'weapons'},
+  {id:'all_weapons',name:'ARSENAL',desc:'Use every unlocked weapon (minimum 3) in one run',progressSource:'weapons'},
   {id:'combo20',name:'UNSTOPPABLE',desc:'Get a 20x combo',progressSource:'maxCombo',progressTarget:20},
   {id:'daily_contract',name:'DAILY DRIVER',desc:'Complete a daily contract',progressSource:'dailyContract'},
   {id:'daily_streak7',name:'DEDICATED',desc:'Complete daily contracts on 7 consecutive UTC days',progressSource:'dailyStreak',progressTarget:7},
@@ -263,8 +265,11 @@ function __npAchievementProgress(a){
       case'level':value=player&&player.level;break;
       case'score':value=score;break;
       case'weapons':
-        if(player){target=2+(player.rocketUnlocked?1:0)+(player.railUnlocked?1:0);value=player.weaponsUsed&&Number.isFinite(player.weaponsUsed.size)?player.weaponsUsed.size:0;}
-        else return null;
+        if(player){
+          const available=__npAvailableWeapons(player),used=__npSanitizeWeaponsUsed(player.weaponsUsed,player);
+          target=Math.max(__NP_ARSENAL_ACHIEVEMENT_MIN_WEAPONS,available.length);
+          value=available.reduce((count,id)=>count+(used.has(id)?1:0),0);
+        }else return null;
         break;
       case'dailyContract':
         if(dailyContract&&dailyContract.contract){target=dailyContract.contract.target;value=dailyContract.progress;}
@@ -279,24 +284,31 @@ function __npAchievementProgress(a){
   const current=Number.isFinite(value)?Math.floor(value):0;
   return{current:Math.max(0,Math.min(target,current)),target};
 }
+let __npAchievementLockedOnly=false;
 function renderAchievementGallery(){
   const panel=document.getElementById('achievementPanel'),body=document.getElementById('achievementBody');
   const title=document.getElementById('achievementTitle'),toggle=document.getElementById('achievementToggle');
-  if(!panel||!body||!title||!toggle)return;
+  const filter=document.getElementById('achievementFilterToggle');
+  if(!panel||!body||!title||!toggle||!filter)return;
   const collapsed=panel.classList.contains('collapsed');
   const unlocked=ACHIEVE_LIST.reduce((count,a)=>count+(achievements[a.id]===true?1:0),0);
   title.textContent=TT('ACHIEVEMENTS')+' · '+unlocked+'/'+ACHIEVE_LIST.length;
   toggle.textContent=TT(collapsed?'VIEW':'HIDE');
   toggle.setAttribute('aria-expanded',collapsed?'false':'true');
   body.setAttribute('aria-hidden',collapsed?'true':'false');
+  filter.textContent=TT(__npAchievementLockedOnly?'SHOW ALL':'LOCKED ONLY');
+  filter.setAttribute('aria-label',TT(__npAchievementLockedOnly?'Show all achievements':'Show locked achievements only'));
+  filter.setAttribute('aria-pressed',__npAchievementLockedOnly?'true':'false');
   toggle.onclick=()=>{panel.classList.toggle('collapsed');renderAchievementGallery();};
+  filter.onclick=()=>{__npAchievementLockedOnly=!__npAchievementLockedOnly;renderAchievementGallery();};
   if(collapsed)return;
-  const progressValues=ACHIEVE_LIST.map(__npAchievementProgress);
-  const renderKey=currentLang+':'+ACHIEVE_LIST.map(a=>achievements[a.id]===true?'1':'0').join('')+':'+progressValues.map(p=>p?p.current+'/'+p.target:'-').join(',');
-  if(body.dataset.renderKey===renderKey&&body.children.length===ACHIEVE_LIST.length)return;
+  const visible=__npAchievementLockedOnly?ACHIEVE_LIST.filter(a=>achievements[a.id]!==true):ACHIEVE_LIST;
+  const progressValues=visible.map(__npAchievementProgress);
+  const renderKey=currentLang+':'+(__npAchievementLockedOnly?'locked':'all')+':'+ACHIEVE_LIST.map(a=>achievements[a.id]===true?'1':'0').join('')+':'+progressValues.map(p=>p?p.current+'/'+p.target:'-').join(',');
+  if(body.dataset.renderKey===renderKey&&body.children.length===visible.length)return;
   body.textContent='';
-  for(let i=0;i<ACHIEVE_LIST.length;i++){
-    const a=ACHIEVE_LIST[i],earned=achievements[a.id]===true,row=document.createElement('div');
+  for(let i=0;i<visible.length;i++){
+    const a=visible[i],earned=achievements[a.id]===true,row=document.createElement('div');
     row.className='achievementRow'+(earned?' earned':'');row.dataset.achievementId=a.id;
     const copy=document.createElement('div'),name=document.createElement('strong'),desc=document.createElement('span');
     copy.className='achievementCopy';name.textContent=TT(a.name);desc.textContent=TT(a.desc);

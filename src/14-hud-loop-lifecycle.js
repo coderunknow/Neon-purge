@@ -893,8 +893,7 @@ function normalizePlayerAfterLoad(){
   if(!player)return;
   player.materials=player.materials||{bolt:0,screw:0,feather:0,crystal:0,chip:0};
   for(const id of Object.keys(MATERIALS||{})){if(!Number.isFinite(Number(player.materials[id])))player.materials[id]=0;}
-  if(Array.isArray(player.weaponsUsed))player.weaponsUsed=new Set(player.weaponsUsed);
-  else if(!(player.weaponsUsed instanceof Set))player.weaponsUsed=new Set(player.weaponsUsed||['gun']);
+  player.weaponsUsed=__npSanitizeWeaponsUsed(player.weaponsUsed,player);
   player.passives=player.passives||{};player.ultimates=player.ultimates||{};
   const defaults=[{name:'TIME FRACTURE',cd:24000,cost:MANA_COST.sk0},{name:'NOVA BURST',cd:30000,cost:MANA_COST.sk1},{name:'PHANTOM RUSH',cd:20000,cost:MANA_COST.sk2},{name:'ORBITAL SHIELD',cd:28000,cost:MANA_COST.sk3},{name:'PLASMA STORM',cd:35000,cost:MANA_COST.sk4}];
   const loaded=Array.isArray(player.skills)?player.skills:[];
@@ -1162,13 +1161,17 @@ function reloadProfileFromCrazyGamesData(){
         window.updateSettingsButtons&&window.updateSettingsButtons();
       }
       if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
+      if(__npHasShipClass(newSettings.shipClass)){
+        shipClass=newSettings.shipClass;
+        updateShipClassButtons();
+      }
     }
     shopOwned=__npSanitizeShopOwned(loadJSON(STORE.shop,shopOwned||{}));
     gold=loadNumber(STORE.gold,gold||0);
     highScore=loadNumber(STORE.highscore,highScore||0);
     if(typeof advBadges!=='undefined')advBadges=__npSanitizeAdventureBadges(loadJSON('np_adv_badges',advBadges||{mutated:0,sahara:0}));
     const ach=__npSanitizeAchievementFlags(loadJSON(STORE.achieve,achievements||{}));Object.assign(achievements,ach);renderAchievementGallery();
-    dailyContract=__npReadDailyContract();renderDailyContract();
+    dailyContract=__npReadDailyContractPreservingDirty();if(__npDailySaveDirty)__npQueueDailyContractSave();renderDailyContract();
     const savedRun=loadSavedRunSnapshot();__npSavedSnapshotCache=savedRun?__npCompactSaveMeta(savedRun):null;
     __npRunArchiveCache=null;renderRunArchive();
     updateHighscoreDisplay();updateContinueButton();if(player){updateHUD&&updateHUD();}
@@ -1238,7 +1241,7 @@ function clearAllGameData(){
   __doActualClearData();
   function __doActualClearData(){
   __npSuppressAutoSave=true; // chống pagehide/beforeunload ghi đè lại dữ liệu vừa xóa
-  clearTimeout(_profileSaveTimer);clearTimeout(__npDailySaveTimer);__npDailySaveTimer=0;
+  clearTimeout(_profileSaveTimer);clearTimeout(__npDailySaveTimer);__npDailySaveTimer=0;__npDailySaveDirty=false;__npDailySaveRetryCount=0;
   try{
     for(const key of Object.values(STORE)) __cgRemoveUserData(key);
     __cgRemoveUserData(__npRunSaveKey);

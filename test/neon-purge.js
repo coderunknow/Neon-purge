@@ -5523,10 +5523,61 @@ test('ship classes apply distinct stats and Continue restores its saved class', 
   }finally{win.close();}
 });
 
+test('validated cloud ship preferences update the menu without replacing a saved run class', () => {
+  const fixture=HARNESS.createWindow(BUNDLE,{desktop:true,settings:{shipClass:'scout'}});
+  try{
+    const boot=HARNESS.bootGame(fixture.win,BUNDLE,{desktop:true});
+    assert(!boot.thrown,'the cloud-preference fixture boots');
+    const qa=fixture.win.__npQA,cloud=new Map([['np_settings_v3',JSON.stringify({shipClass:'vanguard'})]]);
+    fixture.win.__PLATFORM__='crazygames';fixture.win.__cgSDKReady=true;
+    fixture.win.CrazyGames={SDK:{data:{getItem(key){return cloud.has(key)?cloud.get(key):null;},setItem(key,value){cloud.set(key,value);},removeItem(key){cloud.delete(key);}}}};
+    qa.reloadProfileFromCrazyGamesDataForTest();
+    assert(qa.getSettingsForTest().shipClass==='vanguard','validated cloud settings become the current next-run preference');
+    assert(fixture.win.document.querySelector('.shipClassCard[data-ship-class="vanguard"]').getAttribute('aria-pressed')==='true','the ship-class selector reflects the authoritative profile');
+    fixture.win.newGame({shipClass:'engineer'});
+    const snapshot=qa.snapshot();
+    assert(snapshot.player.shipClass==='engineer'&&qa.restoreRunSnapshot(snapshot),'a snapshot made with its own class restores successfully');
+    assert(qa.getPlayer().shipClass==='engineer'&&qa.getSettingsForTest().shipClass==='vanguard','snapshot restoration resumes its saved class without changing the next-run selection');
+    cloud.set('np_settings_v3',JSON.stringify({shipClass:'<invalid>'}));
+    qa.reloadProfileFromCrazyGamesDataForTest();
+    assert(qa.getSettingsForTest().shipClass==='vanguard','malformed cloud class values cannot replace the last validated preference');
+  }finally{fixture.dom.window.close();}
+});
+
 // ---------------------------------------------------------------------------
 // 159. Run sharing degrades gracefully across Web Share, clipboard, cancel,
 //      and a manual-copy fallback; summaries follow the selected language.
 // ---------------------------------------------------------------------------
+test('arsenal progress matches its minimum-weapon gate and filters unknown history', () => {
+  const starter=bootDesktop();
+  try{
+    const qa=starter.win.__npQA;
+    starter.win.newGame();
+    const p=qa.getPlayer();p.weaponsUsed=['gun','sword','teleport'];
+    starter.win.setWeapon('teleport');
+    assert(p.weaponsUsed.size===2&&!p.weaponsUsed.has('teleport'),'invalid weapon IDs are discarded from progress history');
+    const twoWeapon=qa.getAchievementProgressForTest('all_weapons');
+    assert(twoWeapon.current===2&&twoWeapon.target===3,'the starter pair cannot display a full bar while the three-weapon gate is locked');
+    assert(!qa.getAchievementsForTest().all_weapons,'using only starter weapons does not bypass the minimum arsenal gate');
+    p.rocketUnlocked=true;starter.win.setWeapon('rocket');
+    const threeWeapon=qa.getAchievementProgressForTest('all_weapons');
+    assert(threeWeapon.current===3&&threeWeapon.target===3&&qa.getAchievementsForTest().all_weapons===true,'using all three available weapons completes and awards the achievement');
+  }finally{starter.win.close();}
+
+  const full=bootDesktop();
+  try{
+    const qa=full.win.__npQA;
+    full.win.newGame();
+    const p=qa.getPlayer();p.rocketUnlocked=true;p.railUnlocked=true;
+    full.win.setWeapon('sword');full.win.setWeapon('rocket');
+    const threeOfFour=qa.getAchievementProgressForTest('all_weapons');
+    assert(threeOfFour.current===3&&threeOfFour.target===4&&!qa.getAchievementsForTest().all_weapons,'four-weapon progress remains incomplete until the railgun is used');
+    full.win.setWeapon('rail');
+    const fourWeapon=qa.getAchievementProgressForTest('all_weapons');
+    assert(fourWeapon.current===4&&fourWeapon.target===4&&qa.getAchievementsForTest().all_weapons===true,'using all four weapons completes the expanded-arsenal case');
+  }finally{full.win.close();}
+});
+
 test('share-best-run supports native share, clipboard and manual copy', () => {
   const {win,doc}=bootDesktop();
   try{
@@ -5553,7 +5604,7 @@ test('share-best-run supports native share, clipboard and manual copy', () => {
     Object.defineProperty(win.navigator,'share',{configurable:true,value:undefined});
     Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:{writeText:text=>{copied=text;return new Promise(()=>{});}}});
     win.shareBestRun();
-    assert(copied.includes('ĐIỂM: 31415')&&copied.includes('CỔ ĐIỂN · LÀN SÓNG 8')&&copied.includes('LỚP TÀU: TRINH SÁT'),'clipboard receives a localized Vietnamese summary');
+    assert(copied.includes('ĐIỂM: 31415')&&copied.includes('CỔ ĐIỂN · LÀN SÓNG 8')&&copied.includes('ĐỘ KHÓ: KHÓ')&&copied.includes('LỚP TÀU: TRINH SÁT'),'clipboard localizes score, mode, difficulty, ship and archived run data');
     assert(doc.getElementById('runShareFallback').getAttribute('aria-label')==='Tóm tắt lượt chơi để sao chép','manual-copy control has a localized accessible name');
 
     Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:undefined});
@@ -5641,6 +5692,64 @@ test('daily contracts persist UTC progress, completion and consecutive-day miles
     const saved=JSON.parse(raw);
     assert(saved.date===contract.date&&saved.id===contract.id&&saved.progress===contract.target&&saved.completed===true,'complete state is stored under a versioned daily key');
 
+    // A rejected completion write has no later progress event to enqueue another save;
+    // bounded backoff and pagehide must both retry the dirty state.
+    const retryEnv=HARNESS.createWindow(BUNDLE,{desktop:true});
+    try{
+      const retryBoot=HARNESS.bootGame(retryEnv.win,BUNDLE,{desktop:true});
+      assert(!retryBoot.thrown,'the isolated storage-retry fixture boots');
+      const retryQA=retryEnv.win.__npQA,retryContract=retryQA.getDailyContractForTest();
+      retryQA.resetDailyContractForTest();retryQA.setDailyContractForTest(retryContract.target-1,[]);
+      const storageProto=Object.getPrototypeOf(retryEnv.win.localStorage),originalSetItem=storageProto.setItem;
+      const originalSetTimeout=retryEnv.win.setTimeout.bind(retryEnv.win),originalClearTimeout=retryEnv.win.clearTimeout.bind(retryEnv.win),retryTimers=[];
+      let nextTimerId=90000,dailyWrites=0,failDailyWrites=2;
+      storageProto.setItem=function(key,value){if(key==='np_daily_contract_v1'){dailyWrites++;if(failDailyWrites>0){failDailyWrites--;throw new Error('simulated storage failure');}}return originalSetItem.call(this,key,value);};
+      retryEnv.win.setTimeout=function(callback,delay,...args){
+        if([500,1000,2000,4000,8000,16000,30000].includes(delay)){const timer={id:++nextTimerId,delay,callback:()=>callback(...args),cancelled:false};retryTimers.push(timer);return timer.id;}
+        return originalSetTimeout(callback,delay,...args);
+      };
+      retryEnv.win.clearTimeout=function(id){const timer=retryTimers.find(t=>t.id===id);if(timer)timer.cancelled=true;else originalClearTimeout(id);};
+      try{
+        retryQA.trackDailyContractForTest(retryContract.metric,retryContract.target);
+        assert(retryQA.getDailyContractForTest().complete&&retryQA.getDailySaveDirtyForTest(),'failed completion remains marked dirty');
+        assert(dailyWrites===1,'completion attempted its immediate write once');
+        const firstRetry=retryTimers.find(t=>!t.cancelled&&t.delay===500);
+        assert(firstRetry,'the failed write schedules a bounded-backoff retry');
+        firstRetry.cancelled=true;firstRetry.callback();
+        assert(dailyWrites===2&&retryQA.getDailySaveDirtyForTest(),'the first automatic retry retains dirty state when storage still fails');
+        assert(retryTimers.some(t=>!t.cancelled&&t.delay===1000),'subsequent failures back off rather than spin');
+        retryEnv.win.dispatchEvent(new retryEnv.win.Event('pagehide'));
+        assert(dailyWrites===3&&!retryQA.getDailySaveDirtyForTest(),'pagehide retries immediately and clears dirty state only after success');
+        const retrySaved=JSON.parse(retryEnv.win.localStorage.getItem('np_daily_contract_v1'));
+        assert(retrySaved.completed===true&&retrySaved.progress===retryContract.target,'pagehide retry preserves the completed contract');
+      }finally{
+        storageProto.setItem=originalSetItem;retryEnv.win.setTimeout=originalSetTimeout;retryEnv.win.clearTimeout=originalClearTimeout;
+      }
+    }finally{retryEnv.dom.window.close();}
+
+    // If a failed completion crosses UTC midnight before it can be retried, carry the
+    // completed date into the next day's save instead of losing the streak entry.
+    const rolloverEnv=HARNESS.createWindow(BUNDLE,{desktop:true});
+    try{
+      const rolloverBoot=HARNESS.bootGame(rolloverEnv.win,BUNDLE,{desktop:true});
+      assert(!rolloverBoot.thrown,'the isolated rollover fixture boots');
+      const rolloverQA=rolloverEnv.win.__npQA,oldDay=rolloverQA.getDailyContractForTest();
+      rolloverQA.resetDailyContractForTest();rolloverQA.setDailyContractForTest(oldDay.target-1,[]);
+      const storageProto=Object.getPrototypeOf(rolloverEnv.win.localStorage),originalSetItem=storageProto.setItem;
+      let failDailyWrite=true;
+      storageProto.setItem=function(key,value){if(key==='np_daily_contract_v1'&&failDailyWrite){failDailyWrite=false;throw new Error('simulated storage failure');}return originalSetItem.call(this,key,value);};
+      try{
+        rolloverQA.trackDailyContractForTest(oldDay.metric,oldDay.target);
+        const nextTimestamp=Date.parse(oldDay.date+'T00:00:00.000Z')+86400001;
+        assert(rolloverQA.refreshDailyContractDateForTest(nextTimestamp),'a simulated UTC rollover refreshes the daily objective');
+        const next=rolloverQA.getDailyContractForTest(),nextDate=new Date(nextTimestamp).toISOString().slice(0,10);
+        assert(next.date===nextDate&&!next.complete&&next.completedDates.includes(oldDay.date),'dirty completion history survives the UTC rollover without completing the new objective');
+        rolloverEnv.win.dispatchEvent(new rolloverEnv.win.Event('pagehide'));
+        const savedNext=JSON.parse(rolloverEnv.win.localStorage.getItem('np_daily_contract_v1'));
+        assert(savedNext.date===nextDate&&savedNext.completedDates.includes(oldDay.date),'the rollover retry persists the previous completed UTC date');
+      }finally{storageProto.setItem=originalSetItem;}
+    }finally{rolloverEnv.dom.window.close();}
+
     const reloaded=HARNESS.createWindow(BUNDLE,{desktop:true});
     try{
       reloaded.win.localStorage.setItem('np_daily_contract_v1',raw);
@@ -5699,6 +5808,13 @@ test('achievement gallery sanitizes stored flags and exposes earned/locked state
     toggle.click();
     assert(!panel.classList.contains('collapsed')&&toggle.getAttribute('aria-expanded')==='true'&&doc.getElementById('achievementBody').getAttribute('aria-hidden')==='false','button opens the gallery and updates its accessible state');
     assert(qa.renderAchievementGalleryForTest()===19,'expanding the gallery renders every catalog entry');
+    const filter=doc.getElementById('achievementFilterToggle');
+    assert(filter.getAttribute('aria-pressed')==='false'&&filter.getAttribute('aria-label')==='Show locked achievements only','the progression filter exposes an accessible inactive state');
+    filter.click();
+    assert(filter.getAttribute('aria-pressed')==='true'&&filter.textContent==='SHOW ALL','filter state and next action are announced accessibly');
+    assert(qa.renderAchievementGalleryForTest()===18&&!doc.querySelector('#achievementBody [data-achievement-id="first_strike"]')&&doc.querySelector('#achievementBody [data-achievement-id="wave5"]'),'the locked-only view hides earned rows without dropping locked goals');
+    filter.click();
+    assert(qa.renderAchievementGalleryForTest()===19&&doc.querySelector('#achievementBody [data-achievement-id="first_strike"]'),'show-all restores the complete achievement gallery');
     assert(doc.querySelector('#achievementBody [data-achievement-id="first_strike"]').classList.contains('earned'),'earned entries are visually distinguished');
     assert(doc.querySelector('#achievementBody [data-achievement-id="wave5"] .achievementStatus').textContent==='LOCKED','locked entries have an explicit status');
     qa.setScoreForTest(4250);
@@ -5714,6 +5830,7 @@ test('achievement gallery sanitizes stored flags and exposes earned/locked state
     assert(scoreBar.firstElementChild.style.width==='85%','achievement bar visually matches its exact progress');
     win.document.getElementById('langToggle').click();
     assert(doc.getElementById('achievementTitle').textContent.startsWith('THÀNH TỰU'),'gallery labels localize with the game language');
+    assert(filter.textContent==='CHỈ XEM CHƯA MỞ'&&filter.getAttribute('aria-label')==='Chỉ xem thành tựu chưa mở','the progression filter localizes both visible text and its accessible name');
     assert(doc.querySelector('#achievementBody [data-achievement-id="score5000"] .achievementProgress').getAttribute('aria-label')==='ĐIỂM CAO TIẾN ĐỘ','progress-bar accessible names follow the selected language');
     assert(doc.querySelector('#achievementBody [data-achievement-id="first_strike"] .achievementCopy span').textContent==='Hạ gục mục tiêu đầu tiên','achievement descriptions are translated and inserted as text');
     assert(!/<img|onerror|<script/i.test(doc.getElementById('achievementBody').innerHTML),'gallery content cannot inject stored markup');
