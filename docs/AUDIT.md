@@ -794,7 +794,8 @@ fixed in the current working changes:
   runs are rejected before benchmark processes start. The report runner,
   behavior gate, canvas probe, and boot microbenchmark reject unknown/missing
   options and invalid/non-finite run counts before their measurement loops or
-  subprocesses.
+  subprocesses. Removed the gate's formerly accepted but ineffective `--json`
+  switch; its child report output remains an internal file used by the gate.
 - Provenance is emitted only when the exact measured `index.html` bytes match
   the named git revision; aliases and abbreviated hashes are normalized to the
   full commit SHA. An external file cannot inherit the harness checkout's `HEAD`;

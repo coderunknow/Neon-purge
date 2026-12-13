@@ -37,7 +37,7 @@ const MIN_IMPROVEMENT = {
 };
 
 function parseArgs(argv) {
-  const args = { repeat: 2, update: false, json: false };
+  const args = { repeat: 2, update: false };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--repeat') {
@@ -46,7 +46,6 @@ function parseArgs(argv) {
       if (!value || !Number.isSafeInteger(repeat) || repeat <= 0) throw new Error('--repeat requires a positive safe integer');
       args.repeat = repeat;
     } else if (a === '--update') args.update = true;
-    else if (a === '--json') args.json = true;
     else throw new Error(`unknown option: ${a}`);
   }
   return args;
