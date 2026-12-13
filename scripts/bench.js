@@ -38,17 +38,25 @@ function parseArgs(argv) {
       i++;
       return value;
     };
-    if (a === '--repeat') args.repeat = Math.max(1, Number(next(true)) || 3);
+    const positiveInteger = (value) => {
+      const number = Number(value);
+      if (!Number.isSafeInteger(number) || number <= 0) throw new Error(`${a} requires a positive integer`);
+      return number;
+    };
+    if (a === '--repeat') args.repeat = positiveInteger(next(true));
     else if (a === '--target') args.target = next();
     else if (a === '--json') args.json = next();
     else if (a === '--ab') { args.ab = [next(), next()]; }
     else if (a === '--commit') args.commit = next();
     else if (a === '--baseline-commit') args.baselineCommit = next();
-    else if (a === '--seed') args.seed = Number(next(true));
+    else if (a === '--seed') {
+      args.seed = Number(next(true));
+      if (!Number.isSafeInteger(args.seed)) throw new Error(`${a} requires a safe integer`);
+    }
     else if (a === '--no-dom-churn') args.domChurn = false;
-    else if (a === '--menu-frames') args.menuFrames = Number(next(true)) || 300;
-    else if (a === '--combat-frames') args.combatFrames = Number(next(true)) || 600;
-    else if (a === '--cycles') args.cycles = Number(next(true)) || 15;
+    else if (a === '--menu-frames') args.menuFrames = positiveInteger(next(true));
+    else if (a === '--combat-frames') args.combatFrames = positiveInteger(next(true));
+    else if (a === '--cycles') args.cycles = positiveInteger(next(true));
     else if (a === '--help' || a === '-h') args.help = true;
     else if (!a.startsWith('-') && !args.target) args.target = a;
   }

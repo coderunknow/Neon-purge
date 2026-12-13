@@ -788,7 +788,10 @@ in `55c846f`. The remaining four benchmark-tooling issues were valid and are
 fixed in the current working changes:
 
 - Missing or option-shaped values for any value-taking `scripts/bench.js` flag
-  now fail during parsing instead of consuming the next option as a value.
+  now fail during parsing instead of consuming the next option as a value. Repeat,
+  frame, and cycle counts must be positive safe integers; seeds must be safe
+  integers, so `Infinity`, `NaN`, fractional counts, and accidental zero-work
+  runs are rejected before benchmark processes start.
 - Provenance is emitted only when the exact measured `index.html` bytes match
   the named git revision; aliases and abbreviated hashes are normalized to the
   full commit SHA. An external file cannot inherit the harness checkout's `HEAD`;

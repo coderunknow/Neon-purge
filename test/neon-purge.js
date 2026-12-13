@@ -1424,8 +1424,20 @@ test('benchmark measurement completes and returns metrics', () => {
   let rejectedMissingSeed=false;
   try { parseArgs(['node', 'scripts/bench.js', '--seed', '--json', 'out.json']); } catch (error) { rejectedMissingSeed=/--seed requires a value/.test(error.message); }
   assert(rejectedMissingSeed, 'an option-shaped numeric value is rejected instead of consuming a later flag');
+  for (const [flag, value] of [['--repeat','Infinity'],['--repeat','0'],['--menu-frames','1.5'],['--combat-frames','-2'],['--cycles','NaN']]) {
+    let rejected=false;
+    try { parseArgs(['node','scripts/bench.js',flag,value]); } catch (error) { rejected=error.message.includes('requires a positive integer'); }
+    assert(rejected, `${flag} rejects non-positive, fractional, or non-finite counts (${value})`);
+  }
+  for (const value of ['Infinity','NaN','1.5']) {
+    let rejected=false;
+    try { parseArgs(['node','scripts/bench.js','--seed',value]); } catch (error) { rejected=/--seed requires a safe integer/.test(error.message); }
+    assert(rejected, `--seed rejects non-integer or non-finite values (${value})`);
+  }
   const cliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--baseline-commit','--json','/tmp/should-not-exist.json'],{cwd:REPO,encoding:'utf8'});
   assert(cliFailure.status!==0&&/BENCH FAILED: --baseline-commit requires a value/.test(cliFailure.stderr)&&!cliFailure.stderr.includes(' at '), 'CLI reports malformed arguments without a stack trace');
+  const nonFiniteCliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--repeat','Infinity'],{cwd:REPO,encoding:'utf8'});
+  assert(nonFiniteCliFailure.status!==0&&/BENCH FAILED: --repeat requires a positive integer/.test(nonFiniteCliFailure.stderr)&&!nonFiniteCliFailure.stderr.includes(' at '), 'CLI rejects non-finite run counts cleanly before starting measurements');
   const head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], {cwd:REPO, encoding:'utf8'}).trim();
   const headBundle=require('child_process').execFileSync('git', ['show', 'HEAD:index.html'], {cwd:REPO});
   const headHash=require('crypto').createHash('sha256').update(headBundle).digest('hex');
