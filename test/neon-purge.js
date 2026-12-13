@@ -1416,8 +1416,8 @@ test('benchmark measurement completes and returns metrics', () => {
   const benchSource=fs.readFileSync(path.join(REPO,'scripts','bench.js'),'utf8');
   assert(/--baseline-commit/.test(benchSource)&&/baseline commit \$\{report\.baselineCommit/.test(benchSource), 'A/B reports identify baseline and candidate commits independently');
   const { parseArgs, sourceCommit } = require('../scripts/bench');
-  const parsed = parseArgs(['node', 'scripts/bench.js', '--baseline-commit', 'base-sha', '--json', 'out.json', '--seed', '-42']);
-  assert(parsed.baselineCommit==='base-sha'&&parsed.json==='out.json'&&parsed.seed===-42, 'baseline commit parsing leaves following options intact and preserves negative numeric values');
+  const parsed = parseArgs(['node', 'scripts/bench.js', '--ab', 'base.html', 'candidate.html', '--baseline-commit', 'base-sha', '--json', 'out.json', '--seed', '-42']);
+  assert(parsed.ab[0]==='base.html'&&parsed.ab[1]==='candidate.html'&&parsed.baselineCommit==='base-sha'&&parsed.json==='out.json'&&parsed.seed===-42, 'A/B provenance parsing leaves following options intact and preserves negative numeric values');
   let rejectedMissingCommit=false;
   try { parseArgs(['node', 'scripts/bench.js', '--baseline-commit', '--json', 'out.json']); } catch (error) { rejectedMissingCommit=/--baseline-commit requires a value/.test(error.message); }
   assert(rejectedMissingCommit, 'an absent or option-shaped baseline commit is rejected');
@@ -1437,6 +1437,15 @@ test('benchmark measurement completes and returns metrics', () => {
   let rejectedUnknownOption=false;
   try { parseArgs(['node','scripts/bench.js','--repet','30']); } catch (error) { rejectedUnknownOption=/unknown option.*--repet/.test(error.message); }
   assert(rejectedUnknownOption, 'unknown options are rejected instead of silently running defaults');
+  for (const argv of [
+    ['node','scripts/bench.js','--ab','base.html','candidate.html','--target','index.html'],
+    ['node','scripts/bench.js','--target','index.html','--baseline-commit','abc'],
+    ['node','scripts/bench.js','--ab','base.html','candidate.html','--ab','other.html','next.html'],
+  ]) {
+    let rejected=false;
+    try { parseArgs(argv); } catch (_) { rejected=true; }
+    assert(rejected, `conflicting benchmark modes are rejected (${argv.slice(2).join(' ')})`);
+  }
   const cliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--baseline-commit','--json','/tmp/should-not-exist.json'],{cwd:REPO,encoding:'utf8'});
   assert(cliFailure.status!==0&&/BENCH FAILED: --baseline-commit requires a value/.test(cliFailure.stderr)&&!cliFailure.stderr.includes(' at '), 'CLI reports malformed arguments without a stack trace');
   const nonFiniteCliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--repeat','Infinity'],{cwd:REPO,encoding:'utf8'});

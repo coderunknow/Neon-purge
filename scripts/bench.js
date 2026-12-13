@@ -46,7 +46,10 @@ function parseArgs(argv) {
     if (a === '--repeat') args.repeat = positiveInteger(next(true));
     else if (a === '--target') args.target = next();
     else if (a === '--json') args.json = next();
-    else if (a === '--ab') { args.ab = [next(), next()]; }
+    else if (a === '--ab') {
+      if (args.ab) throw new Error('--ab may be specified only once');
+      args.ab = [next(), next()];
+    }
     else if (a === '--commit') args.commit = next();
     else if (a === '--baseline-commit') args.baselineCommit = next();
     else if (a === '--seed') {
@@ -62,6 +65,8 @@ function parseArgs(argv) {
     else if (!a.startsWith('-') && !args.target) args.target = a;
     else throw new Error(`unknown option or unexpected argument: ${a}`);
   }
+  if (args.ab && args.target) throw new Error('--ab cannot be combined with --target');
+  if (args.baselineCommit && !args.ab) throw new Error('--baseline-commit requires --ab');
   return args;
 }
 

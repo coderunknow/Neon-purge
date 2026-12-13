@@ -791,10 +791,11 @@ fixed in the current working changes:
   now fail during parsing instead of consuming the next option as a value. Repeat,
   frame, and cycle counts must be positive safe integers; seeds must be safe
   integers, so `Infinity`, `NaN`, fractional counts, and accidental zero-work
-  runs are rejected before benchmark processes start. The report runner,
-  behavior gate, canvas probe, and boot microbenchmark reject unknown/missing
-  options and invalid/non-finite run counts before their measurement loops or
-  subprocesses. Removed the gate's formerly accepted but ineffective `--json`
+  runs are rejected before benchmark processes start. A/B mode rejects mixed
+  target flags, duplicate arms, and baseline provenance without an A/B run. The
+  report runner, behavior gate, canvas probe, and boot microbenchmark reject
+  unknown/missing options and invalid/non-finite run counts before their
+  measurement loops or subprocesses. Removed the gate's formerly accepted but ineffective `--json`
   switch; its child report output remains an internal file used by the gate.
 - Provenance is emitted only when the exact measured `index.html` bytes match
   the named git revision; aliases and abbreviated hashes are normalized to the
