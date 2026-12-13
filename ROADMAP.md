@@ -1,9 +1,11 @@
 ## Product
 
 - [x] v1.0.0 release: single-file HTML5 runtime, Vercel production hosting; optional GitHub Pages workflow is disabled by owner decision
-- [x] v1.2.0 candidate features: six UTC-rotated daily contracts with persistent progress/streaks, three milestone achievements, and the localized accessible 19-entry gallery
-- [x] Automated test suite: 164/164 passing (jsdom+Node, `npm test`) + minified production-artifact suite + structural smoke and DOM-churn budgets
-- [x] Playwright E2E against the production build (desktop + mobile/tablet viewports)
+- [x] v1.2.0 features: six UTC-rotated daily contracts with persistent progress/streaks, three milestone achievements, and the localized accessible 19-entry gallery
+- [x] v1.2.1 audit candidate: malformed shop/badge/artifact save recovery, UTC daily-reset countdown, and accessible achievement progress bars
+- [x] v1.2.1 local CI: 167 source + 167 minified-artifact checks, stress/perf/canvas/build gates; `npm audit` reports zero vulnerabilities
+- [x] Candidate E2E: 30/30 desktop Chromium + Mobile Chrome project executions passed in the sandbox
+- [ ] Candidate E2E: Firefox, WebKit, Mobile Safari and iPad projects pending GitHub Actions; physical devices remain NOT RUN
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
 - [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled
 - [x] HUD panel dedup: one interaction = one panel action

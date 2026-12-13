@@ -202,18 +202,31 @@ const ARTIFACTS_DATA = {
   sahara: { id: 'sahara', nm: 'SAHARA EYE', ds: '+15% Movement Speed', buff: p => { p.speed *= 1.15; } }
 };
 
+function __npSanitizeUnlockedArtifacts(raw){
+  if(!Array.isArray(raw))return[];
+  const ids=Object.keys(ARTIFACTS_DATA),unlocked=[];
+  // A valid profile has at most two IDs; cap the scan so a corrupt oversized array cannot stall run creation.
+  for(let i=0;i<Math.min(raw.length,256)&&unlocked.length<ids.length;i++){
+    const id=raw[i];
+    if(typeof id==='string'&&Object.prototype.hasOwnProperty.call(ARTIFACTS_DATA,id)&&!unlocked.includes(id))unlocked.push(id);
+  }
+  return unlocked;
+}
 function getUnlockedArtifacts(){
-  return loadJSON('np_artifacts', []);
+  return __npSanitizeUnlockedArtifacts(loadJSON('np_artifacts', []));
 }
 
 function unlockArtifact(mapId){
+  const art=Object.prototype.hasOwnProperty.call(ARTIFACTS_DATA,mapId)?ARTIFACTS_DATA[mapId]:null;
+  if(!art)return false;
   const unlocked = getUnlockedArtifacts();
   if(!unlocked.includes(mapId)){
     unlocked.push(mapId);
     saveJSON('np_artifacts', unlocked);
-    const art = ARTIFACTS_DATA[mapId];
-    if(art) showBanner(`UNLOCK ARTIFACT: ${art.nm} ${art.ds}`, '#ffd000');
+    showBanner(`UNLOCK ARTIFACT: ${art.nm} ${art.ds}`, '#ffd000');
+    return true;
   }
+  return false;
 }
 
 function applyArtifacts(){

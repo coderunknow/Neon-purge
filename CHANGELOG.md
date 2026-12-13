@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v1.2.1] — 2026-12-13
+
+### Added
+- The menu's daily contract panel now shows a localized countdown to the next UTC reset and refreshes on minute boundaries, UTC rollover, and tab return.
+- The achievement gallery shows bounded, accessible progress bars for active-run milestones and daily objectives; achievement titles and progress labels are localized in English and Vietnamese.
+
+### Fixed
+- Malformed `np_shopOwned_v3`, `np_adv_badges`, and `np_artifacts` values now recover without boot errors. Shop levels are allowlisted/clamped, artifact IDs are deduplicated/whitelisted, Adventure badge counters are normalized and capped at 100 per map, and speed/dodge plus current HP are normalized after persistent bonuses.
+
 ## [v1.2.0] — 2026-12-13
 
 ### Added

@@ -162,6 +162,7 @@ test.describe('menu + boot', () => {
     await page.goto('/');
     await expect(page.locator('#dailyContractPanel')).toBeVisible();
     await expect(page.locator('#dailyContractDate')).toHaveText(`UTC · ${new Date().toISOString().slice(0, 10)}`);
+    await expect(page.locator('#dailyContractCountdown')).toHaveText(/^RESET IN · \d{2}h \d{2}m$/);
     await expect(page.getByRole('progressbar', { name: 'Daily contract progress' })).toHaveAttribute('aria-valuemax', /^\d+$/);
     const panel = page.locator('#achievementPanel');
     const toggle = page.locator('#achievementToggle');
@@ -173,12 +174,17 @@ test.describe('menu + boot', () => {
     await expect(page.locator('#achievementBody')).toHaveAttribute('aria-hidden', 'false');
     await expect(page.locator('#achievementBody .achievementRow')).toHaveCount(19);
     await expect(page.locator('#achievementBody .achievementStatus').first()).toHaveText(/LOCKED|UNLOCKED/);
+    const waveProgress=page.locator('#achievementBody [data-achievement-id="wave5"] .achievementProgress');
+    await expect(waveProgress).toHaveAttribute('aria-valuemax','5');
+    await expect(waveProgress).toHaveAttribute('aria-valuenow','1');
 
     await page.locator('#menuSettingsBtn').click();
     await expect(page.locator('#settings')).toHaveClass(/show/);
     await page.locator('#langToggle').click();
     await expect(page.locator('#achievementTitle')).toContainText('THÀNH TỰU');
-    await expect(page.locator('#achievementBody [data-achievement-id="first_strike"] .achievementCopy span')).toHaveText('Hạ gục mục tiêu đầu tiên');
+    await expect(page.locator('#dailyContractCountdown')).toContainText('LÀM MỚI SAU');
+    await expect(waveProgress).toHaveAttribute('aria-label','NGƯỜI SỐNG SÓT TIẾN ĐỘ');
+    await expect(page.locator('#achievementBody [data-achievement-id="first_strike"] .achievementCopy > strong + span')).toHaveText('Hạ gục mục tiêu đầu tiên');
     expect(errors).toEqual([]);
   });
 

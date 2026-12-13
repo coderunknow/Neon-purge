@@ -5615,6 +5615,11 @@ test('daily contracts persist UTC progress, completion and consecutive-day miles
     assert(/^\d{4}-\d{2}-\d{2}$/.test(contract.date),'contract uses an ISO UTC date');
     assert(contract.date===new Date().toISOString().slice(0,10),'contract resets on UTC rather than local midnight');
     assert(contract.target>0&&['kills','gold','score','wave','combo','bosses'].includes(contract.metric),'daily contract has a supported objective and positive target');
+    assert(qa.dailyResetCountdownForTest(Date.UTC(2026,11,13,23,0,0))==='01h 00m','countdown rounds up and formats hours before UTC reset');
+    assert(qa.dailyResetCountdownForTest(Date.UTC(2026,11,13,23,59,30))==='00h 01m','countdown keeps the final partial minute visible');
+    assert(qa.dailyResetCountdownForTest(Date.UTC(2026,11,13,0,0,0))==='24h 00m','countdown rolls forward to the next UTC midnight');
+    assert(qa.dailyResetCountdownForTest(1e308)==='--h --m'&&qa.dailyResetCountdownForTest(8640000000000000)==='--h --m','invalid date magnitudes do not create a malformed countdown');
+    assert(/^RESET IN · \d{2}h \d{2}m$/.test(doc.getElementById('dailyContractCountdown').textContent),'menu announces the next UTC refresh');
     const sameDate=qa.dailyContractForDateForTest(contract.date);
     assert(sameDate&&sameDate.id===contract.id,'the objective is deterministic for every load on the same UTC day');
     assert(doc.getElementById('dailyContractPanel')&&doc.getElementById('dailyContractTitle').textContent===contract.title,'daily objective is visible on the menu');
@@ -5696,8 +5701,20 @@ test('achievement gallery sanitizes stored flags and exposes earned/locked state
     assert(qa.renderAchievementGalleryForTest()===19,'expanding the gallery renders every catalog entry');
     assert(doc.querySelector('#achievementBody [data-achievement-id="first_strike"]').classList.contains('earned'),'earned entries are visually distinguished');
     assert(doc.querySelector('#achievementBody [data-achievement-id="wave5"] .achievementStatus').textContent==='LOCKED','locked entries have an explicit status');
+    qa.setScoreForTest(4250);
+    const scoreProgress=qa.getAchievementProgressForTest('score5000');
+    assert(scoreProgress.current===4250&&scoreProgress.target===5000,'score achievement exposes the current run progress');
+    const daily=qa.getDailyContractForTest(),dailyValue=Math.floor(daily.target/2);
+    qa.setDailyContractForTest(dailyValue,[]);
+    const dailyProgress=qa.getAchievementProgressForTest('daily_contract');
+    assert(dailyProgress.current===dailyValue&&dailyProgress.target===daily.target,'daily achievement follows the active contract target');
+    qa.renderAchievementGalleryForTest();
+    const scoreBar=doc.querySelector('#achievementBody [data-achievement-id="score5000"] .achievementProgress');
+    assert(scoreBar.getAttribute('aria-valuenow')==='4250'&&scoreBar.getAttribute('aria-valuemax')==='5000','achievement bar exposes bounded numeric values');
+    assert(scoreBar.firstElementChild.style.width==='85%','achievement bar visually matches its exact progress');
     win.document.getElementById('langToggle').click();
     assert(doc.getElementById('achievementTitle').textContent.startsWith('THÀNH TỰU'),'gallery labels localize with the game language');
+    assert(doc.querySelector('#achievementBody [data-achievement-id="score5000"] .achievementProgress').getAttribute('aria-label')==='ĐIỂM CAO TIẾN ĐỘ','progress-bar accessible names follow the selected language');
     assert(doc.querySelector('#achievementBody [data-achievement-id="first_strike"] .achievementCopy span').textContent==='Hạ gục mục tiêu đầu tiên','achievement descriptions are translated and inserted as text');
     assert(!/<img|onerror|<script/i.test(doc.getElementById('achievementBody').innerHTML),'gallery content cannot inject stored markup');
     toggle.click();
@@ -5716,6 +5733,57 @@ test('corrupt daily data and hostile achievement saves do not break boot or unlo
     const daily=qa.getDailyContractForTest(),achievements=qa.getAchievementsForTest();
     assert(daily.date===new Date().toISOString().slice(0,10)&&daily.progress===0&&!daily.complete,'corrupt daily data safely initializes a fresh UTC contract');
     assert(Object.keys(achievements).length===0,'prototype and unknown achievement keys cannot pre-unlock progress');
+  }finally{harness.dom.window.close();}
+});
+
+test('null shop, badge and artifact roots recover to safe defaults', () => {
+  const harness=HARNESS.createWindow(BUNDLE,{desktop:true});
+  try{
+    for(const [key,value] of [['np_shopOwned_v3','null'],['np_adv_badges','null'],['np_artifacts','null']])harness.win.localStorage.setItem(key,value);
+    const result=HARNESS.bootGame(harness.win,BUNDLE,{desktop:true});
+    assert(!result.thrown&&result.errs.length===0,'null JSON roots do not interrupt game boot');
+    harness.win.newGame();
+    const p=harness.win.__npQA.getPlayer();
+    assert(p&&Number.isFinite(p.maxHp)&&Number.isFinite(p.dmg)&&Number.isFinite(p.speed),'a fresh run receives finite default stats');
+    harness.win.renderShop();
+    assert(harness.win.document.getElementById('shopGrid').children.length>0,'shop remains usable with a reset invalid profile object');
+  }finally{harness.dom.window.close();}
+});
+
+test('hostile shop levels and adventure badge counts are bounded before stat application', () => {
+  const harness=HARNESS.createWindow(BUNDLE,{desktop:true});
+  try{
+    harness.win.localStorage.setItem('np_shopOwned_v3',JSON.stringify({hp_boost:1e308,speed_boost:1e308,unknown_upgrade:999}));
+    harness.win.localStorage.setItem('np_adv_badges',JSON.stringify({mutated:1e308,sahara:1e308}));
+    const result=HARNESS.bootGame(harness.win,BUNDLE,{desktop:true});
+    assert(!result.thrown&&result.errs.length===0,'finite but hostile progression values do not throw during boot');
+    harness.win.newGame();
+    const p=harness.win.__npQA.getPlayer();
+    assert(Number.isFinite(p.maxHp)&&p.maxHp<=10000&&Number.isFinite(p.dmg)&&p.dmg<1000,'badge stacks and shop levels keep health and damage finite');
+    assert(p.speed<=8&&p.dodge<=0.85,'persistent speed/dodge effects honor the existing stat caps');
+    harness.win.renderShop();
+    const shopText=harness.win.document.getElementById('shopGrid').textContent;
+    assert(shopText.includes('LVL 5/5')&&!/1e\+308|Infinity/.test(shopText),'shop displays capped integer levels instead of tampered magnitudes');
+    harness.win.__npQA.winAdventureModeForTest();
+    const saved=JSON.parse(harness.win.localStorage.getItem('np_adv_badges'));
+    assert(saved.mutated===100&&saved.sahara===100,'new wins preserve the documented 100-stack ceiling');
+  }finally{harness.dom.window.close();}
+});
+
+test('artifact saves allow only unique known unlocks before applying permanent buffs', () => {
+  const harness=HARNESS.createWindow(BUNDLE,{desktop:true});
+  try{
+    const result=HARNESS.bootGame(harness.win,BUNDLE,{desktop:true});
+    assert(!result.thrown,'clean profile boots');
+    harness.win.newGame();
+    const base=harness.win.__npQA.getPlayer(),baseHp=base.maxHp,baseSpeed=base.speed;
+    harness.win.localStorage.setItem('np_artifacts',JSON.stringify([{toString:1},{valueOf:2},'mutated','sahara',...Array(1000).fill('mutated'),'unknown']));
+    harness.win.newGame();
+    const p=harness.win.__npQA.getPlayer();
+    assert(p.maxHp===baseHp*1.15&&p.speed===baseSpeed*1.15,'each valid artifact applies exactly once despite duplicate IDs');
+    assert(Number.isFinite(p.maxHp)&&p.speed<=8,'malformed artifact arrays cannot overflow or exceed the speed cap');
+    let victoryError=null;try{harness.win.__npQA.winAdventureModeForTest();}catch(e){victoryError=e;}
+    assert(!victoryError,'non-string artifact entries cannot crash victory reward processing');
   }finally{harness.dom.window.close();}
 });
 

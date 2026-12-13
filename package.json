@@ -1,6 +1,6 @@
 {
   "name": "neon-purge",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "NEON PURGE — fast-paced neon arena shooter (single-file HTML5 runtime)",
   "scripts": {

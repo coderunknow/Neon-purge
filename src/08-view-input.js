@@ -42,7 +42,7 @@ function newGame(opts){
   formWipe=null;
   comboState.count=0;comboState.timer=0;comboState.flash=0;comboState.display=0;comboState.shownBanners.clear();resetDpsWindow();screenFlash.alpha=0;resetInput&&resetInput();updateComboUI();
   buildWalls();
-  gold=loadNumber(STORE.gold,gold);shopOwned=loadJSON(STORE.shop,shopOwned);eliteChance=0;weather='clear';weatherTimer=5000;eventType='none';eventTimer=0;eventCooldown=rand(22000,38000);waveDmgTaken=0;
+  gold=loadNumber(STORE.gold,gold);shopOwned=__npSanitizeShopOwned(loadJSON(STORE.shop,shopOwned));eliteChance=0;weather='clear';weatherTimer=5000;eventType='none';eventTimer=0;eventCooldown=rand(22000,38000);waveDmgTaken=0;
   if (selectedAdventureMap === 'sahara') { weather = 'sandstorm'; weatherTimer = Infinity; }
   player={x:WORLD/2,y:WORLD/2,r:14,speed:3.4,angle:0,hp:100,maxHp:100,mana:100,maxMana:100,manaRegen:0.32,
     shield:0,maxShield:0,shieldRegen:0.08,
@@ -78,6 +78,9 @@ function newGame(opts){
   // Apply unlocked artifact buffs (mutated core, sahara eye) to the fresh player.
   // BUG FIX: applyArtifacts was defined but never called — artifact buffs never took effect.
   try{applyArtifacts();}catch(_){}
+  // Persistent badge/artifact multipliers are applied after shop upgrades; re-enforce the shared stat limits last.
+  capPlayerStats();
+  player.hp=min(player.hp,player.maxHp);
   window.setWeapon('gun');setPhase();(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
 }
 

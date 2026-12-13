@@ -887,6 +887,7 @@ try {
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
       getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang,shipClass};},
       getAchievementCatalogForTest(){return ACHIEVE_LIST.map(a=>({id:a.id,name:a.name,desc:a.desc,unlocked:achievements[a.id]===true}));},
+      getAchievementProgressForTest(id){const a=ACHIEVE_LIST.find(x=>x.id===id);return a?__npAchievementProgress(a):null;},
       getAchievementsForTest(){return Object.assign({},achievements);},
       unlockAchievementForTest(id){return unlockAchievement(id);},
       dailyContractForDateForTest(date){if(!__npIsUTCDateKey(date))return null;const c=__npDailyContractForDate(date);return{id:c.id,title:c.title,description:c.description,target:c.target,metric:c.metric};},
@@ -897,6 +898,7 @@ try {
       resetDailyContractForTest(){dailyContract=__npReadDailyContract();dailyContract.progress=0;dailyContract.complete=false;dailyContract.completedDates=[];__npPersistDailyContract();renderDailyContract();return true;},
       sanitizeAchievementsForTest(raw){return Object.assign({},__npSanitizeAchievementFlags(raw));},
       renderAchievementGalleryForTest(){renderAchievementGallery();return document.querySelectorAll('#achievementBody .achievementRow').length;},
+      dailyResetCountdownForTest(now){return __npDailyResetCountdown(now);},
       renderDailyContractForTest(){renderDailyContract();return document.getElementById('dailyContractProgress')?.textContent||'';},
 
       setAutoTargetModeForTest(mode){if(!['nearest','elite','boss'].includes(mode))return false;autoTargetMode=mode;return true;},

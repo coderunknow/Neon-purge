@@ -480,7 +480,13 @@ function __npDismissRunPanels(){
 
 let gameMode = 'classic'; // 'classic' | 'adventure'
 let selectedAdventureMap = 'mutated'; // 'mutated' | 'sahara'
-let advBadges = loadJSON('np_adv_badges', {mutated: 0, sahara: 0});
+const __NP_ADVENTURE_BADGE_MAX_STACKS=100; // Stackable legacy rewards still need a finite stat ceiling.
+function __npSanitizeAdventureBadges(raw){
+  const source=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+  const count=value=>typeof value==='number'&&Number.isFinite(value)?Math.min(__NP_ADVENTURE_BADGE_MAX_STACKS,Math.max(0,Math.floor(value))):0;
+  return{mutated:count(source.mutated),sahara:count(source.sahara)};
+}
+let advBadges = __npSanitizeAdventureBadges(loadJSON('np_adv_badges', {mutated: 0, sahara: 0}));
 
 function __npSetAdventureMapOpen(open){
   const body=document.body;
@@ -644,7 +650,8 @@ function winAdventureMode() {
   state = 'dead'; resetInput(); clearBossTimeouts(); syncMobileUI();
   const isMutated = selectedAdventureMap === 'mutated';
   unlockArtifact(isMutated ? 'mutated' : 'sahara');
-  if (isMutated) advBadges.mutated++; else advBadges.sahara++;
+  if (isMutated) advBadges.mutated=Math.min(__NP_ADVENTURE_BADGE_MAX_STACKS,advBadges.mutated+1);
+  else advBadges.sahara=Math.min(__NP_ADVENTURE_BADGE_MAX_STACKS,advBadges.sahara+1);
   saveJSON('np_adv_badges', advBadges);
   const bonusGold = randi(25, 61);
   addGold(bonusGold);
@@ -1156,10 +1163,10 @@ function reloadProfileFromCrazyGamesData(){
       }
       if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
     }
-    shopOwned=loadJSON(STORE.shop,shopOwned||{});
+    shopOwned=__npSanitizeShopOwned(loadJSON(STORE.shop,shopOwned||{}));
     gold=loadNumber(STORE.gold,gold||0);
     highScore=loadNumber(STORE.highscore,highScore||0);
-    if(typeof advBadges!=='undefined')advBadges=loadJSON('np_adv_badges',advBadges||{mutated:0,sahara:0});
+    if(typeof advBadges!=='undefined')advBadges=__npSanitizeAdventureBadges(loadJSON('np_adv_badges',advBadges||{mutated:0,sahara:0}));
     const ach=__npSanitizeAchievementFlags(loadJSON(STORE.achieve,achievements||{}));Object.assign(achievements,ach);renderAchievementGallery();
     dailyContract=__npReadDailyContract();renderDailyContract();
     const savedRun=loadSavedRunSnapshot();__npSavedSnapshotCache=savedRun?__npCompactSaveMeta(savedRun):null;
