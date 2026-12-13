@@ -38,6 +38,8 @@ jobs:
         run: npm run lint
       - name: Chromium benchmark script syntax
         run: npm run check:browser-bench
+      - name: Benchmark artifact consistency
+        run: npm run check:benchmarks
       - name: Structural smoke checks
         run: npm run smoke
       - name: Automated test suite

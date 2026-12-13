@@ -6,6 +6,7 @@
 |-------|---------|----------------|-------------|
 | Structural smoke checks | `npm run smoke` | index.html shell, script compilation, asset references, DOM id wiring, inline handlers, banned leftovers | Node 20+ (no browser) |
 | Unit/integration suite | `npm test` | Boot, classic/adventure runs, pause/resume, run save + continue, corrupt/quota storage, HUD panel dedup, keyboard + mobile joystick, honest FPS | jsdom + Node (headless DOM) |
+| Benchmark artifact consistency | `npm run check:benchmarks` | Recompute schema-2 paired stats and verify report paths, commits, bundle hashes, and metric results | Node 20+ (no browser) |
 | Playwright E2E | `npm run e2e` | Real-browser rendering: menu, run start, pause/resume, panels, persistence, joystick input, viewports, console errors | Chromium/Firefox/WebKit (desktop), Chrome/Safari mobile, iPad tablet |
 
 Run everything:
@@ -15,7 +16,7 @@ npm ci
 # The E2E suite drives real browsers, and `npm ci` does not download them.
 # This is the same step CI runs; --with-deps also installs the OS libraries.
 npx playwright install --with-deps chromium firefox webkit
-npm run smoke && npm test && npm run build && npm run e2e
+npm run ci && npm run audit && npm run e2e
 ```
 
 `npm run e2e` runs all six projects and needs Chromium, Firefox **and** WebKit.
@@ -51,7 +52,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the static lint, browser-benchmark syntax check, smoke checks (9), the jsdom suite (157 checks), the DOM-churn budget, the canvas draw-call budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR. Each E2E matrix runner installs only its required browser engine.
+`.github/workflows/ci.yml` runs the static lint, browser-benchmark syntax check, benchmark-artifact consistency check, smoke checks (9), the jsdom suite (157 checks), the DOM-churn budget, the canvas draw-call budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR. Each E2E matrix runner installs only its required browser engine.
 
 `.github/workflows/pages.yml` deploys to GitHub Pages only when Pages is enabled and the matching CI run succeeded. While Pages is disabled by owner decision, the workflow emits a notice and skips the deploy job; it does not fail. The pre-deploy quality gates and post-deployment smoke test run only on an enabled Pages deployment. Production hosting is through Vercel; Vercel deployment and rollback are outside this workflow.
 
