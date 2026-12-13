@@ -858,8 +858,13 @@ A push workflow at `d406eca` had one unit-suite failure at the random elite
 test while the same-SHA PR run passed; the GitHub log endpoint returned EOF,
 but the failure was reproduced locally and fixed. Both push and PR CI runs for
 `2dcafd8` subsequently passed all six Playwright projects, the full quality job,
-and Vercel. The Mole-selector fix and test-hardening changes are newer than that
-green run and still require final remote verification. The refreshed CodeRabbit
-request was skipped due quota; the earlier five actionable findings remain
-resolved. The first review could not analyze assembled `index.html`
-(ast-grep timeout), so its coverage is limited to the source files it processed.
+and Vercel. Final verification on `9f5a2d7` is now complete: both current-SHA CI
+runs passed the full quality job and all six Playwright projects, the Vercel PR
+check passed, and the exact-SHA Vercel deployment reached READY with the branch
+alias assigned. GitHub reports the PR clean and mergeable against the current
+`main` base (`9f2395f`); the worktree is clean. Ten additional consecutive full
+suites passed after strengthening the nearest-mode submerged-target assertion.
+The refreshed CodeRabbit request was skipped due quota; the earlier actionable
+findings were addressed. The first review could not analyze assembled
+`index.html` (ast-grep timeout), so its coverage is limited to the source files
+it processed.
