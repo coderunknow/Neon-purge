@@ -827,7 +827,10 @@ frame counts, death-screen timing when present, and all menu/combat/cycle
 quantiles). The comparison CLI now lists those fields explicitly. Regression
 tests check multi-run minima, absent/non-finite samples, and null handling. A
 fresh 30-pair A/B and same-bundle A/A replay uses byte-verified bundles and the
-unchanged config documented in `BENCHMARK.md`; no performance claim is made.
+unchanged config documented in `BENCHMARK.md`; no performance claim is made. A
+repository-wide check confirmed all 11 schema-2 report arms match their named
+Git bundle hashes, and all 11 paired-stats files match their report provenance
+and bundle hashes.
 
 `npm test` (157/157), `npm run ci`, `npm run audit` (0 vulnerabilities), and
 `git diff --check` passed locally after the reporting changes and again after
