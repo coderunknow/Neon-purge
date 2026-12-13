@@ -838,11 +838,12 @@ byte-for-byte. A regression fixture confirms a stale report path is rejected.
 locally after the reporting and artifact-check changes. Fifteen consecutive unit
 suite reruns then exposed a target-priority test flake: `spawnAt()` randomly marks
 ordinary grunt fixtures as elite, so the intended nearest elite was not always the
-only eligible priority target. The test now explicitly clears random elite flags
-on non-priority fixtures; 15 consecutive post-fix `npm test` runs passed. A push
-workflow at `d406eca` had one unit-suite failure at that assertion while the
-same-SHA PR run passed; GitHub's log endpoint returned EOF, but the failed test
-was reproduced locally and its cause fixed. Both push and PR CI runs for
+only eligible priority target. The test now forces `Math.random()=0` to reproduce spawnAt's random elite
+promotion, asserts the promotion occurred, then clears the non-priority fixture;
+15 consecutive suite runs passed after the initial fix and five more passed with
+the explicit reproducer. A push workflow at `d406eca` had one unit-suite failure
+at that assertion while the same-SHA PR run passed; GitHub's log endpoint returned
+EOF, but the failed test was reproduced locally and its cause fixed. Both push and PR CI runs for
 `2dcafd8` subsequently passed all checks and six Playwright projects; Vercel
 passed. That is the prior pushed tip, and the new deterministic-test fix still
 requires final remote CI/E2E verification. The refreshed CodeRabbit request was

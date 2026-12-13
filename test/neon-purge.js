@@ -5364,8 +5364,11 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     fc.run(win,100,16);
     const qa=win.__npQA,p=qa.getPlayer();
     qa.clearEnemiesForTest();
-    // spawnAt rolls elite status randomly; pin non-priority fixtures for deterministic eligibility.
-    const grunt=qa.spawnEnemyForTest('grunt',p.x+80,p.y);grunt.elite=false;
+    // Force a random elite promotion, then remove it so only intended fixtures qualify.
+    const originalRandom=win.Math.random;let grunt;
+    try{win.Math.random=()=>0;grunt=qa.spawnEnemyForTest('grunt',p.x+80,p.y);}finally{win.Math.random=originalRandom;}
+    assert(grunt.elite, 'the controlled spawn reproduces spawnAt’s random elite promotion');
+    grunt.elite=false;
     const elite=qa.spawnEnemyForTest('grunt',p.x+180,p.y);elite.elite=true;
     const miniboss=qa.spawnEnemyForTest('grunt',p.x+240,p.y);miniboss.elite=false;miniboss.type='miniboss';
     const boss=qa.spawnEnemyForTest('grunt',p.x+300,p.y);boss.elite=false;boss.type='boss';
