@@ -27,16 +27,16 @@ step above has run.
 
 ## Browser / device matrix (v1.2.1 candidate)
 
-The Playwright project matrix is configured for six targets (15 specs × 6 projects = 90 executions). For this candidate, 30/30 runs passed across desktop Chromium and Mobile Chrome using a temporary headless Chromium 158 binary plus the bundled shared libraries; `CI=true` enabled the repository's tolerant shared-runner timing assertion. The standard `npm run e2e` attempt could not find Playwright's managed browser, so the sandbox run used a temporary config with video capture disabled. The other four projects remain pending GitHub Actions.
+The Playwright project matrix has six targets (15 specs × 6 projects = 90 executions). The local sandbox run passed 30/30 executions across desktop Chromium and Mobile Chrome using temporary headless Chromium 158 plus the bundled shared libraries; `CI=true` enabled the repository's tolerant shared-runner timing assertion. The standard `npm run e2e` attempt could not find Playwright's managed browser, so the sandbox run used a temporary config with video capture disabled. The current candidate's GitHub Actions PR run [49122631984](https://github.com/coderunknow/Neon-purge/actions/runs/49122631984) passed all six projects (90/90 executions): Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari, and iPad.
 
 | Configuration | Engine | Viewport | Input | v1.2.1 candidate verification |
 |---------------|--------|----------|-------|-------------------------------|
-| Desktop Chrome | Chromium | 1280×720 | keyboard/mouse | E2E passed (sandbox, headless Chromium 158) |
-| Desktop Firefox | Firefox | 1280×720 | keyboard/mouse | Pending GitHub Actions |
-| Desktop Safari | WebKit | 1280×720 | keyboard/mouse | Pending GitHub Actions |
-| Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E passed (sandbox, headless Chromium 158) |
-| Mobile Safari | WebKit | 390×844 | touch (emulated) | Pending GitHub Actions |
-| Tablet (iPad, gen 11) | WebKit | 656×944 | touch (emulated) | Pending GitHub Actions |
+| Desktop Chrome | Chromium | 1280×720 | keyboard/mouse | E2E passed (sandbox and GitHub Actions) |
+| Desktop Firefox | Firefox | 1280×720 | keyboard/mouse | E2E passed (GitHub Actions) |
+| Desktop Safari | WebKit | 1280×720 | keyboard/mouse | E2E passed (GitHub Actions) |
+| Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E passed (sandbox and GitHub Actions) |
+| Mobile Safari | WebKit | 390×844 | touch (emulated) | E2E passed (GitHub Actions) |
+| Tablet (iPad, gen 11) | WebKit | 656×944 | touch (emulated) | E2E passed (GitHub Actions) |
 | Physical phone | — | — | touch | NOT RUN — no physical device available |
 | Physical tablet | — | — | touch | NOT RUN — no physical device available |
 
@@ -44,7 +44,7 @@ Browser-emulation results are **not** physical-device results and must not be ci
 
 ## Physical devices
 
-No physical iOS/Android devices are available in this environment, so physical-device testing was not performed for the v1.2.1 candidate. The remaining four browser-emulation projects are pending the current candidate's GitHub Actions run; jsdom mobile checks cover logic only, not paint/layout or touch feel.
+No physical iOS/Android devices are available in this environment, so physical-device testing was not performed for the v1.2.1 candidate. All six browser-emulation projects passed in the current candidate's GitHub Actions run; jsdom mobile checks cover logic only, not paint/layout or touch feel.
 
 When physical devices become available, verify:
 - Joystick move/aim/release and multitouch cancellation on real touch screens
@@ -54,7 +54,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs static lint, browser-benchmark syntax and artifact consistency checks, smoke checks (9), the 167-check source suite, 50-cycle lifecycle stress, DOM/canvas budgets, the behavioral benchmark gate, minified production build, the same 167 checks against `dist/index.html`, version consistency, `npm audit`, and Playwright E2E across all six projects on every push/PR. Each E2E matrix runner installs only its required browser engine. The current candidate's local `npm run ci` and `npm run audit` passed after the final source and test edits (zero vulnerabilities). Local E2E passed all 30 desktop Chromium and Mobile Chrome executions; the other four project checks remain pending GitHub Actions.
+`.github/workflows/ci.yml` runs static lint, browser-benchmark syntax and artifact consistency checks, smoke checks (9), the 167-check source suite, 50-cycle lifecycle stress, DOM/canvas budgets, the behavioral benchmark gate, minified production build, the same 167 checks against `dist/index.html`, version consistency, `npm audit`, and Playwright E2E across all six projects on every push/PR. Each E2E matrix runner installs only its required browser engine. The current candidate's local `npm run ci` and `npm run audit` passed after the final source and test edits (zero vulnerabilities). The candidate's GitHub Actions PR run [49122631984](https://github.com/coderunknow/Neon-purge/actions/runs/49122631984) also passed the full six-project matrix: 90/90 E2E executions.
 
 `.github/workflows/pages.yml` deploys to GitHub Pages only when Pages is enabled and the matching CI run succeeded. While Pages is disabled by owner decision, the workflow emits a notice and skips the deploy job; it does not fail. The pre-deploy quality gates and post-deployment smoke test run only on an enabled Pages deployment. Production hosting is through Vercel; Vercel deployment and rollback are outside this workflow.
 
