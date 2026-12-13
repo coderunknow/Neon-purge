@@ -1529,8 +1529,11 @@ and hash-matched against the working tree. `npm run check:sync` green (all 17
 **Frozen config (identical for baseline and every later candidate A/B arm):**
 `node scripts/bench.js --target /tmp/np-e8de8006/baseline-e50e9db.html
 --repeat 15 --menu-frames 300 --combat-frames 600 --cycles 15 --seed 20261212
---commit e50e9db5aeb37874a0a5c5e10a3540078d682945 --json <record>`; the A/B arm
-used the same flags with `--ab <frozen bundle> index.html`. `stepMs: 16`,
+--commit e50e9db5aeb37874a0a5c5e10a3540078d682945 --json <record>`; the
+historical A/B arm used `--ab <frozen bundle> index.html`, with
+`--baseline-commit e50e9db5aeb37874a0a5c5e10a3540078d682945` and
+`--commit d1fe9829d5d0b233c4fd2eec667717f677f1ef6c` (the exact matching
+candidate bundle). `stepMs: 16`,
 `warmupFrames: 60`, `mode: 'classic'`, `difficulty: 'hard'` and
 `domChurnSeed: 20261210` are harness constants recorded in each report's
 `config` object — they are **not** CLI flags. Node v22.22.3, 2 vCPU, 3.8 GB,
@@ -1638,10 +1641,29 @@ inconclusive, so no speed claim is attached.
 The pre-change bundle was frozen from the actual branch base before edits:
 commit `9f2395f3701d1d4b4100da0e840cbe85ed2a923b`, `index.html` SHA-256
 `90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84`. Its
-15-run initial record is `benchmarks/run-prechange-9f2395f.json` (run before
-source changes). The final candidate bundle at commit
-`45f252c5ef674e6ca97b6077c65e7205abfeb968` has SHA-256
-`ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`.
+initial 15-run record, `benchmarks/run-prechange-9f2395f.json`, used 300 menu
+frames, 600 combat frames, 15 cycles, 16 ms step, 60 warm-up frames, Classic/Hard,
+seed unset, and DOM-churn seed `20261210`; environment was Node v22.22.3, Xeon
+2.60 GHz, 2 vCPU, Linux 6.1.158+. This frozen pre-change run is kept separate
+from, and is not substituted with, the baseline arm in any later paired run:
+
+| Metric | Frozen pre-change median | Best verified value (min) |
+|---|---:|---:|
+| Boot (ms) | 347.444 | 327.007 |
+| Menu mean (ms) | 0.072082 | 0.062896 |
+| Combat mean (ms) | 0.183982 | 0.164341 |
+| Combat p95 (ms) | 0.317659 | 0.278084 |
+| Combat p99 (ms) | 0.885001 | 0.435835 |
+| Cycle mean (ms) | 10.294039 | 9.327510 |
+| Heap growth (MB) | 3.456 | -9.177 |
+| Combat frames >16.67 ms | 0 | 0 |
+| DOM operations/frame (exact) | 2.033 | 2.033 |
+
+The candidate bundle in the first paired run was built at commit
+`45f252c5ef674e6ca97b6077c65e7205abfeb968` and has SHA-256
+`ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`. The
+30-pair comparison below uses the frozen `9f2395f` bundle as its baseline;
+the later `45f252c` → `55c846f` follow-up is recorded separately below.
 
 | Config | Value |
 |---|---|

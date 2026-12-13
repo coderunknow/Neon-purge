@@ -805,9 +805,9 @@ seed and clean CLI failure), matching/mismatching commit-to-bundle provenance,
 no inferred HEAD for external paths, and legacy/transitional stats records. A
 one-repetition smoke benchmark confirmed generated schema 2 metadata and paired
 stats. After these edits, `npm run ci`, `npm run audit` (0 vulnerabilities),
-and `git diff --check` passed locally. Remote lint/unit and Vercel checks passed
-on `92e0c77`; its six Playwright jobs were still pending at the last poll. A
-second CodeRabbit review was requested, but no new review had appeared by
-05:17 UTC. The prior CodeRabbit run could not analyze assembled `index.html`
-(ast-grep timeout); its five source findings were otherwise addressed, and
-review coverage is limited to those findings.
+and `git diff --check` passed locally. On the latest pushed tip `a389636`,
+remote lint/unit and Vercel checks passed; six Playwright jobs were pending at
+05:20 UTC. A follow-up CodeRabbit request was made but the service check was
+skipped due review quota; the earlier review's five findings were addressed.
+That earlier run could not analyze assembled `index.html` (ast-grep timeout),
+so automated review coverage is limited to its five source findings.
