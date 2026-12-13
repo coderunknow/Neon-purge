@@ -5307,8 +5307,12 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     qa.clearEnemiesForTest();
     const fallback=qa.spawnEnemyForTest('grunt',p.x+120,p.y);
     assert(qa.getAutoFireTargetForTest().x===fallback.x, 'boss priority falls back to nearest when no boss is alive');
-    assert(qa.setAutoTargetModeForTest('elite'), 'elite mode remains selectable without eligible elites');
-    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'elite priority falls back to nearest when no elite or miniboss is alive');
+    const hpZeroBoss=qa.spawnEnemyForTest('grunt',p.x+30,p.y);hpZeroBoss.type='boss';hpZeroBoss.hp=0;
+    assert(qa.setAutoTargetModeForTest('boss'), 'boss mode remains selectable with an inactive boss');
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'zero-HP bosses are excluded from preferred and fallback targeting');
+    const submergedElite=qa.spawnEnemyForTest('grunt',p.x+20,p.y);submergedElite.elite=true;submergedElite.dive={under:true};
+    assert(qa.setAutoTargetModeForTest('elite'), 'elite mode remains selectable with a submerged elite');
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'submerged elites are excluded from preferred and fallback targeting');
     const {ast:collisionAst}=parseModule('11-collision-update.js');
     let targetSelector=null,gridQueryCalls=0,nearestEnemyCalls=0;
     walkAst(collisionAst,node=>{if(node.type==='FunctionDeclaration'&&node.id.name==='autoFireTarget')targetSelector=node;});
