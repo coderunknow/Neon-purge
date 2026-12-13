@@ -730,7 +730,8 @@ JSON preserves all 15 repetitions for paired analysis.
   separately, prints both commit IDs and full bundle hashes, and explicitly marks
   missing baseline provenance as unspecified. The paired-stats reporter now also
   preserves and prints both commits and bundle hashes. The first output was discarded;
-  the corrected paired run is pending. A regression assertion pins the labels.
+  the corrected paired run is preserved in `BENCHMARK.md` with its same-bundle
+  control and later reporting-format replay. A regression assertion pins the labels.
 - Full audit additionally re-reviewed all 17 source modules, game-loop/input,
   spatial grid, storage, save/restore, economy/crafting, quests/weather, rendering,
   audio, responsive/mobile input, platform lifecycle, benchmark harness, test
@@ -785,7 +786,7 @@ all six Playwright projects, lint/smoke/unit, and Vercel preview.
 CodeRabbit's five actionable comments against `939fdea` were verified. The
 CrazyGames `autoTargetMode` restore issue was already fixed and regression-tested
 in `55c846f`. The remaining four benchmark-tooling issues were valid and are
-fixed in the current working changes:
+fixed in the commits recorded on this branch:
 
 - Missing or option-shaped values for any value-taking `scripts/bench.js` flag
   now fail during parsing instead of consuming the next option as a value. Repeat,
@@ -818,11 +819,9 @@ submerged elites being excluded, nearest fallback when no preferred target is
 alive, pins the priority selector to exactly one `gridQuery` call via its
 AST, and verifies hotkey wraparound plus repeat-safe auto-fire toggling. The
 Playwright priority-setting test now covers desktop hotkeys and the touch settings
-path rather than skipping the entire feature test on mobile projects. Benchmark
-reports now retain per-run RSS and best values across every measured lower-is-better
-metric (plus per-run distributions) rather than omitting bests for memory and
-frame-count measures. On 2026-12-13, benchmark reduction was extended to preserve per-run summaries
-and minimum values for every lower-is-better sample (including heap-in-use, RSS,
+path rather than skipping the entire feature test on mobile projects. On
+2026-12-13, benchmark reduction was extended to preserve per-run summaries and
+minimum values for every lower-is-better sample (including heap-in-use, RSS,
 frame counts, death-screen timing when present, and all menu/combat/cycle
 quantiles). The comparison CLI now lists those fields explicitly. Regression
 tests check multi-run minima, absent/non-finite samples, and null handling. A
