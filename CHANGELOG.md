@@ -10,6 +10,7 @@
 
 ### Fixed
 - Malformed `np_shopOwned_v3`, `np_adv_badges`, and `np_artifacts` values now recover without boot errors. Shop levels are allowlisted/clamped, artifact IDs are deduplicated/whitelisted, Adventure badge counters are normalized and capped at 100 per map, and speed/dodge plus current HP are normalized after persistent bonuses.
+- Failed daily-contract writes remain dirty for bounded retry/pagehide recovery. At UTC rollover, the newest validated completion dates from the in-memory and persisted histories are unioned before the 400-date cap, preserving streak history across concurrent-tab updates.
 
 ## [v1.2.0] — 2026-12-13
 

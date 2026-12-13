@@ -5750,6 +5750,37 @@ test('daily contracts persist UTC progress, completion and consecutive-day miles
       }finally{storageProto.setItem=originalSetItem;}
     }finally{rolloverEnv.dom.window.close();}
 
+    // A concurrent tab can save a newer completion history while this tab has
+    // unsaved progress. Merge both bounded histories before trimming to 400 dates.
+    const mergeEnv=HARNESS.createWindow(BUNDLE,{desktop:true});
+    try{
+      const mergeBoot=HARNESS.bootGame(mergeEnv.win,BUNDLE,{desktop:true});
+      assert(!mergeBoot.thrown,'the isolated cross-tab history fixture boots');
+      const mergeQA=mergeEnv.win.__npQA;
+      let current=mergeQA.getDailyContractForTest(),workDate=current.date;
+      for(let offset=0;offset<30;offset++){
+        const candidateDate=new Date(Date.parse(current.date+'T00:00:00.000Z')+offset*86400000).toISOString().slice(0,10);
+        if(mergeQA.dailyContractForDateForTest(candidateDate).target>1){workDate=candidateDate;break;}
+      }
+      assert(mergeQA.dailyContractForDateForTest(workDate).target>1,'the fixture uses a contract that can hold pending non-complete progress');
+      if(workDate!==current.date){
+        assert(mergeQA.refreshDailyContractDateForTest(Date.parse(workDate+'T00:00:00.000Z')+1),'the fixture advances to a suitable deterministic contract date');
+        current=mergeQA.getDailyContractForTest();
+      }
+      const cursor=new Date(current.date+'T00:00:00.000Z'),staleHistory=[];
+      for(let i=0;i<400;i++){cursor.setUTCDate(cursor.getUTCDate()-1);staleHistory.push(cursor.toISOString().slice(0,10));}
+      staleHistory.sort();
+      assert(mergeQA.setDailyContractForTest(0,staleHistory),'the stale tab starts with a full bounded completion history');
+      assert(mergeQA.trackDailyContractForTest(current.metric,1)&&mergeQA.getDailySaveDirtyForTest(),'this tab has unsaved progress without completing its objective');
+      const concurrentHistory=staleHistory.concat(current.date).sort().slice(-400);
+      mergeEnv.win.localStorage.setItem('np_daily_contract_v1',JSON.stringify({version:1,date:current.date,id:current.id,progress:current.target,completed:true,completedDates:concurrentHistory}));
+      const nextTimestamp=Date.parse(current.date+'T00:00:00.000Z')+86400001,nextDate=new Date(nextTimestamp).toISOString().slice(0,10);
+      assert(mergeQA.refreshDailyContractDateForTest(nextTimestamp),'the cross-tab state is merged at UTC rollover');
+      const merged=mergeQA.getDailyContractForTest();
+      assert(merged.date===nextDate&&JSON.stringify(merged.completedDates)===JSON.stringify(concurrentHistory),'rollover unions and sorts both sanitized histories before retaining the newest 400 dates');
+      assert(merged.completedDates.includes(current.date),'the concurrent tab’s newly completed date survives a dirty local rollover');
+    }finally{mergeEnv.dom.window.close();}
+
     const reloaded=HARNESS.createWindow(BUNDLE,{desktop:true});
     try{
       reloaded.win.localStorage.setItem('np_daily_contract_v1',raw);

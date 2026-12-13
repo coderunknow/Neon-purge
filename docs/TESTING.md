@@ -6,7 +6,7 @@
 |-------|---------|----------------|-------------|
 | Structural smoke checks | `npm run smoke` | index.html shell, script compilation, asset references, DOM id wiring, inline handlers, banned leftovers | Node 20+ (no browser) |
 | Production build | `npm run build` | Reassembles source, minifies only the game-script body in `dist/`, validates assets, version and scripts | Node 20+ (no browser) |
-| Unit/integration suite | `npm test` | 169 checks against readable `index.html`: malformed-save recovery, failed daily-write retry and UTC rollover, ship-class profile/snapshot isolation, ARSENAL gate, accessible achievement filtering/progress/localization, run sharing, gameplay, input and rendering regressions | jsdom + Node (headless DOM) |
+| Unit/integration suite | `npm test` | 169 checks against readable `index.html`: malformed-save recovery, failed daily-write retry, dirty UTC rollover and concurrent-tab 400-date history merge, ship-class profile/snapshot isolation, ARSENAL gate, accessible achievement filtering/progress/localization, run sharing, gameplay, input and rendering regressions | jsdom + Node (headless DOM) |
 | Production-artifact suite | `npm run test:dist` | The same 169 checks against minified `dist/index.html` | jsdom + Node (headless DOM) |
 | Benchmark artifact consistency | `npm run check:benchmarks` | Recompute schema-2 paired stats and verify report paths, commits, bundle hashes, and metric results | Node 20+ (no browser) |
 | Playwright E2E | `npm run e2e` | Real-browser rendering: menu, run start, pause/resume, panels, persistence, joystick input, viewports, console errors | Chromium/Firefox/WebKit (desktop), Chrome/Safari mobile, iPad tablet |

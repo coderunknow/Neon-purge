@@ -4124,14 +4124,14 @@ function __npQueueDailyContractSave(){__npDailySaveDirty=true;if(__npDailySaveTi
 function __npReadDailyContractPreservingDirty(now){
   const previous=dailyContract,next=__npReadDailyContract(now||new Date());
   if(!__npDailySaveDirty)return next;
-  const dates=(next.completedDates||[]).concat(previous.completedDates||[]);
+  const dates=new Set((next.completedDates||[]).concat(previous.completedDates||[]));
   if(next.date===previous.date&&next.contract.id===previous.contract.id){
     next.progress=Math.min(next.contract.target,Math.max(next.progress,previous.progress));
     next.complete=next.complete||previous.complete||next.progress>=next.contract.target;
     if(next.complete)next.progress=next.contract.target;
   }
-  if(next.complete&&!dates.includes(next.date))dates.push(next.date);
-  next.completedDates=__npSanitizeCompletedDates(dates);
+  if(next.complete)dates.add(next.date);
+  next.completedDates=Array.from(dates).sort().slice(-400);
   return next;
 }
 function __npDailyStreakCount(dates,today){
