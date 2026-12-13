@@ -1504,7 +1504,17 @@ test('benchmark measurement completes and returns metrics', () => {
   assert(reduced.best.heapUsedMB===res.heapUsedMB&&reduced.best.combatOver16===(res.combatOver16||0), 'heap-in-use and over-16ms best values are retained');
   assert(reduced.best.menuP95===res.menu.p95&&reduced.best.cyclesMax===res.cycles.max, 'all measured timing distributions expose their best values');
   assert(reduced.best.menuMax===res.menu.max&&reduced.best.combatMax===res.combat.max, 'distribution maximum samples retain their best-of-run minima');
-  const rows=require('../scripts/bench').makeComparisonRows(reduced,reduced);
+  const { reduceRuns, makeComparisonRows }=require('../scripts/bench');
+  const worse=structuredClone(res), better=structuredClone(res);
+  worse.rssMB=100; better.rssMB=90; worse.menu.p95=0.8; better.menu.p95=0.4;
+  worse.combatOver16=3; better.combatOver16=1;
+  worse.death=null; better.death=null;
+  const paired=reduceRuns([worse,better]);
+  assert(paired.best.rssMB===90&&paired.best.menuP95===0.4&&paired.best.combatOver16===1, 'best values are minima across all runs, not first-run summaries');
+  assert(paired.perRun[0].deathMean===null&&paired.best.deathMean===null, 'unmeasured death distributions stay null instead of becoming Infinity');
+  const missing=structuredClone(res); missing.rssMB=NaN; missing.death=null;
+  assert(reduceRuns([missing]).best.rssMB===null, 'best is null if every run lacks a finite sample');
+  const rows=makeComparisonRows(reduced,reduced);
   assert(rows.some((row)=>row[0]==='RSS (MB)')&&rows.some((row)=>row[0]==='death median (ms)'), 'A/B output rows cover memory and death distribution metrics');
 });
 
