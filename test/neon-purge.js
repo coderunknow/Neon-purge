@@ -1413,6 +1413,8 @@ test('check-version reports package.json/runtime agreement', () => {
 // 48. Benchmark harness terminates (the previous script never exited)
 // ---------------------------------------------------------------------------
 test('benchmark measurement completes and returns metrics', () => {
+  const benchSource=fs.readFileSync(path.join(REPO,'scripts','bench.js'),'utf8');
+  assert(/--baseline-commit/.test(benchSource)&&/baseline commit \$\{report\.baselineCommit/.test(benchSource), 'A/B reports identify baseline and candidate commits independently');
   const { measure } = require('../scripts/lib/measure');
   const bundle = HARNESS.loadBundle();
   const res = measure(bundle, { menuFrames: 10, combatFrames: 10, cycles: 1, warmupFrames: 2 });

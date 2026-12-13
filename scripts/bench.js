@@ -1,7 +1,7 @@
 // NEON PURGE — reproducible A/B benchmark runner.
 //
 //   node scripts/bench.js --target <index.html> [--repeat N] [--json out.json]
-//   node scripts/bench.js --ab <baseline.html> <candidate.html> [--repeat N]
+//   node scripts/bench.js --ab <baseline.html> <candidate.html> [--repeat N] [--baseline-commit SHA]
 //
 // Design decisions (all in service of reproducibility):
 //   * Each repetition runs in a FRESH child process — no cross-run JIT heap,
@@ -29,7 +29,7 @@ const { measure, measureDomChurn, DETERMINISTIC_PROBE_SEED, stats } = require('.
 const IS_CHILD = process.env.NP_BENCH_CHILD === '1';
 
 function parseArgs(argv) {
-  const args = { repeat: 3, target: null, json: null, ab: null, seed: NaN, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
+  const args = { repeat: 3, target: null, json: null, ab: null, baselineCommit: null, seed: NaN, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -38,6 +38,7 @@ function parseArgs(argv) {
     else if (a === '--json') args.json = next();
     else if (a === '--ab') { args.ab = [next(), next()]; }
     else if (a === '--commit') args.commit = next();
+    else if (a === '--baseline-commit') args.baselineCommit = next();
     else if (a === '--seed') args.seed = Number(next());
     else if (a === '--no-dom-churn') args.domChurn = false;
     else if (a === '--menu-frames') args.menuFrames = Number(next()) || 300;
@@ -238,6 +239,7 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     commit: sourceCommit(args.commit),
+    baselineCommit: args.ab ? (args.baselineCommit || null) : null,
     config,
     environment: describeEnvironment(),
     repeat: args.repeat,
@@ -270,7 +272,7 @@ async function main() {
     const a = report.results.baseline;
     const b = report.results.candidate;
     console.log(`\n== A/B comparison (interleaved, ${args.repeat} reps; median | best-of-run) ==`);
-    console.log(`  baseline commit ${report.commit} sha256 ${a.sha256.slice(0, 12)}…   candidate sha256 ${b.sha256.slice(0, 12)}…`);
+    console.log(`  baseline commit ${report.baselineCommit || 'UNSPECIFIED (use --baseline-commit)'} sha256 ${a.sha256}   candidate commit ${report.commit} sha256 ${b.sha256}`);
     const rows = [
       ['boot (ms)', a.bootMs, b.bootMs, a.best.bootMs, b.best.bootMs, 2],
       ['menu mean (ms)', a.menu.mean, b.menu.mean, a.best.menuMean, b.best.menuMean, 3],

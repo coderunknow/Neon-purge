@@ -725,6 +725,11 @@ JSON preserves all 15 repetitions for paired analysis.
   same selector. `O` toggles auto-fire and `V` cycles priority; repeated keydown
   events are ignored. English/Vietnamese control hints and tutorial text, settings
   UI, and regression coverage are included.
+- **Benchmark provenance defect:** the A/B summary printed the candidate commit
+  as the baseline commit. The runner now accepts `--baseline-commit`, records it
+  separately, prints both commit IDs and full bundle hashes, and explicitly marks
+  missing baseline provenance as unspecified. The first output was discarded;
+  the corrected paired run is pending. A regression assertion pins the labels.
 - Full audit additionally re-reviewed all 17 source modules, game-loop/input,
   spatial grid, storage, save/restore, economy/crafting, quests/weather, rendering,
   audio, responsive/mobile input, platform lifecycle, benchmark harness, test
@@ -734,6 +739,9 @@ JSON preserves all 15 repetitions for paired analysis.
   OK, and audit 0 vulnerabilities.
 
 At this checkpoint, new regression checks are in place and the unit suite is
-157/157. Paired post-change benchmark, full local CI, browser E2E/remote CI,
-CodeRabbit review, final documentation synchronization, and merge readiness are
-still pending; do not treat this entry as a completed mission report.
+157/157. The full local `npm run ci` and `npm run audit` now pass. The local E2E
+attempt cannot launch any of the six projects because this sandbox lacks the
+Playwright browser executables; the workflows install those browsers in CI.
+Corrected paired post-change benchmark, remote CI/CodeRabbit review, final
+verification, and merge readiness are still pending; do not treat this entry as
+a completed mission report.
