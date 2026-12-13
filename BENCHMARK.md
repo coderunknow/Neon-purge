@@ -1892,7 +1892,7 @@ zero frames over 16.67 ms and exactly 2.033 DOM operations/frame. No performance
 improvement is claimed; the isolated boot signal and adverse median movements stay
 visible in the saved reports.
 
-## Current release-candidate A/B — `f1c0320` → audit working tree (2026-12-13 UTC)
+## Previous audit A/B — `f1c0320` → audit working tree (2026-12-13 UTC)
 
 The frozen pre-change arm is commit `f1c0320523f60426b20b054ade7c8aad5f49aeed`,
 `index.html` SHA-256
@@ -1941,7 +1941,7 @@ there were no combat frames over 16.67 ms. Exact DOM operations were unchanged a
 The timing data are jsdom/Node proxies, not browser frame rate, paint, GPU, battery, or
 input latency.
 
-## Local browser E2E replay for the current candidate
+## Local browser E2E replay for the previous `f1c0320` candidate
 
 The official `npx playwright install chromium` download was blocked by the sandbox's
 network allowlist (`ECONNRESET` from `cdn.playwright.dev`). To still exercise a real
@@ -1961,7 +1961,7 @@ machine-cadence measurements, not application assertions; the suite's CI branch 
 checks for catastrophic stalls and passed. Keep this distinction explicit when citing
 the local run.
 
-## Fresh audit baseline — `e1575e1` (2026-12-13 UTC)
+## Previous audit baseline — `e1575e1` (superseded by `cc21f56` below)
 
 The preserved candidate was re-verified and committed as
 `e1575e1ade6f6ba35d0a7b482e0c82b143e5cd81` before any new audit changes. Its
@@ -1993,9 +1993,9 @@ these minima are descriptive and not expected values):
 The A/A control reproduces the shared-host noise: identical bundle hashes still produced
 a nominal menu-mean shift (+0.005 ms, 95% bootstrap CI +0.002…+0.011, sign-test
 `p=0.0428`). Its boot shift was +4.186 ms (CI −5.950…+14.918). Treat those as a noise
-warning; any next A/B must compare directly with this frozen `e1575e1` bundle under the
-same 30-pair workload, preserve adverse signals, and make no timing claim unless the
-paired result clears the A/A envelope and its predeclared gate.
+warning for that earlier comparison. `e1575e1` was the active baseline for the preceding
+audit; the fresh audit below freezes `cc21f56` as the immediately preceding valid
+baseline instead.
 
 ## Minified production artifact — v1.1.0 candidate, 2026-12-13 UTC
 
@@ -2098,3 +2098,65 @@ Both A/B arms had zero measured combat frames over 16.67 ms and exactly 2.033 DO
 operations per frame. There is **no supported performance-improvement claim**. These
 are jsdom/Node proxies, not browser FPS, paint, GPU, input latency or battery evidence;
 the measurement does not establish that other workloads are unaffected.
+
+## Current audit — frozen `cc21f56` → `a43b03c` (2026-12-13 UTC)
+
+The pre-change baseline was frozen before implementation at commit
+`cc21f567fd3fb0306ab1fcba91ebbb14585fef40`; its raw `index.html` SHA-256 is
+`85daf9402b53b728a3fcaa3705c5f59f11914ca0677e8eb104dda3da3fd7b545`. The 30-run
+baseline report is `benchmarks/prechange-cc21f56-20261213.json`. The candidate was
+measured after source commit `a43b03cbbc2ff21394841ccc056eb39931b4300d`, with raw HTML
+SHA-256 `43a29e745a5cc076bf747054ef52c67794d0e618e29e169851bb7793e9af6463`.
+Candidate A/B artifacts:
+
+- `benchmarks/run-ab-cc21f56-v1.2.1-audit-20261213.json`
+- `benchmarks/run-ab-cc21f56-v1.2.1-audit-20261213-stats.json`
+- Same-bundle baseline A/A: `benchmarks/run-aa-cc21f56-v1.2.0-audit-20261213.json` and `benchmarks/run-aa-cc21f56-v1.2.0-audit-20261213-stats.json`
+
+All runs used 30 fresh-child repetitions/pairs, alternating AB/BA for the A/B and A/A
+comparisons; seed `20261213`; 300 menu frames, 600 combat frames, 15 cycles; 16 ms
+step; 60 warmup frames; Classic/Hard; deterministic DOM probe seed `20261210`. The
+environment was Node `v22.22.3`, Intel Xeon @ 2.60 GHz, 2 logical cores, 3.8 GB RAM,
+Linux `6.1.158+`. The baseline report's standalone medians and best observed values
+(minimum across 30 runs, descriptive only; lower is better for these metrics) were:
+
+| Metric | Baseline median | Best observed |
+|---|---:|---:|
+| Boot (ms) | 423.744666 | 383.757005 |
+| Menu mean / median / p95 / p99 / max (ms) | 0.093006 / 0.086886 / 0.138239 / 0.220820 / 2.375286 | 0.070846 / 0.071332 / 0.107197 / 0.130251 / 0.178510 |
+| Combat mean / median / p95 / p99 / max (ms) | 0.229807 / 0.178572 / 0.400923 / 1.041237 / 6.630430 | 0.200979 / 0.152851 / 0.332833 / 0.705683 / 5.442908 |
+| Cycle mean / median / max (ms) | 11.899915 / 10.934935 / 18.321989 | 9.973359 / 9.260693 / 12.675162 |
+| Death mean / median / max (ms) | 0.096716 / 0.132667 / 2.159146 | 0.073395 / 0.122111 / 0.253332 |
+| Heap growth / heap used (MB) | 5.088589 / 63.491760 | −9.956100 / 55.121407 |
+| RSS (MB) | 149.128906 | 143.191406 |
+| Combat frames >16.67 ms | 0 | 0 |
+| Exact DOM ops/frame | 2.033333 | 2.033333 (deterministic) |
+
+The same-source A/A is an explicit noise warning: identical commit and identical HTML
+hash in both arms still produced a combat-mean paired median of −0.006468 ms (95% CI
+−0.011136…−0.001673; 23/30 candidate-side wins; exact sign-test `p=0.0052`). Order
+stratification did not remove it: AB-stratum median −0.007148 ms (14/15 lower), BA
+median −0.004763 ms (9/15 lower). Treat this as observed A/A variation, not an
+optimization. The other A/A metrics were within noise.
+
+Paired A/B results are candidate minus baseline; negative means lower. The intervals
+are 4,000-resample bootstrap CIs for the median paired difference; p-values are exact
+two-sided sign tests and are unadjusted exploratory comparisons.
+
+| Metric | Baseline median | Candidate median | Paired median Δ (95% CI) | Better / n | p | Reading |
+|---|---:|---:|---:|---:|---:|---|
+| Boot (ms) | 460.069 | 462.705 | +3.921 (−2.522…+10.434) | 13 / 30 | 0.5847 | Within noise |
+| Menu mean (ms) | 0.097 | 0.093 | −0.001 (−0.009…+0.005) | 16 / 30 | 0.8555 | Within noise |
+| Combat mean (ms) | 0.238 | 0.237 | −0.001 (−0.008…+0.007) | 16 / 30 | 0.8555 | Within noise |
+| Combat p95 (ms) | 0.412 | 0.419 | −0.004 (−0.025…+0.016) | 16 / 30 | 0.8555 | Within noise |
+| Combat p99 (ms) | 0.999 | 0.953 | −0.002 (−0.202…+0.163) | 15 / 30 | 1.0000 | Within noise |
+| Cycle mean (ms) | 11.957 | 12.118 | +0.171 (−0.410…+0.721) | 15 / 30 | 1.0000 | Within noise |
+| Heap growth (MB) | 5.080 | 5.190 | −0.020 (−0.314…+0.515) | 16 / 30 | 0.8555 | Within noise |
+
+All seven paired intervals include zero, none of the unadjusted sign tests is below
+0.05, and the A/A control produced its own nominal combat-mean signal on identical
+code. Both arms had zero measured frames over 16.67 ms and exact DOM churn of 2.033333
+operations/frame. **No performance improvement or regression is established.** These
+are jsdom/Node proxies, not browser FPS, paint, GPU, input-latency or battery measures.
+This `cc21f56` baseline supersedes the earlier `f1c0320`/`e1575e1` comparison records
+for the current audit; those earlier sections remain historical.
