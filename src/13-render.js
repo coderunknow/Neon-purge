@@ -761,7 +761,7 @@ function render(){
     ctx.globalAlpha=1;ctx.textAlign='left';}
 
   // Auto-fire target indicator
-  if(autoFire&&state==='playing'){const aft=nearestEnemy(player.x,player.y,null);if(aft&&!(aft.dive&&aft.under)){const asx=w2sx(aft.x),asy=w2sy(aft.y);
+  if(autoFire&&state==='playing'){const aft=autoFireTarget(player.x,player.y);if(aft&&!(aft.dive&&aft.under)){const asx=w2sx(aft.x),asy=w2sy(aft.y);
     const at=gameTime*0.006;const apulse=0.8+sin(at*2.2)*0.2;const ar=(aft.r+6+sin(at*3)*4)*zoom*apulse;
     ctx.save();ctx.translate(asx,asy);ctx.rotate(at);
     ctx.strokeStyle='#1fb6c9';ctx.lineWidth=1.5*zoom;ctx.globalAlpha=0.5+sin(at*2)*0.2;

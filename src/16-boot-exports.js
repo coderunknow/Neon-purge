@@ -882,7 +882,10 @@ try {
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
-      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,lang:currentLang};},
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang};},
+      setAutoTargetModeForTest(mode){if(!['nearest','elite','boss'].includes(mode))return false;autoTargetMode=mode;return true;},
+      getAutoFireTargetForTest(){const e=player?autoFireTarget(player.x,player.y):null;return e?{type:e.type,elite:!!e.elite,x:e.x,y:e.y}:null;},
+      cycleAutoTargetModeForTest(){return cycleAutoTargetMode();},
       getHudFormatCount(){return __npHudFormatCount;},
       // Run archive: exact storage path, no synthetic state. setRunArchiveForTest
       // writes the REAL key and drops the cache, so hostile-blob tests exercise

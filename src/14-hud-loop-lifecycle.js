@@ -574,31 +574,33 @@ function confirmDifficultySelection(){
 }
 
 window.selectAdventureMap = function(mapId) {
+  if(mapId!=='mutated'&&mapId!=='sahara')return false;
+  const card=document.querySelector(mapId==='sahara'?'.advMapCard[data-map="sahara"]':'.advMapCard[data-map="mutated"]');
+  const art=card&&card.querySelector('.advMapArt');
+  const modal=document.getElementById('mapDetailModal');
+  if(!card||!art||!modal)return false;
   selectedAdventureMap = mapId;
   document.querySelectorAll('.advMapCard').forEach(c => c.classList.remove('sel'));
-  const card = document.querySelector(`.advMapCard[data-map="${mapId}"]`);
-  if (card) card.classList.add('sel');
+  card.classList.add('sel');
 
-  const modal = document.getElementById('mapDetailModal');
   const box = document.getElementById('mapDetailBox');
   const title = document.getElementById('mapDetailTitle');
   const artWrap = document.getElementById('mapDetailArtWrap');
   const mech = document.getElementById('mapDetailMechanics');
   const btnLaunch = document.getElementById('btnLaunchMap');
 
-  if (!modal) return;
   window.initAudio();
 
   if (mapId === 'mutated') {
     if(box){ box.style.borderColor = '#b06bff'; box.style.boxShadow = '0 0 40px rgba(176,107,255,0.4)'; }
     if(title){ title.textContent = L('MAP_MUTATED_TITLE'); title.style.color = '#b06bff'; }
-    if(artWrap) artWrap.innerHTML = card.querySelector('.advMapArt').innerHTML;
+    if(artWrap) artWrap.innerHTML = art.innerHTML;
     if(mech) mech.innerHTML = L('MAP_MUTATED_MECH');
     if(btnLaunch){ btnLaunch.style.borderColor = '#b06bff'; btnLaunch.style.color = '#b06bff'; }
   } else {
     if(box){ box.style.borderColor = '#ff7b00'; box.style.boxShadow = '0 0 40px rgba(255,123,0,0.4)'; }
     if(title){ title.textContent = L('MAP_SAHARA_TITLE'); title.style.color = '#ff7b00'; }
-    if(artWrap) artWrap.innerHTML = card.querySelector('.advMapArt').innerHTML;
+    if(artWrap) artWrap.innerHTML = art.innerHTML;
     if(mech) mech.innerHTML = L('MAP_SAHARA_MECH');
     if(btnLaunch){ btnLaunch.style.borderColor = '#ff7b00'; btnLaunch.style.color = '#ff7b00'; }
   }
@@ -607,6 +609,7 @@ window.selectAdventureMap = function(mapId) {
     window.startFreshRun();
   };
   __npSetAdventureMapDetailOpen(true);
+  return true;
 };
 
 

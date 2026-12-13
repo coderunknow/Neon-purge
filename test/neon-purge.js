@@ -4814,7 +4814,7 @@ test('a hostile settings blob cannot crash boot or install out-of-range values',
     ['number', '42'],
     ['array', '[1,2]'],
     ['text', '"hello"'],
-    ['hostile', JSON.stringify({vol:9,sfxVol:-3,gfx:99,fpsCap:-5,colorIntensity:1e9,textScale:-8,mobileCombatScale:1e6,mobileOpacity:-4})],
+    ['hostile', JSON.stringify({vol:9,sfxVol:-3,gfx:99,fpsCap:-5,colorIntensity:1e9,textScale:-8,mobileCombatScale:1e6,mobileOpacity:-4,autoTargetMode:'constructor'})],
     ['null-fields', JSON.stringify({gfx:null,vol:null,sfxVol:null,fpsCap:null,colorIntensity:null,textScale:null,mobileCombatScale:null,mobileOpacity:null})],
   ];
   for(const [label, json] of cases){
@@ -4830,6 +4830,7 @@ test('a hostile settings blob cannot crash boot or install out-of-range values',
       assert(s.textScale >= 0.85 && s.textScale <= 1.25, label + ': text scale clamped');
       assert(s.mobileCombatScale >= 0.5 && s.mobileCombatScale <= 2, label + ': mobile scale clamped');
       assert(s.mobileOpacity >= 0.2 && s.mobileOpacity <= 1, label + ': mobile opacity clamped');
+      assert(['nearest','elite','boss'].includes(s.autoTargetMode), label + ': target mode is allowlisted, got ' + s.autoTargetMode);
       assert(win.__npQA.getQuality().GFX === s.gfx, label + ': the live renderer uses the sanitised GFX');
       if(label==='null-fields'){
         assert(s.gfx === 2 && s.vol === 0.45 && s.sfxVol === 0.5, 'null fields keep the documented defaults, got ' + JSON.stringify(s));
@@ -5210,6 +5211,69 @@ test('mobile HUD label paths compose zero strings on steady frames', () => {
     const p = qa.getPlayer();
     p.skills[0].t = 1234; qa.refreshHudForTest();
     assert(qa.getHudFormatCount() > before, 'a real cooldown change composes labels');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 155. Invalid map identifiers must not enter a CSS selector or partially
+//      mutate map state; supported maps remain selectable.
+// ---------------------------------------------------------------------------
+test('Adventure map selection rejects invalid identifiers without mutation', () => {
+  const { win } = bootDesktop();
+  try{
+    const before=win.__npQA.getMap();
+    assert(win.selectAdventureMap('mutated\\"] , body')===false, 'hostile selector input is rejected');
+    assert(win.selectAdventureMap('unknown')===false, 'unknown maps are rejected');
+    assert(win.__npQA.getMap()===before, 'rejected input leaves the selected map unchanged');
+    const modal=win.document.getElementById('mapDetailModal');modal.remove();
+    assert(win.selectAdventureMap('sahara')===false, 'missing map-detail markup is rejected');
+    assert(win.__npQA.getMap()===before, 'missing markup also leaves the map unchanged');
+    win.document.body.appendChild(modal);
+    assert(win.selectAdventureMap('sahara')===true, 'a supported map opens its detail panel');
+    assert(win.__npQA.getMap()==='sahara', 'valid selection updates the active map');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 156. Auto-fire supports nearest, elite and boss priorities; V cycles the
+//      saved priority and O toggles auto-fire without opening settings.
+// ---------------------------------------------------------------------------
+test('auto-fire targeting priorities and combat hotkeys work and persist', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc=desktopStartRun(win, doc);
+    fc.run(win,100,16);
+    const qa=win.__npQA,p=qa.getPlayer();
+    qa.clearEnemiesForTest();
+    const grunt=qa.spawnEnemyForTest('grunt',p.x+80,p.y);
+    const elite=qa.spawnEnemyForTest('grunt',p.x+180,p.y);elite.elite=true;
+    const boss=qa.spawnEnemyForTest('grunt',p.x+300,p.y);boss.type='boss';
+    assert(qa.setAutoTargetModeForTest('nearest'), 'QA can select a supported target mode');
+    assert(qa.getAutoFireTargetForTest().x===grunt.x, 'nearest mode keeps the closest enemy');
+    assert(qa.setAutoTargetModeForTest('elite'), 'elite mode is supported');
+    assert(qa.getAutoFireTargetForTest().x===elite.x, 'elite mode focuses the closest elite');
+    assert(qa.setAutoTargetModeForTest('boss'), 'boss mode is supported');
+    assert(qa.getAutoFireTargetForTest().x===boss.x, 'boss mode selects the boss over closer enemies');
+    qa.clearEnemiesForTest();
+    const fallback=qa.spawnEnemyForTest('grunt',p.x+120,p.y);
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'boss priority falls back to nearest when no boss is alive');
+    assert(qa.setAutoTargetModeForTest('nearest'), 'mode resets for keyboard cycle');
+    const press=(key,code,repeat=false)=>win.dispatchEvent(new win.KeyboardEvent('keydown',{key,code,repeat,bubbles:true,cancelable:true}));
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='elite', 'V cycles nearest to elite');
+    press('v','KeyV',true);
+    assert(qa.getSettingsForTest().autoTargetMode==='elite', 'key repeat does not cycle the setting again');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='boss', 'V cycles elite to boss');
+    press('o','KeyO');
+    assert(qa.getSettingsForTest().autoFire===true, 'O toggles auto-fire on');
+    const saved=JSON.parse(win.localStorage.getItem('np_settings_v3'));
+    assert(saved.autoTargetMode==='boss'&&saved.autoFire===true, 'hotkey settings persist');
+    const targetToggle=doc.getElementById('autoTargetToggle');
+    assert(targetToggle.textContent==='TARGET: BOSS', 'settings reflect the selected priority');
+    targetToggle.click();
+    assert(qa.getSettingsForTest().autoTargetMode==='nearest'&&targetToggle.textContent==='TARGET: NEAREST', 'the settings control cycles and redraws the priority');
+    assert(JSON.parse(win.localStorage.getItem('np_settings_v3')).autoTargetMode==='nearest', 'the Settings control persists its selection');
   } finally { win.close(); }
 });
 

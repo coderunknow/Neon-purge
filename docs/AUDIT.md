@@ -695,3 +695,45 @@ additional mutants fail exactly those guards. Suite 155/155; CI matrix green.
   pass.
 - Final A/B + canvas records attribute the candidate to commit `d1fe982` and
   the frozen baseline to its exact SHA-256, with three paired records.
+
+## Fresh audit continuation — `arena/ca9cf8c9-neon-purge` (2026-12-13 UTC)
+
+This continuation began at `9f2395f3701d1d4b4100da0e840cbe85ed2a923b` with a
+clean tree. The actual pre-change bundle was benchmarked before edits and is
+recorded in `benchmarks/run-prechange-9f2395f.json`: exact `index.html` SHA-256
+`90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84`; 15 fresh
+child processes, 300 menu frames, 600 combat frames, 15 cycles, 16 ms steps,
+60 warm-up frames, Classic/Hard, Node v22.22.3, Xeon 2.60 GHz / 2 vCPU. Timing
+scope is jsdom logic/DOM cost, not browser paint/GPU/FPS. Median baseline:
+boot 347.44 ms, menu mean 0.0721 ms, combat mean 0.1840 ms / p95 0.3177 ms,
+cycles mean 10.294 ms, heap growth 3.456 MB, DOM churn 2.033/frame, and zero
+combat frames above 16.67 ms. This replaces no historical records; the stored
+JSON preserves all 15 repetitions for paired analysis.
+
+### Findings and changes in this continuation
+
+- **Map-selection input was interpolated into a CSS selector before validation.**
+  `window.selectAdventureMap()` is a public entry point; an unexpected identifier
+  could throw a selector syntax error, and selection state could be changed
+  before later required markup was checked. It now allowlists `mutated` and
+  `sahara`, resolves only fixed selectors, validates card/art/detail modal first,
+  and returns `false` without mutation on invalid or incomplete input. Regression
+  coverage includes hostile selector text, unknown maps, and missing modal DOM.
+- **Auto-fire could only target the nearest enemy.** Added persisted, schema-
+  validated `nearest` / `elite` / `boss` priority with nearest-target fallback
+  when no preferred enemy is alive; target indicator and firing aim share the
+  same selector. `O` toggles auto-fire and `V` cycles priority; repeated keydown
+  events are ignored. English/Vietnamese control hints and tutorial text, settings
+  UI, and regression coverage are included.
+- Full audit additionally re-reviewed all 17 source modules, game-loop/input,
+  spatial grid, storage, save/restore, economy/crafting, quests/weather, rendering,
+  audio, responsive/mobile input, platform lifecycle, benchmark harness, test
+  harness, and both CI/CD workflows against the current branch; no TODO/FIXME
+  markers were found. Existing baseline gates before edits were smoke 9/9,
+  lint clean, unit 155/155, DOM/canvas budgets OK, bench gate OK, build/version
+  OK, and audit 0 vulnerabilities.
+
+At this checkpoint, new regression checks are in place and the unit suite is
+157/157. Paired post-change benchmark, full local CI, browser E2E/remote CI,
+CodeRabbit review, final documentation synchronization, and merge readiness are
+still pending; do not treat this entry as a completed mission report.
