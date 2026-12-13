@@ -224,24 +224,28 @@ if (args.help) {
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 /** Resolve provenance only when the measured bytes match the named commit's bundle. */
-function sourceCommit(explicit, targetPath) {
+function sourceCommit(explicit, targetPath, optionName = '--commit') {
   const file = path.resolve(targetPath);
   const fileHash = require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   const revision = explicit || (file === path.join(REPO_ROOT, 'index.html') ? 'HEAD' : null);
   if (!revision) return null;
-  const blob = spawnSync('git', ['show', `${revision}:index.html`], { cwd: REPO_ROOT, encoding: null });
+  const resolved = spawnSync('git', ['rev-parse', '--verify', `${revision}^{commit}`], { cwd: REPO_ROOT, encoding: 'utf8' });
+  if (resolved.status !== 0) {
+    if (explicit) throw new Error(`cannot resolve ${optionName} ${explicit}`);
+    return null;
+  }
+  const commit = resolved.stdout.trim();
+  const blob = spawnSync('git', ['show', `${commit}:index.html`], { cwd: REPO_ROOT, encoding: null });
   if (blob.status !== 0) {
-    if (explicit) throw new Error(`cannot resolve --commit ${explicit}:index.html`);
+    if (explicit) throw new Error(`cannot resolve ${optionName} ${explicit}:index.html`);
     return null;
   }
   const expectedHash = require('crypto').createHash('sha256').update(blob.stdout).digest('hex');
   if (fileHash !== expectedHash) {
-    if (explicit) throw new Error(`--commit ${explicit} does not match measured bundle ${file}`);
+    if (explicit) throw new Error(`${optionName} ${explicit} does not match measured bundle ${file}`);
     return null;
   }
-  if (explicit) return explicit;
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
-  return head.status === 0 ? head.stdout.trim() : null;
+  return commit;
 }
 
 function describeEnvironment() {
@@ -266,7 +270,7 @@ async function main() {
   });
   const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null, domChurnSeed: args.domChurn ? DETERMINISTIC_PROBE_SEED : null };
   const candidateCommit = sourceCommit(args.commit, abs[args.ab ? 1 : 0]);
-  const baselineCommit = args.ab ? sourceCommit(args.baselineCommit, abs[0]) : null;
+  const baselineCommit = args.ab ? sourceCommit(args.baselineCommit, abs[0], '--baseline-commit') : null;
   const report = {
     provenanceSchema: 2,
     generatedAt: new Date().toISOString(),

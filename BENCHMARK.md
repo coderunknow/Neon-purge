@@ -1165,8 +1165,8 @@ node scripts/bench.js --ab /tmp/base43.html index.html --repeat 5 --seed 2026121
   --baseline-commit 43246bf9fcf9fe83d25764989cf5d84465d85c51 \
   --commit "$(git rev-parse HEAD)" --json benchmarks/ab-seed.json
 npm run bench:check                                                         # CI gate vs benchmarks/baseline.json
-# The old e3d238a comparison below was removed: that commit is absent from this
-# checkout's history, so neither its baseline bytes nor provenance can be verified.
+# Historical e3d238a measurements are not reproducible: that commit is absent
+# from this checkout, so its baseline bytes and provenance cannot be verified.
 ```
 
 ## Hot-path allocation & wall-query pass — `arena/4b5e55d2` (2026-12-11 UTC)

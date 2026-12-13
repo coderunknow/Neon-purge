@@ -790,8 +790,9 @@ fixed in the current working changes:
 - Missing or option-shaped values for any value-taking `scripts/bench.js` flag
   now fail during parsing instead of consuming the next option as a value.
 - Provenance is emitted only when the exact measured `index.html` bytes match
-  the named git revision. An external file cannot inherit the harness checkout's
-  `HEAD`; without explicit matching metadata its commit is `null`.
+  the named git revision; aliases and abbreviated hashes are normalized to the
+  full commit SHA. An external file cannot inherit the harness checkout's `HEAD`;
+  without explicit matching metadata its commit is `null`.
 - New benchmark reports use schema 2 and store explicit `candidateCommit` and
   `baselineCommit`. `ab-stats.js` treats the ambiguous legacy `commit` as
   baseline provenance only; pre-schema-2 candidate provenance remains unknown.

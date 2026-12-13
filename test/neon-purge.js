@@ -1438,10 +1438,14 @@ test('benchmark measurement completes and returns metrics', () => {
     fs.writeFileSync(externalHtml,headBundle);
     assert(sourceCommit(null, externalHtml)===null, 'external bundle paths are not attributed to checkout HEAD');
     assert(sourceCommit(head, externalHtml)===head, 'an explicitly attributed external bundle is accepted when its bytes match');
+    assert(sourceCommit('HEAD', externalHtml)===head&&sourceCommit(head.slice(0,7), externalHtml)===head, 'commit refs and short hashes normalize to full SHAs');
     fs.appendFileSync(externalHtml,' ');
     let rejectedMismatch=false;
     try { sourceCommit(head, externalHtml); } catch (error) { rejectedMismatch=/does not match measured bundle/.test(error.message); }
     assert(rejectedMismatch, 'explicit commit provenance is rejected when bundle bytes differ');
+    let rejectedBaselineMismatch=false;
+    try { sourceCommit(head, externalHtml, '--baseline-commit'); } catch (error) { rejectedBaselineMismatch=/--baseline-commit/.test(error.message); }
+    assert(rejectedBaselineMismatch, 'baseline provenance errors name the correct CLI option');
   } finally { fs.rmSync(tempDir,{recursive:true,force:true}); }
   const { measure } = require('../scripts/lib/measure');
   const bundle = HARNESS.loadBundle();
