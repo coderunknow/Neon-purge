@@ -39,10 +39,10 @@ document.addEventListener('visibilitychange', () => {
     last = performance.now();
   }
 });
-const KEY_BY_CODE={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',Space:' ',KeyQ:'q',KeyE:'e',KeyR:'r',KeyF:'f',KeyG:'g',KeyT:'t',KeyB:'b',KeyK:'k',Tab:'tab',Digit1:'1',Digit2:'2',Digit3:'3',Digit4:'4',Escape:'escape',ArrowUp:'arrowup',ArrowDown:'arrowdown',ArrowLeft:'arrowleft',ArrowRight:'arrowright',PageUp:'pageup',PageDown:'pagedown'};
+const KEY_BY_CODE={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',Space:' ',KeyQ:'q',KeyE:'e',KeyR:'r',KeyF:'f',KeyG:'g',KeyT:'t',KeyB:'b',KeyK:'k',KeyO:'o',KeyV:'v',Tab:'tab',Digit1:'1',Digit2:'2',Digit3:'3',Digit4:'4',Escape:'escape',ArrowUp:'arrowup',ArrowDown:'arrowdown',ArrowLeft:'arrowleft',ArrowRight:'arrowright',PageUp:'pageup',PageDown:'pagedown'};
 function isEditableTarget(t){return !!(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName||'')));}
 function keyId(e){return KEY_BY_CODE[e.code] || (e.key===' ' ? ' ' : (e.key||'').toLowerCase());}
-function isGameKey(k){return ['w','a','s','d',' ','q','e','r','f','g','t','b','k','tab','1','2','3','4','escape','arrowup','arrowdown','arrowleft','arrowright','pageup','pagedown'].includes(k);}
+function isGameKey(k){return ['w','a','s','d',' ','q','e','r','f','g','t','b','k','o','v','tab','1','2','3','4','escape','arrowup','arrowdown','arrowleft','arrowright','pageup','pagedown'].includes(k);}
 addEventListener('compositionstart',()=>{
   __npCompositionActive=true;
   if(state==='playing') resetInput();
@@ -70,6 +70,7 @@ addEventListener('keydown', e => {
   if (isEditableTarget(e.target)) return;
   if (e.isComposing || e.key==='Process' || e.keyCode===229 || __npCompositionActive) return;
   const k = keyId(e);
+  if ((k==='o'||k==='v')&&e.repeat) return;
   if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) {
     if(k!=='escape') e.preventDefault();
     return;
@@ -96,6 +97,8 @@ addEventListener('keydown', e => {
   if (state === 'levelup' && ['1', '2', '3'].includes(k)) { pickCard(+k - 1); return; }
   if (k === 'tab' && (state === 'playing' || state === 'paused')) { window.openStatPanel(); return; }
   if (state === 'playing') {
+    if (k === 'o') { autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();return; }
+    if (k === 'v') { cycleAutoTargetMode();return; }
     if (k === 'q') toggleWeapon();
     else if (k === '1') window.setWeapon('gun');
     else if (k === '2') window.setWeapon('sword');
@@ -214,6 +217,7 @@ bindHudPanelBtn(document.getElementById('hudStatBtn'),window.openStatPanel);
 document.getElementById('musicToggle').onclick=()=>window.toggleMusic();
 document.querySelectorAll('.musicModeBtn').forEach(b=>b.onclick=()=>window.setMusicMode(b.dataset.mode));
 document.getElementById('autoToggle').onclick=()=>{autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();};
+const autoTargetToggle=document.getElementById('autoTargetToggle');if(autoTargetToggle)autoTargetToggle.onclick=()=>cycleAutoTargetMode();
 document.getElementById('screenShakeToggle').onclick=()=>{screenShakeEnabled=!screenShakeEnabled;window.updateSettingsButtons();window.saveSettings();};
 const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;__npReduceMotionExplicit=true;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const colorToggle=document.getElementById('colorToggle');if(colorToggle)colorToggle.onclick=()=>{colorIntensity=colorIntensity>=1.2?0.8:(colorIntensity>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};

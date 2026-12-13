@@ -12,6 +12,11 @@ Hot-path CPU is noisy on the shared 2-vCPU sandbox. Small proxy timing differenc
 are not a trustworthy signal; use the fresh whole-runtime A/A and preregistered
 workload-specific gate below rather than the historical ±12% summary.
 
+`npm run check:benchmarks` verifies every schema-2 paired-stats sidecar against a
+fresh deterministic analysis of its source report, including the recorded report
+path and arm provenance. It runs as part of `npm run ci` to catch stale or mismatched
+benchmark artifacts.
+
 ## Fresh whole-runtime A/A and preregistered gate
 
 Recorded **before any runtime source edits** for the whole-runtime audit. The frozen
@@ -819,13 +824,13 @@ a headed baseline on the target hardware are available.
 
 ## Method (`scripts/bench.js`)
 
-- `node scripts/bench.js --ab <baseline.html> <candidate.html> --repeat 5 --commit <sha> --json out.json`
+- `node scripts/bench.js --ab <baseline.html> <candidate.html> --repeat 5 --baseline-commit <baseline-sha> --commit <candidate-sha> --json out.json`
 - **Interleaved**: baseline and candidate alternate (A,B,A,B…), so drift hits both equally.
 - **Fresh child process per repetition**: no JIT, GC or rAF state carried over.
 - Each repetition: boot; 300 menu frames; 600 Hard Classic combat frames (16 ms steps); 15 run-start samples (start clicks plus 80 simulated frames, including early playing frames after the 1.2 s transition; return-to-menu/stop time is excluded; heap is sampled after 40 additional frames).
-- Reported per metric: **median** across repetitions (primary). **Best-of-run** = minimum, reported for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn have **median only** (no minimum is reported for them). Best values never replace the median.
-- Deterministic DOM-op counters are read once per target (no timing noise).
-- The JSON records the source commit, config, environment (CPU, cores, Node) and the SHA-256 of each target.
+- Reported per metric: **median** across repetitions (primary). **New reports** retain best-of-run (minimum across repetitions) for every lower-is-better sample metric: boot, all menu/combat distribution fields, cycle distributions, death-screen fields when measured, heap growth/use, RSS, and frames over 16 ms. Higher-is-better metrics use the maximum. Best values never replace the median. New reports store each run's full measured summary in `perRun`; historical reports only support re-analysis for fields they actually retained. Earlier reports omit per-run RSS and cannot retroactively supply an RSS minimum.
+- Deterministic DOM-op counters are read once per target (no timing noise); their best value is the exact same observed count.
+- The JSON records provenance schema 2, config, environment (CPU, cores, Node) and the SHA-256 of each target. A commit is reported only when the measured HTML exactly matches that commit's `index.html`; external targets without an explicit matching `--commit`/`--baseline-commit` remain unspecified. Older records without `baselineCommit` treat their legacy `commit` field as baseline provenance, not candidate provenance.
 
 ## Current behavioural-gate baseline (frozen before this task)
 
@@ -1162,11 +1167,11 @@ node scripts/canvas-ops.js --print                                        # per-
 node scripts/canvas-ops.js --target /tmp/base43.html --commit 43246bf --update
 git show 43246bf9fcf9fe83d25764989cf5d84465d85c51:index.html > /tmp/base43.html
 node scripts/bench.js --ab /tmp/base43.html index.html --repeat 5 --seed 20261210 \
-  --commit 43246bf9fcf9fe83d25764989cf5d84465d85c51 --json benchmarks/ab-seed.json
+  --baseline-commit 43246bf9fcf9fe83d25764989cf5d84465d85c51 \
+  --commit "$(git rev-parse HEAD)" --json benchmarks/ab-seed.json
 npm run bench:check                                                         # CI gate vs benchmarks/baseline.json
-git show e3d238a:index.html > /tmp/baseline.html
-node scripts/bench.js --ab /tmp/baseline.html index.html --repeat 5 \
-  --commit e3d238ae9ad64f90f75c88fa20f83ca47c724d6b --json /tmp/ab.json
+# Historical e3d238a measurements are not reproducible: that commit is absent
+# from this checkout, so its baseline bytes and provenance cannot be verified.
 ```
 
 ## Hot-path allocation & wall-query pass — `arena/4b5e55d2` (2026-12-11 UTC)
@@ -1529,8 +1534,11 @@ and hash-matched against the working tree. `npm run check:sync` green (all 17
 **Frozen config (identical for baseline and every later candidate A/B arm):**
 `node scripts/bench.js --target /tmp/np-e8de8006/baseline-e50e9db.html
 --repeat 15 --menu-frames 300 --combat-frames 600 --cycles 15 --seed 20261212
---commit e50e9db5aeb37874a0a5c5e10a3540078d682945 --json <record>`; the A/B arm
-used the same flags with `--ab <frozen bundle> index.html`. `stepMs: 16`,
+--commit e50e9db5aeb37874a0a5c5e10a3540078d682945 --json <record>`; the
+historical A/B arm used `--ab <frozen bundle> index.html`, with
+`--baseline-commit e50e9db5aeb37874a0a5c5e10a3540078d682945` and
+`--commit d1fe9829d5d0b233c4fd2eec667717f677f1ef6c` (the exact matching
+candidate bundle). `stepMs: 16`,
 `warmupFrames: 60`, `mode: 'classic'`, `difficulty: 'hard'` and
 `domChurnSeed: 20261210` are harness constants recorded in each report's
 `config` object — they are **not** CLI flags. Node v22.22.3, 2 vCPU, 3.8 GB,
@@ -1632,3 +1640,254 @@ one label each. This is a deterministic work-count reduction (≈13 short-lived
 strings/frame removed by source inspection on the desktop path, plus 6 mobile
 labels), **not** a measured wall-clock speedup; the timing A/B above is
 inconclusive, so no speed claim is attached.
+
+## Fresh audit A/B — target priority + map-selection hardening (2026-12-13 UTC)
+
+The pre-change bundle was frozen from the actual branch base before edits:
+commit `9f2395f3701d1d4b4100da0e840cbe85ed2a923b`, `index.html` SHA-256
+`90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84`. Its
+initial 15-run record, `benchmarks/run-prechange-9f2395f.json`, used 300 menu
+frames, 600 combat frames, 15 cycles, 16 ms step, 60 warm-up frames, Classic/Hard,
+seed unset, and DOM-churn seed `20261210`; environment was Node v22.22.3, Xeon
+2.60 GHz, 2 vCPU, Linux 6.1.158+. This frozen pre-change run is kept separate
+from, and is not substituted with, the baseline arm in any later paired run:
+
+| Metric | Frozen pre-change median | Best verified value (min) |
+|---|---:|---:|
+| Boot (ms) | 347.444 | 327.007 |
+| Menu mean (ms) | 0.072082 | 0.062896 |
+| Combat mean (ms) | 0.183982 | 0.164341 |
+| Combat p95 (ms) | 0.317659 | 0.278084 |
+| Combat p99 (ms) | 0.885001 | 0.435835 |
+| Cycle mean (ms) | 10.294039 | 9.327510 |
+| Heap growth (MB) | 3.456 | -9.177 |
+| Combat frames >16.67 ms | 0 | 0 |
+| DOM operations/frame (exact) | 2.033 | 2.033 |
+
+The candidate bundle in the first paired run was built at commit
+`45f252c5ef674e6ca97b6077c65e7205abfeb968` and has SHA-256
+`ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`. The
+30-pair comparison below uses the frozen `9f2395f` bundle as its baseline;
+the later `45f252c` → `55c846f` follow-up is recorded separately below.
+
+| Config | Value |
+|---|---|
+| Paired repetitions | 30 fresh-process interleaved A/B pairs; a 15-pair A/A identical-bundle control also ran |
+| Workload | 300 menu frames, 600 combat frames, 15 cycles, 16 ms step, 60 warm-up frames, Classic/Hard |
+| Randomization | Seed unset (`null`) in both arms; DOM-churn probe seed 20261210 |
+| Environment | Node v22.22.3, Intel Xeon 2.60 GHz, 2 vCPU, Linux 6.1.158+ |
+| Raw records | Initial 15-pair A/B `benchmarks/run-ab-45f252c.json` + stats; expanded 30-pair A/B `benchmarks/run-ab-45f252c-30.json` + stats; same-bundle A/A `benchmarks/run-aa-9f2395f.json` + stats |
+
+The table reports each arm's median across repetitions and the runner's best
+single verified value (minimum; lower is better). Best-of-run is descriptive,
+not a paired estimate and not used to claim improvement.
+
+| Metric | Baseline median | Candidate median | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|
+| Boot (ms) | 348.308 | 351.317 | 325.973 | 324.372 |
+| Menu mean (ms) | 0.072195 | 0.072042 | 0.063204 | 0.063940 |
+| Combat mean (ms) | 0.181934 | 0.177234 | 0.154386 | 0.141383 |
+| Combat p95 (ms) | 0.312759 | 0.296491 | 0.263079 | 0.237228 |
+| Combat p99 (ms) | 0.695627 | 0.837038 | 0.423656 | 0.328106 |
+| Cycle mean (ms) | 10.162913 | 10.263078 | 9.019031 | 9.205272 |
+| Heap growth (MB) | 2.246 | 3.060 | -10.459 | -10.175 |
+| Combat frames >16.67 ms | 0 | 0 | n/a | n/a |
+| DOM operations/frame (exact) | 2.033 | 2.033 | n/a | n/a |
+
+Paired median candidate-minus-baseline differences, deterministic-bootstrap
+95% CIs, and exact sign tests (all lower-is-better):
+
+| Metric | Median paired diff | 95% CI | Candidate better | p | Verdict |
+|---|---:|---:|---:|---:|---|
+| Boot (ms) | +3.833 | [-1.311, +12.806] | 13/30 | 0.5847 | within noise |
+| Menu mean (ms) | -0.000 | [-0.003, +0.003] | 15/30 | 1.0000 | within noise |
+| Combat mean (ms) | -0.001 | [-0.014, +0.008] | 15/30 | 1.0000 | within noise |
+| Combat p95 (ms) | -0.016 | [-0.036, +0.011] | 18/30 | 0.3616 | within noise |
+| Combat p99 (ms) | +0.022 | [-0.202, +0.379] | 14/30 | 0.8555 | within noise |
+| Cycle mean (ms) | -0.179 | [-0.452, +0.303] | 18/30 | 0.3616 | within noise |
+| Heap growth (MB) | +0.578 | [-0.802, +2.346] | 13/30 | 0.5847 | within noise |
+
+**Negative signals retained:** candidate median boot was +0.9%, combat p99 +20.3%
+(about +0.141 ms by the arm medians), cycles +1.0%, and heap growth +36.2%.
+The 15-pair A/B's boot CI was above zero (+3.720 ms, CI [+0.207,+4.793],
+4/15 wins, p=0.1185); expanding to 30 pairs produced CI [-1.311,+12.806],
+13/30 wins, p=0.5847. The 15-pair same-bundle A/A boot median difference was
++10.655 ms (CI [-9.377,+18.148], p=0.3018), demonstrating substantial shared-
+machine variability. No timing or memory improvement is claimed; the 30-pair
+A/B intervals include zero for every metric, while the adverse medians remain
+visible above. Both arms had 0 combat frames over 16.67 ms and exactly
+2.033 DOM operations/frame.
+
+`npm run test:canvas` on this candidate reports 781.344 combat canvas operations
+per frame (identical to the baseline buckets); DOM churn remains exactly
+2.033/frame. These deterministic counts show no new steady-frame DOM/canvas
+work in the default auto-fire-off benchmark path; they do not measure target-
+selection CPU cost when assist is enabled. E2E rendering remains unverified
+locally because the sandbox has no Playwright browser executables; CI is the
+required browser gate.
+
+## Platform-preference restore follow-up — 45f252c → 55c846f (2026-12-13 UTC)
+
+The last runtime change applied the allowlisted auto-fire target preference when
+CrazyGames profile data arrives after initial boot, and added an assertion that
+a later settings save preserves the restored value. It changes no per-frame
+path; desktop benchmark bundles use the default `nearest` mode and do not execute
+the CrazyGames profile reload. As required, this follow-up compares against the
+immediately preceding verified bundle, not the older main-tip baseline:
+
+- Baseline commit `45f252c5ef674e6ca97b6077c65e7205abfeb968`, HTML SHA-256
+  `ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`.
+- Candidate commit `55c846f901f120a8fdd105b27212530980284a49`, HTML SHA-256
+  `a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`.
+- Identical workload on both sides: 30 interleaved fresh-process pairs,
+  300/600 menu/combat frames, 15 cycles, 16 ms step, 60 warmup frames,
+  Classic/Hard, `seed:null`, DOM probe seed 20261210; Node 22.22.3, Xeon
+  2.60 GHz, 2 vCPU. A same-bundle A/A control used the same config/workload.
+- Records: `run-ab-55c846f-30.json` + `run-ab-55c846f-30-stats.json`,
+  `run-aa-45f252c-30.json` + stats. The 15-pair probe, repeated 30-pair probe,
+  15-pair A/A, and seeded 15-pair A/B are also retained (`run-ab-55c846f.json`,
+  `run-ab-55c846f-30b.json`, `run-aa-45f252c.json`, `run-ab-55c846f-seeded.json`,
+  each with matching `-stats.json` where applicable). These follow-up records use
+  provenance schema 2; both arm hashes were checked against the full commit's
+  `index.html` before recording separate baseline/candidate SHAs.
+
+| Metric | Baseline median | Candidate median | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|
+| Boot (ms) | 344.124 | 344.198 | 324.117 | 329.941 |
+| Menu mean (ms) | 0.071030 | 0.071275 | 0.062546 | 0.063646 |
+| Combat mean (ms) | 0.183453 | 0.179350 | 0.149484 | 0.153257 |
+| Combat p95 (ms) | 0.317623 | 0.328296 | 0.245628 | 0.255975 |
+| Combat p99 (ms) | 0.996642 | 0.849912 | 0.341296 | 0.372772 |
+| Cycle mean (ms) | 9.713564 | 9.825107 | 9.191736 | 9.329011 |
+| Heap growth (MB) | 2.461 | 2.909 | -10.692 | -7.794 |
+| Combat frames >16.67 ms | 0 | 0 | n/a | n/a |
+| DOM operations/frame (exact) | 2.033 | 2.033 | n/a | n/a |
+
+30-pair A/B paired deltas (candidate minus baseline) were all inconclusive at
+p<0.05 and all bootstrap intervals included zero. Boot −1.011 ms (CI
+[−5.884,+6.739], p=1.0000); menu mean +0.000 ms (CI [−0.004,+0.006], p=1.0000);
+combat mean −0.004 ms (CI [−0.015,+0.004], p=0.3616); p95 +0.010 ms (CI
+[−0.019,+0.026], p=0.8555); p99 −0.160 ms (CI [−0.316,−0.001], p=0.0987,
+"better (CI only)"); cycle +0.081 ms (CI [−0.171,+0.186], p=0.5847); heap
+−0.516 MB (CI [−1.969,+0.307], p=0.3616). No timing or memory benefit is
+claimed.
+
+**Adverse signal history retained:** the first unseeded 30-pair A/B showed a
+combat-p95 regression (+0.015 ms, 95% CI [+0.002,+0.041], p=0.0428). A second
+30-pair unseeded run gave +0.010 ms (CI [−0.019,+0.026], p=0.8555), and a
+seeded 15-pair A/B gave +0.005 ms (CI [−0.007,+0.017], p=1.0000); neither
+replicated significance. The 30-pair same-bundle A/A p95 difference was
++0.003 ms (CI [−0.007,+0.029], p=0.8555). A separate 15-pair A/A generated
+false-positive combat-mean and p99 regressions (p=0.0074 and 0.0352) despite
+identical bundle hashes. We therefore retain the first p95 result as a noisy,
+unreplicated warning, not as a proven runtime regression or an improvement.
+Across this follow-up, all arms had 0 frames >16.67 ms and 2.033 DOM operations
+per frame.
+
+## Fresh best-value capture — 30-pair profile follow-up replay (2026-12-13)
+
+Replayed the most recent valid A/B comparison so the retained JSON now records a
+per-run best for **every** measured sample metric, including RSS, heap-in-use,
+frame counts, and all distribution fields; the human-readable A/B table now shows
+those expanded metrics as well. Measurement runner: commit `272a66a`
+(full commit in Git history). This changes reporting only, not the game bundle or
+timing workload. Exact source bundles and unchanged comparison config:
+
+- Baseline: `45f252c5ef674e6ca97b6077c65e7205abfeb968`, SHA-256
+  `ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`.
+- Candidate: `55c846f901f120a8fdd105b27212530980284a49`, SHA-256
+  `a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`.
+  The current `index.html` remains byte-identical to this measured candidate.
+- Both arms: 30 interleaved fresh-process pairs; 300 menu frames; 600 combat
+  frames; 15 cycles; 16 ms step; 60 warmup frames; Classic/Hard; unseeded timing
+  (`seed:null`); deterministic DOM probe seed `20261210`; Node v22.22.3; Intel
+  Xeon @ 2.60 GHz; 2 vCPU; 3.8 GB RAM; Linux 6.1.158+.
+- A/A: same candidate bundle in both arms, same 30-pair config. Reports:
+  `benchmarks/run-ab-55c846f-best-30.json` and
+  `benchmarks/run-ab-55c846f-best-30-stats.json`; same-bundle control in
+  `benchmarks/run-aa-55c846f-best-30.json` and its `-stats.json`.
+
+| Metric | Baseline median | Candidate median | Baseline best (min) | Candidate best (min) |
+|---|---:|---:|---:|---:|
+| Boot (ms) | 361.504 | 355.317 | 338.154 | 312.749 |
+| Menu mean (ms) | 0.074547 | 0.070927 | 0.066314 | 0.061591 |
+| Menu median (ms) | 0.068 | 0.067 | 0.065 | 0.061 |
+| Menu p95 (ms) | 0.115 | 0.112 | 0.104 | 0.092 |
+| Menu p99 (ms) | 0.187 | 0.165 | 0.139 | 0.134 |
+| Menu max (ms) | 0.384 | 1.367 | 0.177 | 0.159 |
+| Combat mean (ms) | 0.189251 | 0.184038 | 0.163770 | 0.136668 |
+| Combat median (ms) | 0.156 | 0.152 | 0.144 | 0.110 |
+| Combat p95 (ms) | 0.347 | 0.331 | 0.273 | 0.237 |
+| Combat p99 (ms) | 0.973 | 0.797 | 0.478 | 0.374 |
+| Combat max (ms) | 5.962 | 6.240 | 1.122 | 1.770 |
+| Cycle mean (ms) | 10.286 | 10.364 | 9.445 | 8.319 |
+| Cycle median (ms) | 9.652 | 10.037 | 9.150 | 7.927 |
+| Cycle max (ms) | 15.166 | 14.392 | 11.883 | 11.082 |
+| Death mean (ms) | 0.079 | 0.078 | 0.064 | 0.069 |
+| Death median (ms) | 0.115 | 0.115 | 0.105 | 0.102 |
+| Death max (ms) | 1.523 | 1.659 | 0.197 | 0.213 |
+| Heap growth (MB) | 4.611 | 4.478 | -10.612 | -8.653 |
+| Heap used (MB) | 61.777 | 61.621 | 50.625 | 51.264 |
+| RSS (MB) | 145.375 | 146.621 | 140.875 | 140.270 |
+| Combat frames >16.67 ms | 0 | 0 | 0 | 0 |
+| DOM ops/frame (exact) | 2.033 | 2.033 | 2.033 | 2.033 |
+| DOM `getElementById`/frame | 0 | 0 | 0 | 0 |
+| DOM `querySelector`/frame | 0 | 0 | 0 | 0 |
+| DOM `querySelectorAll`/frame | 0 | 0 | 0 | 0 |
+| DOM `classList`/frame | 1 | 1 | 1 | 1 |
+| DOM attribute ops/frame | 0 | 0 | 0 | 0 |
+| DOM style/text writes/frame | 1.033 | 1.033 | 1.033 | 1.033 |
+
+All A/B paired primary intervals include zero and sign tests are nonsignificant:
+boot Δ−2.717 ms (95% CI [−11.661,+11.365], p=0.8555); menu mean Δ−0.001 ms
+(CI [−0.005,+0.004], p=0.8555); combat mean Δ−0.009 ms (CI [−0.012,+0.010],
+p=0.3616); combat p95 Δ−0.008 ms (CI [−0.032,+0.012], p=0.8555); combat p99
+Δ−0.090 ms (CI [−0.301,+0.057], p=0.3616); cycles Δ−0.008 ms (CI
+[−0.374,+0.405], p=1.0000); heap growth Δ−0.781 MB (CI [−2.923,+2.440],
+p=0.3616). The median cycle and RSS values moved adversely; heap-used and heap-growth
+medians moved slightly lower. All are noisy, and no timing or memory improvement
+is claimed.
+
+The A/A report also shows a candidate-direction combat-p99 bootstrap CI excluding
+zero (paired median −0.171 ms, CI [−0.328,−0.025]) while its exact sign test is
+not significant (p=0.0987). Identical bundle hashes therefore still produce a
+nominal tail signal; treat it as a warning about small-sample variability, not
+performance evidence. A first A/A retry attempt ended before writing a report and
+was discarded entirely; only the complete saved 30-pair A/A record above is used.
+
+## Fresh submerged-Mole selector fix replay (2026-12-13)
+
+The runtime correction changed the submerged-enemy predicate in `nearestEnemy()`
+and `autoFireTarget()` from the invalid `dive.under` lookup to the actual entity
+shape (`dive === true`, sibling `under === true`). Freeze the immediate pre-fix
+bundle from commit `286356e41475d1db13782c30530348f95d3418b1` (SHA-256
+`a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`) against
+fixed candidate commit `248e7ea43ee1a2b4605067249839e813786b5cda` (SHA-256
+`a982f006a1e9037c816399b04791d57bfcdb7caa87663f1ae350689b6a9cb1f9`). This
+uses the immediately preceding run, not the older frozen `9f2395f` baseline.
+The source correction does not alter the benchmark workload until Mole spawns at
+70 seconds; this 9.6-second combat sample therefore cannot establish the fix's
+runtime impact, only check for gross unrelated regressions.
+
+Both the A/B and same-bundle A/A used 30 interleaved fresh-process pairs, 300
+menu frames, 600 combat frames, 15 cycles, 16 ms step, 60 warmup frames,
+Classic/Hard, seed `null`, DOM probe seed `20261210`, Node v22.22.3, Intel Xeon
+2.60 GHz, 2 vCPU, 3.8 GB RAM, Linux 6.1.158+. Complete per-run metrics and
+best-of-run values are retained in:
+
+- `benchmarks/run-ab-mole-filter-248e7ea-30.json` and its `-stats.json`.
+- `benchmarks/run-aa-mole-filter-248e7ea-30.json` and its `-stats.json`.
+
+The paired A/B boot delta was −3.888 ms (95% CI [−10.603,−1.020], sign-test
+p=0.0428); this isolated nominal result is not attributed to the Mole predicate.
+The same-bundle A/A boot delta was −2.920 ms (CI [−9.786,+3.152], p=0.3616),
+showing material run noise. All other paired primary A/B metrics were within
+noise (menu mean p=0.3616; combat mean p=1.0000; p95 p=0.8555; p99 p=0.8555;
+cycle mean p=0.5847; heap growth p=0.3616). In this A/A, the p99 paired median
+was −0.030 ms (CI [−0.173,+0.057], p=0.3616), also within noise. The earlier
+same-bundle p99 CI-exclusion warning belongs to the separate replay immediately
+above, not this control. Raw A/B medians for combat p95/p99 and heap growth/use/RSS
+moved adversely; per-run noise and A/A make these exploratory only. Every arm had
+zero frames over 16.67 ms and exactly 2.033 DOM operations/frame. No performance
+improvement is claimed; the isolated boot signal and adverse median movements stay
+visible in the saved reports.

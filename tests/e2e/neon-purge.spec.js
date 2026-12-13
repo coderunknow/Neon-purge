@@ -165,6 +165,34 @@ test.describe('menu + boot', () => {
     expect(errors).toEqual([]);
   });
 
+  test('auto-fire hotkeys and target-priority settings stay in sync', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+    await startClassicRun(page);
+    const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
+    if (isTouch) {
+      await tapMobileMenu(page);
+    } else {
+      await page.keyboard.press('o');
+      await page.keyboard.press('v');
+      await expect.poll(() => page.evaluate(() => window.__npQA.getSettingsForTest())).toMatchObject({autoFire:true,autoTargetMode:'elite'});
+      await page.keyboard.press('Escape');
+    }
+    await expect(page.locator('#pause')).toHaveClass(/show/);
+    await page.locator('#pSettingsBtn').click();
+    await expect(page.locator('#settings')).toHaveClass(/show/);
+    const priority=page.locator('#autoTargetToggle');
+    const before=isTouch?'TARGET: NEAREST':'TARGET: ELITE';
+    const after=isTouch?'TARGET: ELITE':'TARGET: BOSS';
+    await expect(priority).toHaveText(before);
+    await priority.click();
+    await expect(priority).toHaveText(after);
+    const selected=isTouch?'elite':'boss';
+    await expect.poll(() => page.evaluate(() => window.__npQA.getSettingsForTest().autoTargetMode)).toBe(selected);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('np_settings_v3')).autoTargetMode)).toBe(selected);
+    expect(errors).toEqual([]);
+  });
+
   test('pause and resume', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/');

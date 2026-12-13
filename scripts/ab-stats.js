@@ -72,7 +72,19 @@ function analyse(record) {
   const A = record && record.results && record.results.baseline && record.results.baseline.perRun;
   const B = record && record.results && record.results.candidate && record.results.candidate.perRun;
   if (!Array.isArray(A) || !Array.isArray(B)) throw new Error('record has no results.<arm>.perRun — re-run bench.js --ab with a build that records repetitions');
-  const out = { file: null, pairs: Math.min(A.length, B.length), seed: (record.config || {}).seed, metrics: {} };
+  const hasBaselineProvenance = Object.prototype.hasOwnProperty.call(record, 'baselineCommit');
+  const modernProvenance = record.provenanceSchema === 2
+    && Object.prototype.hasOwnProperty.call(record, 'candidateCommit')
+    && record.candidateCommit === (record.commit || null);
+  const out = {
+    provenanceSchema: modernProvenance ? 2 : 1,
+    file: null, pairs: Math.min(A.length, B.length), seed: (record.config || {}).seed,
+    baselineCommit: modernProvenance ? (record.baselineCommit || null)
+      : (hasBaselineProvenance ? (record.baselineCommit || null) : (record.commit || null)),
+    candidateCommit: modernProvenance ? (record.candidateCommit || null) : null,
+    baselineSha256: record.results.baseline.sha256 || null, candidateSha256: record.results.candidate.sha256 || null,
+    metrics: {},
+  };
   for (const [name, key, lower] of METRICS) {
     const pairs = [];
     for (let i = 0; i < out.pairs; i++) {
@@ -114,11 +126,15 @@ function main() {
   let file = null, jsonOut = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--json') jsonOut = argv[++i];
-    else if (a === '--help' || a === '-h') {
+    if (a === '--json') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('-')) throw new Error('--json requires an output path');
+      jsonOut = argv[++i];
+    } else if (a === '--help' || a === '-h') {
       console.log('usage: node scripts/ab-stats.js <ab-record.json> [--json out.json]');
       return 0;
-    } else if (!file) file = a;
+    } else if (!a.startsWith('-') && !file) file = a;
+    else throw new Error(`unknown option or unexpected argument: ${a}`);
   }
   if (!file) file = 'benchmarks/ab-43246bf-final.json';
   const target = path.resolve(file);
@@ -128,8 +144,8 @@ function main() {
   out.file = path.relative(process.cwd(), target);
 
   console.log('NEON PURGE paired A/B analysis — ' + out.file);
-  console.log('  baseline ' + record.results.baseline.path + '  (' + (record.commit || record.results.baseline.commit || '?') + ')');
-  console.log('  candidate ' + record.results.candidate.path + '  (' + String(record.results.candidate.sha256 || '').slice(0, 12) + '…)');
+  console.log('  baseline ' + record.results.baseline.path + '  (commit ' + (out.baselineCommit || 'UNSPECIFIED') + ', sha256 ' + (out.baselineSha256 || 'UNSPECIFIED') + ')');
+  console.log('  candidate ' + record.results.candidate.path + '  (commit ' + (out.candidateCommit || 'UNSPECIFIED') + ', sha256 ' + (out.candidateSha256 || 'UNSPECIFIED') + ')');
   console.log('  ' + out.pairs + ' interleaved pairs, seed ' + out.seed + ' — significance level 0.05');
   console.log('  (paired diffs are candidate minus baseline; negative = candidate better)\n');
   console.log('  metric                 baseline   candidate      Δ%    median diff     95% CI          better in    p      verdict');
@@ -160,6 +176,9 @@ function main() {
   return 0;
 }
 
-if (require.main === module) process.exit(main());
+if (require.main === module) {
+  try { process.exit(main()); }
+  catch (error) { console.error('A/B STATS:', error.message); process.exit(2); }
+}
 
 module.exports = { analyse, signTest, median, bootstrapMedianCI, METRICS };

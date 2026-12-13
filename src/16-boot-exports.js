@@ -660,11 +660,13 @@ try {
       // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
       // observe the entity without waiting on jsdom timers.
       spawnBossNow(enc){return typeof spawnBoss==='function'?spawnBoss(BOSS_VARIANTS[0].id,enc):null;},
+      refreshBossBarForTest(e){if(typeof refreshBossBar!=='function')return false;refreshBossBar(e);return true;},
       startBossWaveForTest(enc){if(typeof startBossWave==='function')startBossWave(enc);},
       getEnemyCount(){return (enemies||[]).length;},
       // Drops every enemy and rebuilds the grid: the only way to prove a spawn SUCCEEDS
       // in the same run where the cap refused it (positive control).
       clearEnemiesForTest(){if(Array.isArray(enemies)){enemies.length=0;rebuildEnemyGrid();}},
+      rebuildEnemyGridForTest(){rebuildEnemyGrid();},
       // Fill the enemy list to the cap with live (non-dead) entries so a boss spawn is
       // refused exactly as it is in a crowded late-game frame. Returns how many it added.
       fillEnemiesToCap(){
@@ -882,7 +884,10 @@ try {
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
-      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,lang:currentLang};},
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang};},
+      setAutoTargetModeForTest(mode){if(!['nearest','elite','boss'].includes(mode))return false;autoTargetMode=mode;return true;},
+      getAutoFireTargetForTest(){const e=player?autoFireTarget(player.x,player.y):null;return e?{type:e.type,elite:!!e.elite,x:e.x,y:e.y}:null;},
+      cycleAutoTargetModeForTest(){return cycleAutoTargetMode();},
       getHudFormatCount(){return __npHudFormatCount;},
       // Run archive: exact storage path, no synthetic state. setRunArchiveForTest
       // writes the REAL key and drops the cache, so hostile-blob tests exercise

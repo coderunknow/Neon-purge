@@ -1413,6 +1413,84 @@ test('check-version reports package.json/runtime agreement', () => {
 // 48. Benchmark harness terminates (the previous script never exited)
 // ---------------------------------------------------------------------------
 test('benchmark measurement completes and returns metrics', () => {
+  const benchSource=fs.readFileSync(path.join(REPO,'scripts','bench.js'),'utf8');
+  assert(/--baseline-commit/.test(benchSource)&&/baseline commit \$\{report\.baselineCommit/.test(benchSource), 'A/B reports identify baseline and candidate commits independently');
+  const { parseArgs, sourceCommit } = require('../scripts/bench');
+  const parsed = parseArgs(['node', 'scripts/bench.js', '--ab', 'base.html', 'candidate.html', '--baseline-commit', 'base-sha', '--json', 'out.json', '--seed', '-42']);
+  assert(parsed.ab[0]==='base.html'&&parsed.ab[1]==='candidate.html'&&parsed.baselineCommit==='base-sha'&&parsed.json==='out.json'&&parsed.seed===-42, 'A/B provenance parsing leaves following options intact and preserves negative numeric values');
+  let rejectedMissingCommit=false;
+  try { parseArgs(['node', 'scripts/bench.js', '--baseline-commit', '--json', 'out.json']); } catch (error) { rejectedMissingCommit=/--baseline-commit requires a value/.test(error.message); }
+  assert(rejectedMissingCommit, 'an absent or option-shaped baseline commit is rejected');
+  let rejectedMissingSeed=false;
+  try { parseArgs(['node', 'scripts/bench.js', '--seed', '--json', 'out.json']); } catch (error) { rejectedMissingSeed=/--seed requires a value/.test(error.message); }
+  assert(rejectedMissingSeed, 'an option-shaped numeric value is rejected instead of consuming a later flag');
+  for (const [flag, value] of [['--repeat','Infinity'],['--repeat','0'],['--menu-frames','1.5'],['--combat-frames','-2'],['--cycles','NaN']]) {
+    let rejected=false;
+    try { parseArgs(['node','scripts/bench.js',flag,value]); } catch (error) { rejected=error.message.includes('requires a positive integer'); }
+    assert(rejected, `${flag} rejects non-positive, fractional, or non-finite counts (${value})`);
+  }
+  for (const value of ['Infinity','NaN','1.5']) {
+    let rejected=false;
+    try { parseArgs(['node','scripts/bench.js','--seed',value]); } catch (error) { rejected=/--seed requires a safe integer/.test(error.message); }
+    assert(rejected, `--seed rejects non-integer or non-finite values (${value})`);
+  }
+  let rejectedUnknownOption=false;
+  try { parseArgs(['node','scripts/bench.js','--repet','30']); } catch (error) { rejectedUnknownOption=/unknown option.*--repet/.test(error.message); }
+  assert(rejectedUnknownOption, 'unknown options are rejected instead of silently running defaults');
+  for (const argv of [
+    ['node','scripts/bench.js','--ab','base.html','candidate.html','--target','index.html'],
+    ['node','scripts/bench.js','--target','index.html','--baseline-commit','abc'],
+    ['node','scripts/bench.js','--ab','base.html','candidate.html','--ab','other.html','next.html'],
+  ]) {
+    let rejected=false;
+    try { parseArgs(argv); } catch (_) { rejected=true; }
+    assert(rejected, `conflicting benchmark modes are rejected (${argv.slice(2).join(' ')})`);
+  }
+  const cliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--baseline-commit','--json','/tmp/should-not-exist.json'],{cwd:REPO,encoding:'utf8'});
+  assert(cliFailure.status!==0&&/BENCH FAILED: --baseline-commit requires a value/.test(cliFailure.stderr)&&!cliFailure.stderr.includes(' at '), 'CLI reports malformed arguments without a stack trace');
+  const nonFiniteCliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--repeat','Infinity'],{cwd:REPO,encoding:'utf8'});
+  assert(nonFiniteCliFailure.status!==0&&/BENCH FAILED: --repeat requires a positive integer/.test(nonFiniteCliFailure.stderr)&&!nonFiniteCliFailure.stderr.includes(' at '), 'CLI rejects non-finite run counts cleanly before starting measurements');
+  for (const [args, message] of [[['--repeat','Infinity'],'--repeat requires a positive safe integer'],[['--repeat','0'],'--repeat requires a positive safe integer'],[['--typo'],'unknown option: --typo'],[['--json'],'unknown option: --json']]) {
+    const gateFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench-gate.js'),...args],{cwd:REPO,encoding:'utf8',timeout:5000});
+    assert(gateFailure.status!==0&&!gateFailure.error&&gateFailure.stderr.includes('BENCH GATE: '+message), `bench gate rejects ${args.join(' ')} before running measurements`);
+  }
+  for (const [args, message] of [[['--json'],'--json requires a value'],[['--seed','Infinity'],'--seed requires a safe integer'],[['--typo'],'unknown option or unexpected argument: --typo']]) {
+    const canvasFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','canvas-ops.js'),...args],{cwd:REPO,encoding:'utf8',timeout:5000});
+    assert(canvasFailure.status===2&&!canvasFailure.error&&canvasFailure.stderr.includes('CANVAS OPS: '+message), `canvas-ops rejects ${args.join(' ')} before measurement`);
+  }
+  const negativeCanvasSeed=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','canvas-ops.js'),'--seed','-42','--help'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(negativeCanvasSeed.status===0&&negativeCanvasSeed.stdout.includes('canvas'), 'canvas probe keeps supporting finite negative seeds');
+  const bootFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench-boot.js'),'index.html','index.html','Infinity'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(bootFailure.status===2&&!bootFailure.error&&/BENCH BOOT: reps must be a positive safe integer/.test(bootFailure.stderr), 'boot benchmark rejects non-finite reps before entering its loop');
+  const statsMissingOutput=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','browser-bench-stats.js'),'--json'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(statsMissingOutput.status!==0&&statsMissingOutput.stderr.includes('--json requires an output path'), 'paired browser stats reject an omitted output path');
+  const statsUnknownOption=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','browser-bench-stats.js'),'--typo'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(statsUnknownOption.status!==0&&statsUnknownOption.stderr.includes('unknown option or unexpected argument: --typo'), 'paired browser stats reject unknown flags');
+  const abStatsMissingOutput=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','ab-stats.js'),'--json'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(abStatsMissingOutput.status===2&&abStatsMissingOutput.stderr.includes('A/B STATS: --json requires an output path'), 'paired A/B stats reject an omitted output path cleanly');
+  const abStatsUnknownOption=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','ab-stats.js'),'--typo'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(abStatsUnknownOption.status===2&&abStatsUnknownOption.stderr.includes('A/B STATS: unknown option or unexpected argument: --typo'), 'paired A/B stats reject unknown flags cleanly');
+  const head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], {cwd:REPO, encoding:'utf8'}).trim();
+  const headBundle=require('child_process').execFileSync('git', ['show', 'HEAD:index.html'], {cwd:REPO});
+  const headHash=require('crypto').createHash('sha256').update(headBundle).digest('hex');
+  const repoIndex=path.join(REPO,'index.html');
+  const workingHash=require('crypto').createHash('sha256').update(fs.readFileSync(repoIndex)).digest('hex');
+  assert(sourceCommit(null, repoIndex)===(workingHash===headHash?head:null), 'in-checkout provenance is reported only when the bytes match HEAD');
+  const tempDir=fs.mkdtempSync(path.join(require('os').tmpdir(),'neon-bench-provenance-'));
+  const externalHtml=path.join(tempDir,'candidate.html');
+  try {
+    fs.writeFileSync(externalHtml,headBundle);
+    assert(sourceCommit(null, externalHtml)===null, 'external bundle paths are not attributed to checkout HEAD');
+    assert(sourceCommit(head, externalHtml)===head, 'an explicitly attributed external bundle is accepted when its bytes match');
+    assert(sourceCommit('HEAD', externalHtml)===head&&sourceCommit(head.slice(0,7), externalHtml)===head, 'commit refs and short hashes normalize to full SHAs');
+    fs.appendFileSync(externalHtml,' ');
+    let rejectedMismatch=false;
+    try { sourceCommit(head, externalHtml); } catch (error) { rejectedMismatch=/does not match measured bundle/.test(error.message); }
+    assert(rejectedMismatch, 'explicit commit provenance is rejected when bundle bytes differ');
+    let rejectedBaselineMismatch=false;
+    try { sourceCommit(head, externalHtml, '--baseline-commit'); } catch (error) { rejectedBaselineMismatch=/--baseline-commit/.test(error.message); }
+    assert(rejectedBaselineMismatch, 'baseline provenance errors name the correct CLI option');
+  } finally { fs.rmSync(tempDir,{recursive:true,force:true}); }
   const { measure } = require('../scripts/lib/measure');
   const bundle = HARNESS.loadBundle();
   const res = measure(bundle, { menuFrames: 10, combatFrames: 10, cycles: 1, warmupFrames: 2 });
@@ -1421,6 +1499,23 @@ test('benchmark measurement completes and returns metrics', () => {
   assert(res.combat.n === 10, 'combat samples collected');
   assert(res.cycleCount === 1, 'cycle measured');
   assert(res.combatState === 'playing', 'benchmark reached playing state, got ' + res.combatState);
+  const reduced=require('../scripts/bench').reduceRuns([res]);
+  assert(reduced.perRun[0].rssMB===res.rssMB&&reduced.best.rssMB===res.rssMB, 'RSS keeps per-run provenance and a verified minimum');
+  assert(reduced.best.heapUsedMB===res.heapUsedMB&&reduced.best.combatOver16===(res.combatOver16||0), 'heap-in-use and over-16ms best values are retained');
+  assert(reduced.best.menuP95===res.menu.p95&&reduced.best.cyclesMax===res.cycles.max, 'all measured timing distributions expose their best values');
+  assert(reduced.best.menuMax===res.menu.max&&reduced.best.combatMax===res.combat.max, 'distribution maximum samples retain their best-of-run minima');
+  const { reduceRuns, makeComparisonRows }=require('../scripts/bench');
+  const worse=structuredClone(res), better=structuredClone(res);
+  worse.rssMB=100; better.rssMB=90; worse.menu.p95=0.8; better.menu.p95=0.4;
+  worse.combatOver16=3; better.combatOver16=1;
+  worse.death=null; better.death=null;
+  const paired=reduceRuns([worse,better]);
+  assert(paired.best.rssMB===90&&paired.best.menuP95===0.4&&paired.best.combatOver16===1, 'best values are minima across all runs, not first-run summaries');
+  assert(paired.perRun[0].deathMean===null&&paired.best.deathMean===null, 'unmeasured death distributions stay null instead of becoming Infinity');
+  const missing=structuredClone(res); missing.rssMB=NaN; missing.death=null;
+  assert(reduceRuns([missing]).best.rssMB===null, 'best is null if every run lacks a finite sample');
+  const rows=makeComparisonRows(reduced,reduced);
+  assert(rows.some((row)=>row[0]==='RSS (MB)')&&rows.some((row)=>row[0]==='death median (ms)'), 'A/B output rows cover memory and death distribution metrics');
 });
 
 // ---------------------------------------------------------------------------
@@ -1528,7 +1623,7 @@ test('reduced-motion CSS clamp follows the effective JavaScript setting', () => 
   assert(!/@media\s*\(\s*prefers-reduced-motion/.test(rule), 'the OS media query cannot override a saved explicit motion-OFF choice');
 });
 
-test('CrazyGames saved motion choice overrides the OS default and survives a later settings save', () => {
+test('CrazyGames restores saved motion and auto-target preferences across settings saves', () => {
   const bootWithPreference = (settings, prefersReducedMotion) => {
     const { dom: testDom, win: testWin } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
     testWin.matchMedia = (query) => ({
@@ -1561,12 +1656,15 @@ test('CrazyGames saved motion choice overrides the OS default and survives a lat
   const explicitLocal = bootWithPreference({ reduceMotion: false }, true);
   try {
     assert(sdkChoice.win.document.body.classList.contains('reduced-motion'), 'the OS supplies the initial default before SDK settings load');
-    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false });
+    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false, autoTargetMode: 'boss' });
     sdkChoice.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(sdkChoice.win.__npQA.getSettingsForTest().autoTargetMode==='boss', 'SDK target priority overrides the boot-time default');
+    assert(sdkChoice.win.document.getElementById('autoTargetToggle').textContent==='TARGET: BOSS', 'the settings control reflects the synced target priority');
     assert(!sdkChoice.win.document.body.classList.contains('reduced-motion'), 'SDK saved false overrides the OS reduced-motion preference');
     assert(sdkChoice.win.document.getElementById('motionToggle').classList.contains('on'), 'the settings button reflects the SDK motion choice');
     sdkChoice.win.saveSettings();
     assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).reduceMotion === false, 'a later unrelated save preserves the applied SDK false choice');
+    assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).autoTargetMode==='boss', 'a later settings save keeps the synchronized target priority');
     assert(JSON.parse(sdkChoice.win.localStorage.getItem('np_settings_v3')).reduceMotion === false, 'the applied SDK choice is mirrored to local storage on save');
 
     const osDefaultData = attachSDKSettings(osDefault.win, { lang: 'en' });
@@ -3077,6 +3175,28 @@ test('a double release cannot put the same object in a pool twice', () => {
 test('the paired A/B statistics are exact, and the published record is consistent', () => {
   const stats = require('../scripts/ab-stats');
   const { signTest, median, bootstrapMedianCI, analyse } = stats;
+  const pairedRun={bootMs:1,menuMean:1,combatMean:1,combatP95:1,combatP99:1,cyclesMean:1,heapGrowthMB:1};
+  const provenance=analyse({provenanceSchema:2,commit:'candidate-sha',candidateCommit:'candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{sha256:'a'.repeat(64),perRun:[pairedRun]},candidate:{sha256:'b'.repeat(64),perRun:[pairedRun]}}});
+  assert(provenance.provenanceSchema===2&&provenance.baselineCommit==='baseline-sha'&&provenance.candidateCommit==='candidate-sha', 'paired stats retain distinct, explicitly verified commits and schema');
+  assert(provenance.baselineSha256==='a'.repeat(64)&&provenance.candidateSha256==='b'.repeat(64), 'paired stats retain both full bundle hashes');
+  const legacy=analyse({commit:'legacy-baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
+  assert(legacy.provenanceSchema===1&&legacy.baselineCommit==='legacy-baseline-sha'&&legacy.candidateCommit===null, 'legacy commit metadata remains baseline provenance, never candidate provenance');
+  const transitional=analyse({commit:'unverified-candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
+  assert(transitional.baselineCommit==='baseline-sha'&&transitional.candidateCommit===null, 'pre-v2 candidate metadata is not trusted without verified provenance');
+  const inconsistent=analyse({provenanceSchema:2,commit:'one-sha',candidateCommit:'another-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
+  assert(inconsistent.candidateCommit===null, 'schema-v2 candidate provenance must agree across the compatibility and explicit fields');
+  const artifactDir=fs.mkdtempSync(path.join(require('os').tmpdir(),'neon-bench-artifacts-'));
+  try {
+    const reportPath=path.join(artifactDir,'run-fixture.json');
+    const record={provenanceSchema:2,commit:'candidate-sha',candidateCommit:'candidate-sha',baselineCommit:'baseline-sha',config:{seed:null},results:{baseline:{sha256:'a'.repeat(64),perRun:[pairedRun]},candidate:{sha256:'b'.repeat(64),perRun:[pairedRun]}}};
+    fs.writeFileSync(reportPath,JSON.stringify(record));
+    const expected=analyse(record); expected.file=path.relative(process.cwd(),reportPath);
+    const statsPath=path.join(artifactDir,'run-fixture-stats.json');
+    fs.writeFileSync(statsPath,JSON.stringify(expected));
+    assert(require('../scripts/check-benchmarks').validateDirectory(artifactDir).errors.length===0, 'matching report and paired-stat artifacts validate');
+    expected.file='stale-report-name.json'; fs.writeFileSync(statsPath,JSON.stringify(expected));
+    assert(require('../scripts/check-benchmarks').validateDirectory(artifactDir).errors.length===1, 'stale paired-stat report paths are rejected');
+  } finally { fs.rmSync(artifactDir,{recursive:true,force:true}); }
   assert(median([3, 1, 2]) === 2, 'odd median');
   assert(median([4, 1, 3, 2]) === 2.5, 'even median averages the middle pair');
   // Exact binomial tails: 14 of 15 agreeing pairs is p = 2*(15+1)/2^15, and a coin-flip
@@ -3105,7 +3225,6 @@ test('the paired A/B statistics are exact, and the published record is consisten
   // The committed record: structure, provenance and internal consistency. Specific
   // verdicts are NOT asserted (a re-run on different hardware may legitimately change
   // them), but a significant flag must always agree with its own confidence interval.
-  const fs = require('fs');
   const file = '../benchmarks/ab-43246bf-final.json';
   if (!fs.existsSync(require('path').join(__dirname, file))) return; // record not shipped in this checkout
   const out = analyse(JSON.parse(fs.readFileSync(require('path').join(__dirname, file), 'utf8')));
@@ -3897,12 +4016,14 @@ test('gridQuery index writes keep contents, order and length exact', () => {
   desktopStartRun(win, doc);
   const qa = win.__npQA;
   const p = qa.getPlayer();
-  // Three enemies in one cell, three in another, so several cells contribute and
-  // the concatenation order is observable.
+  qa.clearEnemiesForTest();
+  // Put two groups in known, distinct rows so cell-major traversal is observable.
   const made = [];
-  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 40 + i * 8, p.y + 40));
-  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 300 + i * 8, p.y + 300));
+  for (let i = 0; i < 6; i++) made.push(qa.spawnEnemyForTest('grunt', p.x, p.y));
   made.forEach((e, i) => { assert(e, 'enemy ' + i + ' spawned'); });
+  for(let i=0;i<3;i++){made[i].x=p.x-500+i*8;made[i].y=p.y-500;}
+  for(let i=3;i<6;i++){made[i].x=p.x+500+(i-3)*8;made[i].y=p.y+500;}
+  qa.rebuildEnemyGridForTest();
   const got = qa.gridQueryNoOut(p.x, p.y, 900);
   // The live list also holds whatever the run spawned naturally, so the probe reads the
   // SEQUENCE of its own six enemies rather than assuming the query contains only them.
@@ -4792,11 +4913,12 @@ test('boss bar width writes are change-guarded', () => {
   }));
   try {
     boss.hp = boss.maxHp; // steady boss: the rendered value never changes
-    fc.run(win, 10, 16);
-    assert(writes === 0, 'a steady boss costs zero width writes over 10 frames, got ' + writes);
+    for(let i=0;i<10;i++)assert(qa.refreshBossBarForTest(boss), 'the real boss-bar updater is available to the test');
+    assert(writes === 0, 'a steady boss costs zero width writes across repeated refreshes, got ' + writes);
     boss.hp = boss.maxHp / 2;
-    fc.run(win, 5, 16);
-    assert(writes === 1, 'a real HP change writes the width exactly once, got ' + writes);
+    assert(qa.refreshBossBarForTest(boss), 'the real boss-bar updater handles the HP change');
+    for(let i=0;i<5;i++)qa.refreshBossBarForTest(boss);
+    assert(writes === 1, 'one real HP change writes the width exactly once, got ' + writes);
   } finally {
     Object.defineProperty(proto, 'width', desc);
     win.close();
@@ -4814,7 +4936,7 @@ test('a hostile settings blob cannot crash boot or install out-of-range values',
     ['number', '42'],
     ['array', '[1,2]'],
     ['text', '"hello"'],
-    ['hostile', JSON.stringify({vol:9,sfxVol:-3,gfx:99,fpsCap:-5,colorIntensity:1e9,textScale:-8,mobileCombatScale:1e6,mobileOpacity:-4})],
+    ['hostile', JSON.stringify({vol:9,sfxVol:-3,gfx:99,fpsCap:-5,colorIntensity:1e9,textScale:-8,mobileCombatScale:1e6,mobileOpacity:-4,autoTargetMode:'constructor'})],
     ['null-fields', JSON.stringify({gfx:null,vol:null,sfxVol:null,fpsCap:null,colorIntensity:null,textScale:null,mobileCombatScale:null,mobileOpacity:null})],
   ];
   for(const [label, json] of cases){
@@ -4830,6 +4952,7 @@ test('a hostile settings blob cannot crash boot or install out-of-range values',
       assert(s.textScale >= 0.85 && s.textScale <= 1.25, label + ': text scale clamped');
       assert(s.mobileCombatScale >= 0.5 && s.mobileCombatScale <= 2, label + ': mobile scale clamped');
       assert(s.mobileOpacity >= 0.2 && s.mobileOpacity <= 1, label + ': mobile opacity clamped');
+      assert(['nearest','elite','boss'].includes(s.autoTargetMode), label + ': target mode is allowlisted, got ' + s.autoTargetMode);
       assert(win.__npQA.getQuality().GFX === s.gfx, label + ': the live renderer uses the sanitised GFX');
       if(label==='null-fields'){
         assert(s.gfx === 2 && s.vol === 0.45 && s.sfxVol === 0.5, 'null fields keep the documented defaults, got ' + JSON.stringify(s));
@@ -5210,6 +5333,102 @@ test('mobile HUD label paths compose zero strings on steady frames', () => {
     const p = qa.getPlayer();
     p.skills[0].t = 1234; qa.refreshHudForTest();
     assert(qa.getHudFormatCount() > before, 'a real cooldown change composes labels');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 155. Invalid map identifiers must not enter a CSS selector or partially
+//      mutate map state; supported maps remain selectable.
+// ---------------------------------------------------------------------------
+test('Adventure map selection rejects invalid identifiers without mutation', () => {
+  const { win } = bootDesktop();
+  try{
+    const before=win.__npQA.getMap();
+    assert(win.selectAdventureMap('mutated\\"] , body')===false, 'hostile selector input is rejected');
+    assert(win.selectAdventureMap('unknown')===false, 'unknown maps are rejected');
+    assert(win.__npQA.getMap()===before, 'rejected input leaves the selected map unchanged');
+    const modal=win.document.getElementById('mapDetailModal');modal.remove();
+    assert(win.selectAdventureMap('sahara')===false, 'missing map-detail markup is rejected');
+    assert(win.__npQA.getMap()===before, 'missing markup also leaves the map unchanged');
+    win.document.body.appendChild(modal);
+    assert(win.selectAdventureMap('sahara')===true, 'a supported map opens its detail panel');
+    assert(win.__npQA.getMap()==='sahara', 'valid selection updates the active map');
+  } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 156. Auto-fire supports nearest, elite and boss priorities; V cycles the
+//      saved priority and O toggles auto-fire without opening settings.
+// ---------------------------------------------------------------------------
+test('auto-fire targeting priorities and combat hotkeys work and persist', () => {
+  const { win, doc } = bootDesktop();
+  try{
+    const fc=desktopStartRun(win, doc);
+    fc.run(win,100,16);
+    const qa=win.__npQA,p=qa.getPlayer();
+    qa.clearEnemiesForTest();
+    // Force a random elite promotion, then remove it so only intended fixtures qualify.
+    const originalRandom=win.Math.random;let grunt;
+    try{win.Math.random=()=>0;grunt=qa.spawnEnemyForTest('grunt',p.x+80,p.y);}finally{win.Math.random=originalRandom;}
+    assert(grunt.elite, 'the controlled spawn reproduces spawnAt’s random elite promotion');
+    grunt.elite=false;
+    const elite=qa.spawnEnemyForTest('grunt',p.x+180,p.y);elite.elite=true;
+    const miniboss=qa.spawnEnemyForTest('grunt',p.x+240,p.y);miniboss.elite=false;miniboss.type='miniboss';
+    const boss=qa.spawnEnemyForTest('grunt',p.x+300,p.y);boss.elite=false;boss.type='boss';
+    assert(qa.setAutoTargetModeForTest('nearest'), 'QA can select a supported target mode');
+    assert(qa.getAutoFireTargetForTest().x===grunt.x, 'nearest mode keeps the closest enemy');
+    assert(qa.setAutoTargetModeForTest('elite'), 'elite mode is supported');
+    assert(qa.getAutoFireTargetForTest().x===elite.x, 'elite mode focuses the closest elite');
+    elite.dead=true;
+    assert(qa.getAutoFireTargetForTest().x===miniboss.x, 'a live miniboss remains eligible when the closer elite dies');
+    assert(qa.setAutoTargetModeForTest('boss'), 'boss mode is supported');
+    assert(qa.getAutoFireTargetForTest().x===boss.x, 'boss mode selects the boss over closer enemies');
+    qa.clearEnemiesForTest();
+    const fallback=qa.spawnEnemyForTest('grunt',p.x+120,p.y);
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'boss priority falls back to nearest when no boss is alive');
+    const hpZeroBoss=qa.spawnEnemyForTest('grunt',p.x+30,p.y);hpZeroBoss.type='boss';hpZeroBoss.hp=0;
+    assert(qa.setAutoTargetModeForTest('boss'), 'boss mode remains selectable with an inactive boss');
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'zero-HP bosses are excluded from preferred and fallback targeting');
+    const submergedElite=qa.spawnEnemyForTest('grunt',p.x+20,p.y);submergedElite.elite=true;submergedElite.dive=true;submergedElite.under=true;
+    assert(qa.setAutoTargetModeForTest('nearest'), 'nearest mode remains selectable with a submerged enemy');
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'nearest mode excludes an indexed submerged Mole-shaped enemy');
+    assert(qa.setAutoTargetModeForTest('elite'), 'elite mode remains selectable with a submerged elite');
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'submerged elites are excluded from preferred and fallback targeting');
+    const {ast:collisionAst}=parseModule('11-collision-update.js');
+    let targetSelector=null,gridQueryCalls=0,nearestEnemyCalls=0;
+    walkAst(collisionAst,node=>{if(node.type==='FunctionDeclaration'&&node.id.name==='autoFireTarget')targetSelector=node;});
+    assert(!!targetSelector, 'the priority-aware selector is defined in the collision module');
+    walkAst(targetSelector,node=>{
+      if(node.type!=='CallExpression'||node.callee.type!=='Identifier')return;
+      if(node.callee.name==='gridQuery')gridQueryCalls++;
+      if(node.callee.name==='nearestEnemy')nearestEnemyCalls++;
+    });
+    assert(gridQueryCalls===1&&nearestEnemyCalls===1, 'priority search and fallback share one grid query without invoking a second nearest scan');
+    assert(qa.setAutoTargetModeForTest('nearest'), 'mode resets for keyboard cycle');
+    const press=(key,code,repeat=false)=>win.dispatchEvent(new win.KeyboardEvent('keydown',{key,code,repeat,bubbles:true,cancelable:true}));
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='elite', 'V cycles nearest to elite');
+    press('v','KeyV',true);
+    assert(qa.getSettingsForTest().autoTargetMode==='elite', 'key repeat does not cycle the setting again');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='boss', 'V cycles elite to boss');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='nearest', 'V wraps boss priority back to nearest');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='elite', 'V continues cycling after wraparound');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='boss', 'V cycles back to boss for persistence');
+    press('o','KeyO');
+    assert(qa.getSettingsForTest().autoFire===true, 'O toggles auto-fire on');
+    press('o','KeyO',true);
+    assert(qa.getSettingsForTest().autoFire===true, 'O key repeat does not toggle auto-fire off');
+    const saved=JSON.parse(win.localStorage.getItem('np_settings_v3'));
+    assert(saved.autoTargetMode==='boss'&&saved.autoFire===true, 'hotkey settings persist');
+    const targetToggle=doc.getElementById('autoTargetToggle');
+    assert(targetToggle.textContent==='TARGET: BOSS', 'settings reflect the selected priority');
+    targetToggle.click();
+    assert(qa.getSettingsForTest().autoTargetMode==='nearest'&&targetToggle.textContent==='TARGET: NEAREST', 'the settings control cycles and redraws the priority');
+    assert(JSON.parse(win.localStorage.getItem('np_settings_v3')).autoTargetMode==='nearest', 'the Settings control persists its selection');
   } finally { win.close(); }
 });
 

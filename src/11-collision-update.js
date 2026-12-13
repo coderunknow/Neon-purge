@@ -4,6 +4,7 @@ const NEAREST_ENEMY_RADIUS=1200;
 // allocating one candidate list per enemy/projectile/frame.
 const __npEnemySeparationNeighbors=[];
 const __npNearestEnemyNeighbors=[];
+const __npAutoTargetNeighbors=[];
 // Dedicated buffers for update loops that CONSUME a query result while issuing
 // further queries (killEnemy chains, rocket blasts, damagePlayer's thorns/aegis
 // scans). The shared query pool rotates one slot per query — sequential queries
@@ -30,6 +31,21 @@ function startSmoothPushOut(){
 }
 function playerInWall(){return !!wallContainingPoint(player.x,player.y);}
 function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius,__npNearestEnemyNeighbors);for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}nearby.length=0;return best;}
+function autoFireTarget(x,y){
+  if(autoTargetMode==='nearest')return nearestEnemy(x,y,null);
+  let best=null,nearest=null,bd=NEAREST_ENEMY_RADIUS*NEAREST_ENEMY_RADIUS,nd=bd;
+  const nearby=gridQuery(x,y,NEAREST_ENEMY_RADIUS,__npAutoTargetNeighbors);
+  for(const e of nearby){
+    if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;
+    const d=dist2(x,y,e.x,e.y);
+    if(d<nd){nd=d;nearest=e;}
+    const eligible=autoTargetMode==='boss'?e.type==='boss':(e.type!=='boss'&&(e.elite||e.type==='miniboss'));
+    if(eligible&&d<bd){bd=d;best=e;}
+  }
+  nearby.length=0;
+  // Priority is a preference, not a filter: keep auto-fire useful when no match exists.
+  return best||nearest;
+}
 // Same test as vis(), kept as the entity-shaped wrapper callers use. It used to
 // re-derive cam/zoom/VW/VH on every call — up to six divisions per call and
 // ~40 calls per frame in a crowded wave — while vis() reads the per-frame
@@ -237,7 +253,7 @@ function update(dt){
       aimY=mouseWorldY();
     }
   }else if(autoFire){
-    const t=nearestEnemy(player.x,player.y,null);
+    const t=autoFireTarget(player.x,player.y);
     if(t){aimX=t.x;aimY=t.y;}
   }
   player.angle=Math.atan2(aimY-player.y,aimX-player.x);

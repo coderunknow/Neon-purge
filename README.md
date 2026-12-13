@@ -50,6 +50,7 @@ Open `index.html` (repo root) in a browser.
 - Boss encounters, minimap, HUD progression, and upgrade economy
 - Bounded top-5 run archive on the menu, instant `R` retry on death, and a top-3 damage breakdown
 - Keyboard/mouse and mobile-oriented controls
+- Auto-fire assist with persisted nearest/elite/boss targeting and `O`/`V` combat hotkeys
 
 ## Release
 
@@ -70,7 +71,7 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 - `npm run smoke` — dependency-free structural checks (9) (script compilation,
   asset references, DOM id wiring, inline handlers, banned leftovers). CI runs
   this on every push/PR (`.github/workflows/ci.yml`)
-- `npm test` — jsdom + Node suite (155 checks) running the real `index.html`:
+- `npm test` — jsdom + Node suite (157 checks) running the real `index.html`:
   boot, classic/adventure runs, pause/resume, run save + continue, corrupt and
   quota-failing storage, HUD panel deduplication, keyboard + mobile joystick,
   honest FPS measurement, i18n label paths (vi GOLD/`BOSS`/map titles), quest
@@ -92,7 +93,7 @@ inert unless the SDK is available and `CG_ADS_ENABLED` is enabled.
 
 - **Production** is served by **Vercel** (project `neon-purge`, production branch `main`). GitHub Pages is **disabled** by owner decision; `pages.yml` runs a preflight and **skips** the deploy job instead of failing the run, so a disabled Pages never leaves a red workflow behind. See `docs/PAGES_RECOVERY.md`.
 - **Vercel** also builds PR preview deployments.
-- CI runs on every push/PR: lint → browser-benchmark syntax check → smoke checks (9) → jsdom unit tests (155) → DOM-churn budget → canvas draw-call budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects). Each Playwright matrix job installs only the browser engine it uses.
+- CI runs on every push/PR: lint → browser-benchmark syntax check → benchmark-artifact consistency check → smoke checks (9) → jsdom unit tests (157) → DOM-churn budget → canvas draw-call budget → benchmark gate → build → version consistency → `npm audit` → Playwright E2E (6 projects). Each Playwright matrix job installs only the browser engine it uses.
 - GitHub Pages deployment is gated on successful CI and only runs when Pages is enabled; with Pages disabled, the deploy job is skipped and the workflow remains green.
 - The post-deployment HTTP 200 + asset smoke test runs only for an enabled Pages deployment. Vercel deployment/rollback is managed by the Vercel project, not `pages.yml`.
 - See `docs/PAGES_RECOVERY.md` for the optional Pages workflow's recovery and rollback procedure.

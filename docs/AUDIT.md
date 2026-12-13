@@ -695,3 +695,176 @@ additional mutants fail exactly those guards. Suite 155/155; CI matrix green.
   pass.
 - Final A/B + canvas records attribute the candidate to commit `d1fe982` and
   the frozen baseline to its exact SHA-256, with three paired records.
+
+## Fresh audit continuation — `arena/ca9cf8c9-neon-purge` (2026-12-13 UTC)
+
+This continuation began at `9f2395f3701d1d4b4100da0e840cbe85ed2a923b` with a
+clean tree. The actual pre-change bundle was benchmarked before edits and is
+recorded in `benchmarks/run-prechange-9f2395f.json`: exact `index.html` SHA-256
+`90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84`; 15 fresh
+child processes, 300 menu frames, 600 combat frames, 15 cycles, 16 ms steps,
+60 warm-up frames, Classic/Hard, Node v22.22.3, Xeon 2.60 GHz / 2 vCPU. Timing
+scope is jsdom logic/DOM cost, not browser paint/GPU/FPS. Median baseline:
+boot 347.44 ms, menu mean 0.0721 ms, combat mean 0.1840 ms / p95 0.3177 ms,
+cycles mean 10.294 ms, heap growth 3.456 MB, DOM churn 2.033/frame, and zero
+combat frames above 16.67 ms. This replaces no historical records; the stored
+JSON preserves all 15 repetitions for paired analysis.
+
+### Findings and changes in this continuation
+
+- **Map-selection input was interpolated into a CSS selector before validation.**
+  `window.selectAdventureMap()` is a public entry point; an unexpected identifier
+  could throw a selector syntax error, and selection state could be changed
+  before later required markup was checked. It now allowlists `mutated` and
+  `sahara`, resolves only fixed selectors, validates card/art/detail modal first,
+  and returns `false` without mutation on invalid or incomplete input. Regression
+  coverage includes hostile selector text, unknown maps, and missing modal DOM.
+- **Auto-fire could only target the nearest enemy.** Added persisted, schema-
+  validated `nearest` / `elite` / `boss` priority with nearest-target fallback
+  when no preferred enemy is alive; priority and fallback resolve in one
+  spatial-grid pass, and target indicator and firing aim share the selector. `O` toggles auto-fire and `V` cycles priority; repeated keydown
+  events are ignored. English/Vietnamese control hints and tutorial text, settings
+  UI, and regression coverage are included.
+- **Benchmark provenance defect:** the A/B summary printed the candidate commit
+  as the baseline commit. The runner now accepts `--baseline-commit`, records it
+  separately, prints both commit IDs and full bundle hashes, and explicitly marks
+  missing baseline provenance as unspecified. The paired-stats reporter now also
+  preserves and prints both commits and bundle hashes. The first output was discarded;
+  the corrected paired run is preserved in `BENCHMARK.md` with its same-bundle
+  control and later reporting-format replay. A regression assertion pins the labels.
+- Full audit additionally re-reviewed all 17 source modules, game-loop/input,
+  spatial grid, storage, save/restore, economy/crafting, quests/weather, rendering,
+  audio, responsive/mobile input, platform lifecycle, benchmark harness, test
+  harness, and both CI/CD workflows against the current branch; no TODO/FIXME
+  markers were found. Existing baseline gates before edits were smoke 9/9,
+  lint clean, unit 155/155, DOM/canvas budgets OK, bench gate OK, build/version
+  OK, and audit 0 vulnerabilities.
+
+At this checkpoint, unit tests are 157/157; local `npm run ci`, audit (0
+vulnerabilities), source assembly, DOM/canvas budgets and version/build gates
+pass. The feature-change 30-pair A/B and 15-pair same-bundle A/A are preserved
+in `BENCHMARK.md`; no timing/memory win is claimed. The early 15-pair boot CI-only
+adverse signal was not reproduced at 30 pairs and is inside the wide same-bundle
+A/A variability. The adverse medians (boot, combat p99, cycles, heap) remain
+explicitly documented. Local Playwright E2E could not launch because no browser
+executables exist in this sandbox; CI installs them. Remote CI and CodeRabbit
+review are pending; no PR has been opened yet. This is not the final mission
+report: continue the audit, obtain browser CI/review, address findings, and do
+not merge before 07:00 UTC.
+
+### Platform profile preference restore fix (2026-12-13 UTC)
+
+A second lifecycle pass found that delayed CrazyGames profile settings applied
+reduced motion but did not synchronize the allowlisted `autoTargetMode`. The
+validated value now updates the runtime priority when the platform profile is
+reloaded, and the regression checks both the effective setting and subsequent
+settings persistence. Commit `55c846f` (full SHA in git history); tests: 157/157.
+`npm run ci`, `npm run audit` (0 vulnerabilities), and `git diff --check` all
+passed after the fix. PR #15's original CI passed unit/lint/smoke and four
+Playwright projects; WebKit was still pending at the last poll. CodeRabbit was
+processing the review. These results refer to PR's prior pushed tip, not yet to
+`55c846f`; the new commit still needs push and remote CI/review.
+
+A separate identical-condition A/B was made for the profile follow-up using the
+exact preceding HTML bundle (`45f252c`, SHA-256
+`ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`) and
+candidate HTML (`55c846f`, SHA-256
+`a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`). The
+30-pair unseeded analysis has no significant p<0.05 result; its p95 paired CI
+crosses zero, while a first 30-pair run briefly flagged +0.015 ms p95 with a
+CI above zero. A repeated 30-pair, seeded run, and same-bundle A/A did not
+replicate significance. That adverse signal and false-positive A/A results are
+retained, not erased. Full records and all values are in `BENCHMARK.md`; no
+runtime-speed improvement is inferred (the profile fetch path is not exercised
+by this benchmark). The source fix and benchmark records were subsequently
+pushed in commits `55c846f901f120a8fdd105b27212530980284a49` and
+`334b1306d18c93cf2c73e77b92028fba88cc1039`; remote CI for `334b130` passed
+all six Playwright projects, lint/smoke/unit, and Vercel preview.
+
+### CodeRabbit review findings and provenance hardening (2026-12-13 UTC)
+
+CodeRabbit's five actionable comments against `939fdea` were verified. The
+CrazyGames `autoTargetMode` restore issue was already fixed and regression-tested
+in `55c846f`. The remaining four benchmark-tooling issues were valid and are
+fixed in the commits recorded on this branch:
+
+- Missing or option-shaped values for any value-taking `scripts/bench.js` flag
+  now fail during parsing instead of consuming the next option as a value. Repeat,
+  frame, and cycle counts must be positive safe integers; seeds must be safe
+  integers, so `Infinity`, `NaN`, fractional counts, and accidental zero-work
+  runs are rejected before benchmark processes start. A/B mode rejects mixed
+  target flags, duplicate arms, and baseline provenance without an A/B run. The
+  report runner, behavior gate, canvas probe, and boot microbenchmark reject
+  unknown/missing options and invalid/non-finite run counts before their
+  measurement loops or subprocesses. Both paired-stats CLIs reject missing
+  output paths and unknown flags. The gate's formerly accepted but ineffective
+  `--json` switch was removed; its child report output remains an internal file.
+- Provenance is emitted only when the exact measured `index.html` bytes match
+  the named git revision; aliases and abbreviated hashes are normalized to the
+  full commit SHA. An external file cannot inherit the harness checkout's `HEAD`;
+  without explicit matching metadata its commit is `null`.
+- New benchmark reports and paired-stat outputs label provenance schema 2 and
+  store explicit `candidateCommit` and `baselineCommit`. `ab-stats.js` treats
+  the ambiguous legacy `commit` as baseline provenance only; pre-schema-2
+  candidate provenance remains unknown and is labeled schema 1 in its output.
+- Reproduction commands now pass baseline and candidate semantics correctly;
+  the obsolete `e3d238a` command was removed because that commit is absent from
+  this checkout and cannot verify baseline bytes.
+
+Regression coverage now checks option parsing (including a negative numeric
+seed and clean CLI failure), matching/mismatching commit-to-bundle provenance,
+no inferred HEAD for external paths, and legacy/transitional stats records. The
+auto-target regression also covers miniboss eligibility, zero-HP bosses and
+submerged elites being excluded, nearest fallback when no preferred target is
+alive, pins the priority selector to exactly one `gridQuery` call via its
+AST, and verifies hotkey wraparound plus repeat-safe auto-fire toggling. The
+Playwright priority-setting test now covers desktop hotkeys and the touch settings
+path rather than skipping the entire feature test on mobile projects. On
+2026-12-13, benchmark reduction was extended to preserve per-run summaries and
+minimum values for every lower-is-better sample (including heap-in-use, RSS,
+frame counts, death-screen timing when present, and all menu/combat/cycle
+quantiles). The comparison CLI now lists those fields explicitly. Regression
+tests check multi-run minima, absent/non-finite samples, and null handling. A
+fresh 30-pair A/B and same-bundle A/A replay uses byte-verified bundles and the
+unchanged config documented in `BENCHMARK.md`; no performance claim is made. A
+repository-wide check confirmed all 11 schema-2 report arms match their named
+Git bundle hashes. A renamed A/A report was found to have a stale `file` path in
+its sidecar; the sidecar was regenerated, and a new `check:benchmarks` CI validator
+now recomputes every schema-2 paired analysis and compares the full result,
+including path, commits, and arm hashes. All 11 paired-stats files now match
+byte-for-byte. A regression fixture confirms a stale report path is rejected.
+
+Stress testing found a second intermittent test issue: the boss-bar width assertion
+advanced the full game for five frames after changing HP, so unrelated gameplay
+updates could produce additional valid width changes. It now calls the actual
+`refreshBossBar()` through a QA-only hook repeatedly and asserts one write for one
+rounded HP change. The grid-order regression also relied on wall-processed spawn
+coordinates landing in different spatial rows; fixtures now set exact positions
+in distinct rows and explicitly rebuild the grid before checking cell-major order.
+
+A source audit of those regressions found a gameplay bug: submerged Moles are
+represented as `dive: true` plus sibling `under: true`, not `dive.under`. The
+nearest and priority selectors now check the shipped representation. Regression
+coverage starts with an indexed grunt, mutates it to the real Mole field shape,
+and verifies a submerged elite is ignored (so grid exclusion cannot mask the
+selector filter). The auto-target fixture now forces a random elite promotion,
+asserts it happened, and clears the flag for deterministic role coverage. Fifteen
+consecutive suites passed after the first flake fix, five more with the forced
+reproducer, and ten full-suite reruns passed after all current fixes. Local
+`npm run ci`, `npm run audit` (0 vulnerabilities), and `git diff --check` also
+passed before the final push.
+
+A push workflow at `d406eca` had one unit-suite failure at the random elite
+test while the same-SHA PR run passed; the GitHub log endpoint returned EOF,
+but the failure was reproduced locally and fixed. Both push and PR CI runs for
+`2dcafd8` subsequently passed all six Playwright projects, the full quality job,
+and Vercel. Final verification on `9f5a2d7` is now complete: both current-SHA CI
+runs passed the full quality job and all six Playwright projects, the Vercel PR
+check passed, and the exact-SHA Vercel deployment reached READY with the branch
+alias assigned. GitHub reports the PR clean and mergeable against the current
+`main` base (`9f2395f`); the worktree is clean. Ten additional consecutive full
+suites passed after strengthening the nearest-mode submerged-target assertion.
+The refreshed CodeRabbit request was skipped due quota; the earlier actionable
+findings were addressed. The first review could not analyze assembled
+`index.html` (ast-grep timeout), so its coverage is limited to the source files
+it processed.

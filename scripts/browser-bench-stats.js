@@ -115,12 +115,15 @@ function analyze(report) {
 function main(argv) {
   let file = null, output = null;
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--json') output = argv[++i];
-    else if (argv[i] === '--help' || argv[i] === '-h') {
+    if (argv[i] === '--json') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('-')) throw new Error('--json requires an output path');
+      output = argv[++i];
+    } else if (argv[i] === '--help' || argv[i] === '-h') {
       console.log('usage: node scripts/browser-bench-stats.js <live-ab-report.json> [--json out.json]');
       return 0;
-    } else if (!file) file = argv[i];
-    else throw new Error(`unexpected argument: ${argv[i]}`);
+    } else if (!argv[i].startsWith('-') && !file) file = argv[i];
+    else throw new Error(`unknown option or unexpected argument: ${argv[i]}`);
   }
   if (!file) throw new Error('provide a live-mode A/B report JSON file');
   const target = path.resolve(file);

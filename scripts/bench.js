@@ -1,7 +1,7 @@
 // NEON PURGE — reproducible A/B benchmark runner.
 //
 //   node scripts/bench.js --target <index.html> [--repeat N] [--json out.json]
-//   node scripts/bench.js --ab <baseline.html> <candidate.html> [--repeat N]
+//   node scripts/bench.js --ab <baseline.html> <candidate.html> [--repeat N] [--baseline-commit SHA] [--commit SHA]
 //
 // Design decisions (all in service of reproducibility):
 //   * Each repetition runs in a FRESH child process — no cross-run JIT heap,
@@ -29,24 +29,53 @@ const { measure, measureDomChurn, DETERMINISTIC_PROBE_SEED, stats } = require('.
 const IS_CHILD = process.env.NP_BENCH_CHILD === '1';
 
 function parseArgs(argv) {
-  const args = { repeat: 3, target: null, json: null, ab: null, seed: NaN, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
+  const args = { repeat: 3, target: null, json: null, ab: null, baselineCommit: null, seed: NaN, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
-    const next = () => argv[++i];
-    if (a === '--repeat') args.repeat = Math.max(1, Number(next()) || 3);
+    const next = (allowNegative = false) => {
+      const value = argv[i + 1];
+      if (!value || (value.startsWith('-') && (!allowNegative || !Number.isFinite(Number(value))))) throw new Error(`${a} requires a value`);
+      i++;
+      return value;
+    };
+    const positiveInteger = (value) => {
+      const number = Number(value);
+      if (!Number.isSafeInteger(number) || number <= 0) throw new Error(`${a} requires a positive integer`);
+      return number;
+    };
+    if (a === '--repeat') args.repeat = positiveInteger(next(true));
     else if (a === '--target') args.target = next();
     else if (a === '--json') args.json = next();
-    else if (a === '--ab') { args.ab = [next(), next()]; }
+    else if (a === '--ab') {
+      if (args.ab) throw new Error('--ab may be specified only once');
+      args.ab = [next(), next()];
+    }
     else if (a === '--commit') args.commit = next();
-    else if (a === '--seed') args.seed = Number(next());
+    else if (a === '--baseline-commit') args.baselineCommit = next();
+    else if (a === '--seed') {
+      args.seed = Number(next(true));
+      if (!Number.isSafeInteger(args.seed)) throw new Error(`${a} requires a safe integer`);
+    }
     else if (a === '--no-dom-churn') args.domChurn = false;
-    else if (a === '--menu-frames') args.menuFrames = Number(next()) || 300;
-    else if (a === '--combat-frames') args.combatFrames = Number(next()) || 600;
-    else if (a === '--cycles') args.cycles = Number(next()) || 15;
+    else if (a === '--menu-frames') args.menuFrames = positiveInteger(next(true));
+    else if (a === '--combat-frames') args.combatFrames = positiveInteger(next(true));
+    else if (a === '--cycles') args.cycles = positiveInteger(next(true));
     else if (a === '--help' || a === '-h') args.help = true;
+    else if (a === '--child-measure') next();
     else if (!a.startsWith('-') && !args.target) args.target = a;
+    else throw new Error(`unknown option or unexpected argument: ${a}`);
   }
+  if (args.ab && args.target) throw new Error('--ab cannot be combined with --target');
+  if (args.baselineCommit && !args.ab) throw new Error('--baseline-commit requires --ab');
   return args;
+}
+
+function parseArgsOrExit(argv) {
+  try { return parseArgs(argv); }
+  catch (error) {
+    console.error('BENCH FAILED:', error.message);
+    process.exit(2);
+  }
 }
 
 function median(values) {
@@ -59,7 +88,10 @@ function median(values) {
 /** Reduce one target's per-repetition child results. */
 function reduceRuns(runs) {
   const pick = (fn) => median(runs.map(fn));
-  const best = (fn) => Math.min(...runs.map(fn).filter(Number.isFinite));
+  const best = (fn) => {
+    const values = runs.map(fn).filter(Number.isFinite);
+    return values.length ? Math.min(...values) : null;
+  };
   const reduced = {
     runs: runs.length,
     bootMs: pick((r) => r.bootMs),
@@ -77,12 +109,14 @@ function reduceRuns(runs) {
   // lower-is-better metrics. It is reported next to the median, never instead.
   reduced.best = {
     bootMs: best((r) => r.bootMs),
-    menuMean: best((r) => r.menu.mean),
-    combatMean: best((r) => r.combat.mean),
-    combatP95: best((r) => r.combat.p95),
-    combatP99: best((r) => r.combat.p99),
-    cyclesMean: best((r) => r.cycles.mean),
-    heapGrowthMB: best((r) => r.heapGrowthMB),
+    menuMean: best((r) => r.menu.mean), menuMedian: best((r) => r.menu.med),
+    menuP95: best((r) => r.menu.p95), menuP99: best((r) => r.menu.p99), menuMax: best((r) => r.menu.max),
+    combatMean: best((r) => r.combat.mean), combatMedian: best((r) => r.combat.med),
+    combatP95: best((r) => r.combat.p95), combatP99: best((r) => r.combat.p99), combatMax: best((r) => r.combat.max),
+    cyclesMean: best((r) => r.cycles.mean), cyclesMedian: best((r) => r.cycles.med), cyclesMax: best((r) => r.cycles.max),
+    deathMean: best((r) => r.death && r.death.mean), deathMedian: best((r) => r.death && r.death.med), deathMax: best((r) => r.death && r.death.max),
+    heapGrowthMB: best((r) => r.heapGrowthMB), heapUsedMB: best((r) => r.heapUsedMB), rssMB: best((r) => r.rssMB),
+    combatOver16: best((r) => r.combatOver16 || 0),
   };
   if (runs[0].counts) reduced.counts = runs[0].counts;
   // Per-repetition values, so the record supports a paired sign test (and a re-analysis
@@ -91,8 +125,11 @@ function reduceRuns(runs) {
   // reading that survives this machine's noise floor.
   reduced.perRun = runs.map((r) => ({
     bootMs: r.bootMs,
-    menuMean: r.menu.mean, combatMean: r.combat.mean, combatP95: r.combat.p95, combatP99: r.combat.p99,
-    cyclesMean: r.cycles.mean, heapGrowthMB: r.heapGrowthMB, heapUsedMB: r.heapUsedMB,
+    menuMean: r.menu.mean, menuMedian: r.menu.med, menuP95: r.menu.p95, menuP99: r.menu.p99, menuMax: r.menu.max,
+    combatMean: r.combat.mean, combatMedian: r.combat.med, combatP95: r.combat.p95, combatP99: r.combat.p99, combatMax: r.combat.max,
+    cyclesMean: r.cycles.mean, cyclesMedian: r.cycles.med, cyclesMax: r.cycles.max,
+    deathMean: r.death ? r.death.mean : null, deathMedian: r.death ? r.death.med : null, deathMax: r.death ? r.death.max : null,
+    heapGrowthMB: r.heapGrowthMB, heapUsedMB: r.heapUsedMB, rssMB: r.rssMB,
     combatOver16: r.combatOver16 || 0,
   }));
   reduced.spread = {
@@ -182,7 +219,7 @@ if (IS_CHILD) {
   const argv = process.argv;
   const idx = argv.indexOf('--child-measure');
   const target = argv[idx + 1];
-  const args = parseArgs(argv);
+  const args = parseArgsOrExit(argv);
   const bundle = loadBundle(target);
   // Only a FINITE seed is forwarded. args.seed defaults to NaN, and NaN is typeof
   // 'number', so passing it through overrode DEFAULTS.seed and reached the harness as
@@ -201,17 +238,37 @@ if (IS_CHILD) {
 // ---------------------------------------------------------------------------
 // Parent mode
 // ---------------------------------------------------------------------------
-const args = parseArgs(process.argv);
+const args = parseArgsOrExit(process.argv);
 if (args.help) {
   console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 22).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
 }
 
-/** Source commit for the measured HTML: explicit --commit wins, else git HEAD. */
-function sourceCommit(explicit) {
-  if (explicit) return explicit;
-  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : 'unknown';
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+/** Resolve provenance only when the measured bytes match the named commit's bundle. */
+function sourceCommit(explicit, targetPath, optionName = '--commit') {
+  const file = path.resolve(targetPath);
+  const fileHash = require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const revision = explicit || (file === path.join(REPO_ROOT, 'index.html') ? 'HEAD' : null);
+  if (!revision) return null;
+  const resolved = spawnSync('git', ['rev-parse', '--verify', `${revision}^{commit}`], { cwd: REPO_ROOT, encoding: 'utf8' });
+  if (resolved.status !== 0) {
+    if (explicit) throw new Error(`cannot resolve ${optionName} ${explicit}`);
+    return null;
+  }
+  const commit = resolved.stdout.trim();
+  const blob = spawnSync('git', ['show', `${commit}:index.html`], { cwd: REPO_ROOT, encoding: null });
+  if (blob.status !== 0) {
+    if (explicit) throw new Error(`cannot resolve ${optionName} ${explicit}:index.html`);
+    return null;
+  }
+  const expectedHash = require('crypto').createHash('sha256').update(blob.stdout).digest('hex');
+  if (fileHash !== expectedHash) {
+    if (explicit) throw new Error(`${optionName} ${explicit} does not match measured bundle ${file}`);
+    return null;
+  }
+  return commit;
 }
 
 function describeEnvironment() {
@@ -226,6 +283,38 @@ function describeEnvironment() {
   };
 }
 
+function makeComparisonRows(a, b) {
+  const rows = [
+    ['boot (ms)', a.bootMs, b.bootMs, a.best.bootMs, b.best.bootMs, 2],
+    ['menu mean (ms)', a.menu.mean, b.menu.mean, a.best.menuMean, b.best.menuMean, 3],
+    ['menu median (ms)', a.menu.med, b.menu.med, a.best.menuMedian, b.best.menuMedian, 3],
+    ['menu p95 (ms)', a.menu.p95, b.menu.p95, a.best.menuP95, b.best.menuP95, 3],
+    ['menu p99 (ms)', a.menu.p99, b.menu.p99, a.best.menuP99, b.best.menuP99, 3],
+    ['menu max (ms)', a.menu.max, b.menu.max, a.best.menuMax, b.best.menuMax, 3],
+    ['combat mean (ms)', a.combat.mean, b.combat.mean, a.best.combatMean, b.best.combatMean, 3],
+    ['combat median (ms)', a.combat.med, b.combat.med, a.best.combatMedian, b.best.combatMedian, 3],
+    ['combat p95 (ms)', a.combat.p95, b.combat.p95, a.best.combatP95, b.best.combatP95, 3],
+    ['combat p99 (ms)', a.combat.p99, b.combat.p99, a.best.combatP99, b.best.combatP99, 3],
+    ['combat max (ms)', a.combat.max, b.combat.max, a.best.combatMax, b.best.combatMax, 3],
+    ['cycle mean (ms)', a.cycles.mean, b.cycles.mean, a.best.cyclesMean, b.best.cyclesMean, 3],
+    ['cycle median (ms)', a.cycles.med, b.cycles.med, a.best.cyclesMedian, b.best.cyclesMedian, 3],
+    ['cycle max (ms)', a.cycles.max, b.cycles.max, a.best.cyclesMax, b.best.cyclesMax, 3],
+    ['death mean (ms)', a.death ? a.death.mean : NaN, b.death ? b.death.mean : NaN, a.best.deathMean, b.best.deathMean, 3],
+    ['death median (ms)', a.death ? a.death.med : NaN, b.death ? b.death.med : NaN, a.best.deathMedian, b.best.deathMedian, 3],
+    ['death max (ms)', a.death ? a.death.max : NaN, b.death ? b.death.max : NaN, a.best.deathMax, b.best.deathMax, 3],
+    ['heap growth (MB)', a.heapGrowthMB, b.heapGrowthMB, a.best.heapGrowthMB, b.best.heapGrowthMB, 2],
+    ['heap used (MB)', a.heapUsedMB, b.heapUsedMB, a.best.heapUsedMB, b.best.heapUsedMB, 2],
+    ['RSS (MB)', a.rssMB, b.rssMB, a.best.rssMB, b.best.rssMB, 2],
+    ['combat >16.67ms frames', a.combatOver16, b.combatOver16, a.best.combatOver16, b.best.combatOver16, 0],
+  ];
+  if (a.domChurnPerFrame && b.domChurnPerFrame) {
+    for (const [key, label] of [['total','DOM ops/frame (exact)'],['querySelector','  · querySelector/frame'],['querySelectorAll','  · querySelectorAll/frame'],['classList','  · classList ops/frame'],['styleWrites','  · style/text writes/frame'],['getElementById','  · getElementById/frame'],['attributes','  · attribute ops/frame']]) {
+      rows.push([label, a.domChurnPerFrame[key], b.domChurnPerFrame[key], a.best.domChurnPerFrame[key], b.best.domChurnPerFrame[key], 2]);
+    }
+  }
+  return rows;
+}
+
 async function main() {
   const targets = args.ab ? args.ab : [args.target || path.resolve(__dirname, '..', 'index.html')];
   const labels = args.ab ? ['baseline', 'candidate'] : ['target'];
@@ -235,9 +324,14 @@ async function main() {
     return p;
   });
   const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null, domChurnSeed: args.domChurn ? DETERMINISTIC_PROBE_SEED : null };
+  const candidateCommit = sourceCommit(args.commit, abs[args.ab ? 1 : 0]);
+  const baselineCommit = args.ab ? sourceCommit(args.baselineCommit, abs[0], '--baseline-commit') : null;
   const report = {
+    provenanceSchema: 2,
     generatedAt: new Date().toISOString(),
-    commit: sourceCommit(args.commit),
+    commit: candidateCommit,
+    candidateCommit: args.ab ? candidateCommit : null,
+    baselineCommit,
     config,
     environment: describeEnvironment(),
     repeat: args.repeat,
@@ -254,7 +348,9 @@ async function main() {
   if (args.domChurn) {
     // Deterministic counters: one pass per target (no timing noise to repeat away).
     abs.forEach((p, i) => {
-      report.results[labels[i]].domChurnPerFrame = measureDomChurn(loadBundle(p), {}).perFrame;
+      const result = report.results[labels[i]];
+      result.domChurnPerFrame = measureDomChurn(loadBundle(p), {}).perFrame;
+      result.best.domChurnPerFrame = result.domChurnPerFrame;
     });
   }
   for (const label of labels) {
@@ -270,25 +366,8 @@ async function main() {
     const a = report.results.baseline;
     const b = report.results.candidate;
     console.log(`\n== A/B comparison (interleaved, ${args.repeat} reps; median | best-of-run) ==`);
-    console.log(`  baseline commit ${report.commit} sha256 ${a.sha256.slice(0, 12)}…   candidate sha256 ${b.sha256.slice(0, 12)}…`);
-    const rows = [
-      ['boot (ms)', a.bootMs, b.bootMs, a.best.bootMs, b.best.bootMs, 2],
-      ['menu mean (ms)', a.menu.mean, b.menu.mean, a.best.menuMean, b.best.menuMean, 3],
-      ['combat mean (ms)', a.combat.mean, b.combat.mean, a.best.combatMean, b.best.combatMean, 3],
-      ['combat p95 (ms)', a.combat.p95, b.combat.p95, a.best.combatP95, b.best.combatP95, 3],
-      ['combat p99 (ms)', a.combat.p99, b.combat.p99, a.best.combatP99, b.best.combatP99, 3],
-      ['cycle mean (ms)', a.cycles.mean, b.cycles.mean, a.best.cyclesMean, b.best.cyclesMean, 3],
-      ['heap growth (MB)', a.heapGrowthMB, b.heapGrowthMB, a.best.heapGrowthMB, b.best.heapGrowthMB, 2],
-      ['combat >16.67ms frames', a.combatOver16, b.combatOver16, NaN, NaN, 0],
-    ];
-    if (a.domChurnPerFrame && b.domChurnPerFrame) {
-      rows.push(['DOM ops/frame (exact)', a.domChurnPerFrame.total, b.domChurnPerFrame.total, NaN, NaN, 2]);
-      rows.push(['  · querySelector/frame', a.domChurnPerFrame.querySelector, b.domChurnPerFrame.querySelector, NaN, NaN, 2]);
-      rows.push(['  · classList ops/frame', a.domChurnPerFrame.classList, b.domChurnPerFrame.classList, NaN, NaN, 2]);
-      rows.push(['  · style/text writes/frame', a.domChurnPerFrame.styleWrites, b.domChurnPerFrame.styleWrites, NaN, NaN, 2]);
-      rows.push(['  · getElementById/frame', a.domChurnPerFrame.getElementById, b.domChurnPerFrame.getElementById, NaN, NaN, 2]);
-      rows.push(['  · attribute ops/frame', a.domChurnPerFrame.attributes, b.domChurnPerFrame.attributes, NaN, NaN, 2]);
-    }
+    console.log(`  baseline commit ${report.baselineCommit || 'UNSPECIFIED (use --baseline-commit)'} sha256 ${a.sha256}   candidate commit ${report.candidateCommit || 'UNSPECIFIED (use --commit for external files)'} sha256 ${b.sha256}`);
+    const rows = makeComparisonRows(a, b);
     const w = 28;
     console.log(`  ${'metric'.padEnd(w)} ${'baseline'.padStart(10)} ${'candidate'.padStart(10)} ${'Δ median'.padStart(12)} ${'base best'.padStart(10)} ${'cand best'.padStart(10)} ${'Δ best'.padStart(12)}`);
     for (const [name, av, bv, ab, bb, d] of rows) {
@@ -309,4 +388,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('BENCH FAILED:', e.stack || e); process.exit(1); });
 }
 
-module.exports = { pct, median, reduceRuns };
+module.exports = { pct, median, reduceRuns, makeComparisonRows, parseArgs, sourceCommit };

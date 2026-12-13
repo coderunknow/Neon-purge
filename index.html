@@ -2736,6 +2736,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   <div class="audioRow">
     <button class="togBtn" id="musicToggle">MUSIC OFF</button>
     <button class="togBtn" id="autoToggle">AUTO-FIRE OFF</button>
+    <button class="togBtn" id="autoTargetToggle">TARGET: NEAREST</button>
     <button class="togBtn" id="mobileToggle">MOBILE OFF</button>
     <button class="togBtn" id="mobileLowPerfToggle">LOW PERF OFF</button>
     <button class="togBtn" id="screenShakeToggle">SHAKE ON</button>
@@ -3870,12 +3871,14 @@ function __npSanitizeSettings(raw){
   num('mobileCombatScale',1,0.5,2);
   num('mobileOpacity',0.65,0.2,1);
   if(![30,60,90,120].includes(s.fpsCap))out.fpsCap=60;
+  out.autoTargetMode=['nearest','elite','boss'].includes(s.autoTargetMode)?s.autoTargetMode:'nearest';
   return out;
 }
 const savedSettings=__npSanitizeSettings(loadJSON(STORE.settings,{}));
+let autoTargetMode=savedSettings.autoTargetMode;
 const LANG={
   en:{
-    HULL:'HULL INTEGRITY',SHIELD:'SHIELD',MANA:'ENERGY',XP:'EXPERIENCE',WAVE:'WAVE',TIME_LEFT:'TIME REMAINING',BOSS_ACTIVE:'BOSS ENGAGED',RESUME:'RESUME',SHOP:'ARMORY',SETTINGS:'SETTINGS',BACK:'BACK',MAIN_MENU:'MAIN MENU',PAUSED:'SYSTEM PAUSED',LEVEL_UP:'SYSTEM UPGRADE',READY:'READY',NO_MANA:'INSUFFICIENT ENERGY',NOT_ENOUGH_GOLD:'INSUFFICIENT CREDITS',REROLLED:'MODIFIED',STATS:'STATISTICS',CLOSE:'CLOSE',CRAFT:'CRAFT',CRAFT_STATION:'CRAFTING STATION',MATERIALS:'RESOURCES',HINT_PC:'<b>WASD/Arrows</b> Move · <b>Mouse</b> Aim · <b>LMB</b> Fire · <b>SPACE</b> Dash<br><b>Q/1-4</b> Weapon · <b>E/R/F/G/T</b> Skills · <b>B</b> Shop · <b>K</b> Craft · <b>TAB</b> Stats · <b>ESC</b> Pause',HINT_MOBILE:'<b>Touch</b> Move/Fire · <b>Left Stick</b> Move · <b>Right Stick</b> Aim & Fire<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Skills · <b>CRAFT</b> Craft · <b>WPN</b> Weapon · <b>MENU</b> Pause',
+    HULL:'HULL INTEGRITY',SHIELD:'SHIELD',MANA:'ENERGY',XP:'EXPERIENCE',WAVE:'WAVE',TIME_LEFT:'TIME REMAINING',BOSS_ACTIVE:'BOSS ENGAGED',RESUME:'RESUME',SHOP:'ARMORY',SETTINGS:'SETTINGS',BACK:'BACK',MAIN_MENU:'MAIN MENU',PAUSED:'SYSTEM PAUSED',LEVEL_UP:'SYSTEM UPGRADE',READY:'READY',NO_MANA:'INSUFFICIENT ENERGY',NOT_ENOUGH_GOLD:'INSUFFICIENT CREDITS',REROLLED:'MODIFIED',STATS:'STATISTICS',CLOSE:'CLOSE',CRAFT:'CRAFT',CRAFT_STATION:'CRAFTING STATION',MATERIALS:'RESOURCES',HINT_PC:'<b>WASD/Arrows</b> Move · <b>Mouse</b> Aim · <b>LMB</b> Fire · <b>SPACE</b> Dash<br><b>Q/1-4</b> Weapon · <b>O</b> Auto-fire · <b>V</b> Target priority · <b>E/R/F/G/T</b> Skills · <b>B</b> Shop · <b>K</b> Craft · <b>TAB</b> Stats · <b>ESC</b> Pause',HINT_MOBILE:'<b>Touch</b> Move/Fire · <b>Left Stick</b> Move · <b>Right Stick</b> Aim & Fire<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Skills · <b>CRAFT</b> Craft · <b>WPN</b> Weapon · <b>MENU</b> Pause',
     SURE:'Are you sure?',RESTART_RUN:'Restart current run?',CLEAR_DATA:'Wipe all system data? This cannot be undone!',DELETE_ALL:'DELETE ALL',CANCEL:'CANCEL',YES:'YES',NO:'NO',VICTORY:'VICTORY ACHIEVED',EVACUATION_SUCCESS:'UFO EVACUATION SUCCESSFUL',SESSION_SUMMARY:'SESSION SUMMARY',WATCH_AD_REVIVE:'WATCH AD TO REVIVE',REWARD_REVIVE:'REWARD REVIVE!',TOTAL_BADGES:'TOTAL BADGES',SCORE:'SCORE',KILLS:'KILLS',GOLD_EARNED:'GOLD EARNED',
     BADGE_MUTATED:'MUTATED VICTORY BADGE',BADGE_SAHARA:'SAHARA ELITE BADGE',BADGE_MUTATED_EFF:'+15% Max HP & +15% Damage',BADGE_SAHARA_EFF:'+15% Move Speed & +15% Dodge',
     SURE_RESTART:'Restart current run?',SURE_CLEAR:'Wipe all system data? This cannot be undone!',
@@ -3883,7 +3886,7 @@ const LANG={
     MAP_MUTATED_TITLE:'MUTATED ZONE',MAP_MUTATED_MECH:'<b>MAP MECHANIC: GENETIC MUTATION</b><br>Dense Neon radiation in this zone has mutated all biological structures:<br>• <b>Mutated Threats:</b> All enemies have +50% size and collision radius.<br>• <b>Biological Fortification:</b> +25% Max HP for all active threats.<br>• <b>Recommended Strategy:</b> Maintain extreme distance, utilize piercing (Railgun) or wide-area (Plasma Storm) armament.',
     MAP_SAHARA_TITLE:'ENDLESS SAHARA',MAP_SAHARA_MECH:'<b>MAP MECHANIC: DESERT WASTELAND</b><br>Journey deep into the endless, unforgiving expanse of the Sahara Wasteland:<br>• <b>Fierce Sandstorm:</b> Replaces standard weather with blinding horizontal sandstorms.<br>• <b>Sand Twisters:</b> Colossal sand tornadoes wander the terrain, shredding anything in their path.<br>• <b>Recommended Strategy:</b> Maintain high mobility, monitor twister paths and avoid corner entrapment.',
     TUT_OBJ:'Objective',TUT_OBJ_DESC:'Survive each wave, upgrade your build, collect gold/materials, and deploy turrets to hold the line.',
-    TUT_PC:'PC Controls',TUT_PC_DESC:'<b>WASD/Arrows</b> move · <b>Mouse</b> aim · <b>LMB</b> shoot/attack · <b>SPACE</b> dash.<br><b>Q/1-4</b> switch weapons · <b>E/R/F/G/T</b> use skills · <b>B</b> Shop · <b>K</b> Craft · <b>ESC</b> Pause.',
+    TUT_PC:'PC Controls',TUT_PC_DESC:'<b>WASD/Arrows</b> move · <b>Mouse</b> aim · <b>LMB</b> shoot/attack · <b>SPACE</b> dash.<br><b>Q/1-4</b> switch weapons · <b>O</b> toggle auto-fire · <b>V</b> cycle target priority · <b>E/R/F/G/T</b> use skills · <b>B</b> Shop · <b>K</b> Craft · <b>ESC</b> Pause.',
     TUT_MOB:'Mobile Controls',TUT_MOB_DESC:'Left joystick moves, right joystick aims. Right-side buttons handle Dash, Skills, Menu, Craft, and Weapon switching.',
     TUT_COMBAT:'Combat',TUT_COMBAT_DESC:'Keep distance, funnel enemies, dash when surrounded, and invest in upgrades early. Mana powers skills; use Overdrive when energy is full.',
     TUT_CRAFT:'Crafting & Resources',TUT_CRAFT_DESC:'Gold buys permanent shop upgrades. Materials craft turrets and defenses. A pity system ensures missing materials drop more frequently.',
@@ -3892,7 +3895,7 @@ const LANG={
   },
   vi:{
     SCORE:'ĐIỂM',KILLS:'HẠ GỤC',GOLD_EARNED:'VÀNG KIẾM ĐƯỢC',
-    HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'CHỈ SỐ',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
+    HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'CHỈ SỐ',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>O</b> Tự bắn · <b>V</b> Ưu tiên mục tiêu · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
     SURE:'Bạn có chắc chắn không?',RESTART_RUN:'Khởi động lại lượt chơi hiện tại?',CLEAR_DATA:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',DELETE_ALL:'XÓA TẤT CẢ',CANCEL:'HỦY',YES:'CÓ',NO:'KHÔNG',VICTORY:'CHIẾN THẮNG!',EVACUATION_SUCCESS:'SƠ TÁN THÀNH CÔNG',SESSION_SUMMARY:'TỔNG KẾT PHIÊN',WATCH_AD_REVIVE:'XEM QUẢNG CÁO ĐỂ HỒI SINH',REWARD_REVIVE:'HỒI SINH THÀNH CÔNG!',TOTAL_BADGES:'TỔNG HUY HIỆU',
     BADGE_MUTATED:'HUY HIỆU CHIẾN THẮNG ĐỘT BIẾN',BADGE_SAHARA:'HUY HIỆU TINH NHUỆ SAHARA',BADGE_MUTATED_EFF:'+15% Máu tối đa & +15% Sát thương',BADGE_SAHARA_EFF:'+15% Tốc độ di chuyển & +15% Né tránh',
     SURE_RESTART:'Khởi động lại lượt chơi hiện tại?',SURE_CLEAR:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',
@@ -3900,7 +3903,7 @@ const LANG={
     MAP_MUTATED_TITLE:'VÙNG ĐỘT BIẾN',MAP_MUTATED_MECH:'<b>CƠ CHẾ BẢN ĐỒ: ĐỘT BIẾN DI TRUYỀN</b><br>Bức xạ Neon dày đặc tại khu vực này đã làm biến đổi cấu trúc sinh học của mọi sinh vật:<br>• <b>Quái vật Đột biến:</b> Tăng 50% kích thước và phạm vi va chạm.<br>• <b>Cường hóa Sinh học:</b> Tăng 25% Máu tối đa cho toàn bộ kẻ địch.<br>• <b>Chiến thuật:</b> Giữ khoảng cách xa, ưu tiên súng xuyên thấu (Railgun) hoặc tấn công diện rộng (Plasma Storm).',
     MAP_SAHARA_TITLE:'SA HARA VÔ TẬN',MAP_SAHARA_MECH:'<b>CƠ CHẾ BẢN ĐỒ: HOANG MẠC KHẮC NGHIỆT</b><br>Hành trình tiến sâu vào vùng hoang mạc Sahara vô tận đầy ải khắc nghiệt:<br>• <b>Bão Cát Cuồng Nộ:</b> Thay thế thời tiết thông thường bằng bão cát mù mịt cản trở tầm nhìn.<br>• <b>Lốc Xoáy Cát:</b> Những cơn lốc khổng lồ di chuyển ngẫu nhiên, sẵn sàng xé toạc bất cứ ai lọt vào.<br>• <b>Chiến thuật:</b> Di chuyển linh hoạt, theo dõi hướng lốc xoáy và tránh bị kẹt góc.',
     TUT_OBJ:'Mục tiêu',TUT_OBJ_DESC:'Sống sót qua từng làn sóng, nâng cấp nhân vật, thu thập tài nguyên và xây dựng trụ để phòng thủ.',
-    TUT_PC:'Điều khiển PC',TUT_PC_DESC:'<b>WASD/Mũi tên</b> di chuyển · <b>Chuột</b> ngắm · <b>LMB</b> bắn/tấn công · <b>SPACE</b> dash.<br><b>Q/1-4</b> đổi vũ khí · <b>E/R/F/G/T</b> dùng kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>ESC</b> Tạm dừng.',
+    TUT_PC:'Điều khiển PC',TUT_PC_DESC:'<b>WASD/Mũi tên</b> di chuyển · <b>Chuột</b> ngắm · <b>LMB</b> bắn/tấn công · <b>SPACE</b> dash.<br><b>Q/1-4</b> đổi vũ khí · <b>O</b> bật/tắt tự bắn · <b>V</b> đổi ưu tiên mục tiêu · <b>E/R/F/G/T</b> dùng kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>ESC</b> Tạm dừng.',
     TUT_MOB:'Điều khiển Mobile',TUT_MOB_DESC:'Joystick trái để di chuyển, joystick phải để ngắm. Các nút bên phải dùng để Dash, dùng Kỹ năng, mở Menu, Chế tạo và Đổi vũ khí.',
     TUT_COMBAT:'Chiến đấu',TUT_COMBAT_DESC:'Giữ khoảng cách, dồn địch vào góc, dùng dash khi bị bao vây và nâng cấp sớm. Mana dùng cho kỹ năng; tận dụng Overdrive khi năng lượng đầy.',
     TUT_CRAFT:'Chế tạo & Tài nguyên',TUT_CRAFT_DESC:'Vàng dùng cho nâng cấp vĩnh viễn trong Shop. Nguyên liệu dùng để chế tạo trụ. Cơ chế Pity sẽ hỗ trợ rơi loại nguyên liệu bạn đang thiếu.',
@@ -3911,7 +3914,7 @@ const LANG={
 let currentLang=(savedSettings.lang==='vi'||savedSettings.lang==='en')?savedSettings.lang:'en';
 let __npQuestWidgetLanguage=currentLang; // Last locale rendered into quest reward labels.
 function L(k){return (LANG[currentLang]&&LANG[currentLang][k])||(LANG.en&&LANG.en[k])||k;}
-const VI_TEXT={"GOLD":"VÀNG","PERMANENT SHOP":"CỬA HÀNG VĨNH VIỄN","OWNED":"ĐÃ SỞ HỮU","applied every run":"áp dụng mỗi lượt chơi","tap/click to buy":"chạm/click để mua","MAXED":"ĐÃ TỐI ĐA","tap/click to upgrade":"chạm/click để nâng cấp","need":"cần thêm","ARSENAL":"KHO VŨ KHÍ","SURVIVAL":"SINH TỒN","ECONOMY":"KINH TẾ","OFFENSE / UTILITY":"TẤN CÔNG / TIỆN ÍCH","PLAYER STATISTICS":"CHỈ SỐ NGƯỜI CHƠI","TIME":"THỜI GIAN","SCORE":"ĐIỂM","LEVEL":"CẤP","KILLS":"HẠ GỤC","Gold":"Vàng","Gold Earned":"Vàng kiếm được","Wave":"Làn sóng","Weapon":"Vũ khí","Damage":"Sát thương","Speed":"Tốc độ","HP":"Máu","Max HP":"Máu tối đa","Shield":"Giáp","Max Shield":"Giáp tối đa","Crit Chance":"Tỉ lệ chí mạng","Crit Mult":"Bội chí mạng","SPD":"TĐ","Dash Cooldown":"Hồi Dash","Mana":"Năng lượng","Max Mana":"Năng lượng tối đa","Mana Regen/s":"Hồi năng lượng/s","Pierce":"Xuyên","Bounce":"Nảy","Multishot":"Đa đạn","Range":"Tầm","Magnet Range":"Tầm hút","DPS":"DPS","BEST SCORE":"ĐIỂM CAO","ULTIMATE EDITION":"PHIÊN BẢN TỐI THƯỢNG","FINAL EDITION":"PHIÊN BẢN CUỐI","INITIATE":"BẮT ĐẦU","CONTINUE":"TIẾP TỤC","HOW TO PLAY":"HƯỚNG DẪN","RESET ALL DATA":"XÓA TOÀN BỘ DỮ LIỆU","SESSION SUMMARY":"TÓM TẮT VẾN CHƠI","CLOSE":"ĐÓNG","EASY":"DỄ","NORMAL":"THƯỜNG","HARD":"KHÓ","HELL":"ĐỊA NGỤC","Relaxed":"Nhẹ nhàng","Balanced":"Cân bằng","No mercy":"Không khoan nhượng","Insanity":"Điên cuồng","Settings, accessibility and shop/profile progress are saved locally.":"Cài đặt, hỗ trợ tiếp cận và tiến trình shop/hồ sơ được lưu trên máy.","MUSIC OFF":"NHẠC TẮT","MUSIC ON":"NHẠC BẬT","MUSIC READY":"NHẠC SẴN SÀNG","AUTO-FIRE OFF":"TỰ BẮN TẮT","AUTO-FIRE ON":"TỰ BẮN BẬT","MOBILE OFF":"MOBILE TẮT","MOBILE ON":"MOBILE BẬT","SHAKE ON":"RUNG BẬT","SHAKE OFF":"RUNG TẮT","MOTION ON":"CHUYỂN ĐỘNG BẬT","MOTION REDUCED":"GIẢM CHUYỂN ĐỘNG","COLOR":"MÀU","TEXT":"CHỮ","MUSIC":"NHẠC","SFX":"ÂM HIỆU","FPS CAP":"GIỚI HẠN FPS","SELECT A BOON · 1-3":"CHỌN NÂNG CẤP · 1-3","BOSS REWARD · SUPER SKILL":"THƯỞNG BOSS · SIÊU KỸ NĂNG","MAX LEVEL · +EFFECT":"TỐI ĐA · +HIỆU ỨNG","new skill":"kỹ năng mới","upgrade":"nâng cấp","UPGRADE":"NÂNG CẤP","SUPER":"SIÊU CẤP","LVL":"CẤP","NO MATERIALS":"THIẾU NGUYÊN LIỆU","MAX 5":"TỐI ĐA 5","CRAFT":"CHẾ TẠO","Heals player in 200px range, 5 HP/s.":"Hồi máu cho người chơi trong phạm vi 200px, 5 HP/s.","Fires a high-damage laser at nearest enemy. 5s cooldown.":"Bắn laser sát thương cao vào kẻ địch gần nhất. Hồi 5 giây.","Fast low-damage shots at nearby enemies.":"Bắn nhanh sát thương thấp vào kẻ địch gần đó.","Explodes when enemies enter 60px trigger radius.":"Phát nổ khi kẻ địch vào bán kính kích hoạt 60px.","Heal Turret":"Trụ Hồi Máu","Laser Turret":"Trụ Laser","Rapid Turret":"Trụ Bắn Nhanh","Mine":"Mìn","Unlock explosive weapon (key 3)":"Mở khóa vũ khí nổ (phím 3)","Unlock piercing beam weapon (key 4)":"Mở khóa vũ khí tia xuyên (phím 4)","+30 max shield, regenerates slowly":"+30 giáp tối đa, hồi chậm","Double XP orb attraction range":"Gấp đôi tầm hút orb XP","+50 max HP, heal full":"+50 máu tối đa, hồi đầy","+40 max mana, +50% regen":"+40 năng lượng tối đa, +50% hồi","+15% crit chance, +0.5x crit multiplier":"+15% tỉ lệ chí mạng, +0.5x bội chí mạng","+20% movement speed":"+20% tốc độ di chuyển","Revive once with 50% HP on death":"Hồi sinh một lần với 50% máu khi chết","Gain 50% more XP from orbs":"Nhận thêm 50% XP từ orb","Dashing damages enemies on contact":"Dash gây sát thương khi va vào địch","Auto-collect all orbs on screen":"Tự thu thập mọi orb trên màn hình","All skill cooldowns -20%":"Hồi chiêu mọi kỹ năng -20%","10% chance enemies drop double gold":"10% cơ hội địch rơi gấp đôi vàng","Rocket explosions deal +40% damage":"Nổ rocket gây +40% sát thương","Rocket blast radius +35%":"Bán kính nổ rocket +35%","Rockets scatter +3 explosive bomblets":"Rocket tách +3 bom con phát nổ","Railgun beam deals +35% damage":"Tia railgun gây +35% sát thương","Railgun hits +2 extra targets":"Railgun trúng thêm +2 mục tiêu","Railgun beam reaches +40% farther":"Tia railgun xa hơn +40%","+12% chance to fully dodge a hit":"+12% cơ hội né hoàn toàn đòn đánh","Your hits slow enemies":"Đòn đánh của bạn làm chậm kẻ địch","+70% damage to enemies below 25% HP":"+70% sát thương lên địch dưới 25% máu","Plasma Storm deals +35% damage":"Plasma Storm gây +35% sát thương","Plasma Storm wider & longer (+30%)":"Plasma Storm rộng và dài hơn (+30%)","Fire one more projectile per shot.":"Bắn thêm một viên mỗi phát.","Bullets ricochet to a nearby enemy.":"Đạn nảy sang kẻ địch gần đó.","Bullets pass through one extra enemy.":"Đạn xuyên thêm một kẻ địch.","Faster attacks and movement.":"Tấn công và di chuyển nhanh hơn.","Increase all damage.":"Tăng toàn bộ sát thương.","Longer bullet range & wider sword.":"Đạn xa hơn và kiếm rộng hơn.","Lower weapon & skill cooldowns.":"Giảm hồi chiêu vũ khí và kỹ năng.","Add crit chance (x2 damage).":"Tăng tỉ lệ chí mạng (x2 sát thương).","Sword swings 22% faster.":"Kiếm vung nhanh hơn 22%.","Sword reach & arc greatly increased.":"Tăng mạnh tầm với và cung kiếm.","All hits deal +25% bonus damage.":"Mọi đòn đánh gây thêm +25% sát thương.","Hits cause bleeding damage over time.":"Đòn đánh gây chảy máu theo thời gian.","Sword slashes a full circle.":"Kiếm chém tròn 360°.","Hits poison enemies (DoT).":"Đòn đánh đầu độc kẻ địch (DoT).","+25 max mana, faster regen.":"+25 năng lượng tối đa, hồi nhanh hơn.","Drain HP near foes. +10 max hull.":"Hút máu gần kẻ địch. +10 vỏ tàu tối đa.","+25 max hull, heal 25.":"+25 vỏ tàu tối đa, hồi 25.","Enemies drop 50% more gold.":"Kẻ địch rơi thêm 50% vàng.","+20 shield, faster regen.":"+20 giáp, hồi nhanh hơn.","Kills zap nearby enemies for 30% dmg.":"Hạ gục sẽ giật điện địch gần đó bằng 30% sát thương.","Reflect 20% damage back to attackers.":"Phản lại 20% sát thương cho kẻ tấn công.","Moving fast increases damage up to +40%.":"Di chuyển nhanh tăng sát thương tối đa +40%.","Rocket explosions deal +35% damage.":"Nổ rocket gây +35% sát thương.","Rocket blast radius +30%.":"Bán kính nổ rocket +30%.","Rockets scatter +3 explosive bomblets on impact.":"Rocket tách +3 bom con phát nổ khi va chạm.","Railgun beam deals +30% damage.":"Tia railgun gây +30% sát thương.","Railgun hits +2 extra targets per shot.":"Mỗi phát railgun trúng thêm +2 mục tiêu.","Railgun beam reaches +35% farther.":"Tia railgun xa hơn +35%.","Railgun charge time -30%.":"Thời gian nạp railgun -30%.","Railgun beam pierces 2 more enemies.":"Tia railgun xuyên thêm 2 kẻ địch.","+15% critical hit chance.":"+15% tỉ lệ chí mạng.","Chance to fully dodge an incoming hit.":"Có cơ hội né hoàn toàn đòn đánh tới.","Your hits chill enemies, slowing them.":"Đòn đánh làm lạnh và làm chậm kẻ địch.","+60% damage to enemies below 25% HP.":"+60% sát thương lên địch dưới 25% máu.","Dodging a hit restores some hull. Pairs with EVASION.":"Né đòn hồi một ít vỏ tàu. Kết hợp với EVASION.","Plasma Storm deals +30% damage.":"Plasma Storm gây +30% sát thương.","Plasma Storm is wider & longer.":"Plasma Storm rộng và dài hơn.","+3 flat damage reduction per hit.":"Giảm cố định 3 sát thương mỗi đòn.","+15% movement speed.":"+15% tốc độ di chuyển.","+40% pickup magnet range.":"+40% tầm hút vật phẩm.","+25% XP gain from all sources.":"+25% XP từ mọi nguồn.","+50% shield regeneration rate.":"+50% tốc độ hồi giáp.","+15% weapon attack speed.":"+15% tốc độ tấn công vũ khí.","Kills trigger a small area explosion.":"Hạ gục kích hoạt vụ nổ nhỏ theo vùng.","Every 10 kills: +0.1 DMG forever.":"Mỗi 10 kẻ địch bị hạ: +0.1 DMG vĩnh viễn.","Every 5 dashes: +0.05 SPD forever.":"Mỗi 5 lần dash: +0.05 SPD vĩnh viễn.","Every survived wave: +2 Max HP forever.":"Mỗi wave sống sót: +2 máu tối đa vĩnh viễn.","+25 max shield & +8% shield regen per level.":"+25 giáp tối đa & +8% hồi giáp mỗi cấp.","-12% weapon cooldown per level.":"-12% hồi chiêu vũ khí mỗi cấp.","+8% crit chance & +0.25x crit dmg per level.":"+8% tỉ lệ chí mạng & +0.25x sát thương chí mạng mỗi cấp.","+8% dodge chance per level.":"+8% tỉ lệ né mỗi cấp.","+25 max mana & +15% mana regen per level.":"+25 năng lượng tối đa & +15% hồi năng lượng mỗi cấp.","+18% damage & +6% execute threshold per level.":"+18% sát thương & +6% ngưỡng kết liễu mỗi cấp.","+20% XP gain per level.":"+20% XP nhận được mỗi cấp.","+4 flat damage reduction per level.":"+4 giảm sát thương cố định mỗi cấp.","+25% gold drops & +20% pickup range per level.":"+25% vàng rơi & +20% tầm hút mỗi cấp.","+30 chain range & +0.15 chain dmg per level.":"+30 tầm dây chuyền & +0.15 sát thương dây chuyền mỗi cấp.","+15% plasma damage & +10% plasma area per level.":"+15% sát thương plasma & +10% vùng plasma mỗi cấp.","+25% rail damage & +1 rail target per level.":"+25% sát thương rail & +1 mục tiêu rail mỗi cấp.","Complete your first takedown":"Hạ gục mục tiêu đầu tiên","Reach wave 5":"Đạt wave 5","Reach wave 10":"Đạt wave 10","Defeat your first boss":"Đánh bại boss đầu tiên","Get a 10x combo":"Đạt combo 10x","Earn 100 gold total":"Kiếm tổng 100 vàng","Reach level 10":"Đạt cấp 10","Score 5000 points":"Đạt 5000 điểm","Complete a wave without taking damage":"Hoàn thành wave mà không nhận sát thương","Reach wave 20":"Đạt wave 20","Defeat 500 enemies in one run":"Hạ 500 kẻ địch trong một lượt","Score 10000 points":"Đạt 10000 điểm","Use every unlocked weapon in one run":"Dùng mọi vũ khí đã mở trong một lượt","Get a 20x combo":"Đạt combo 20x","MAIN MENU":"MENU CHÍNH","RETRY":"THỬ LẠI","TERMINATED":"ĐÃ BỊ HẠ","SIGNAL LOST":"MẤT TÍN HIỆU","NEW RECORD":"KỶ LỤC MỚI","BOSSES":"BOSS","BOSS":"BOSS","DMG DEALT":"SÁT THƯƠNG GÂY RA","DMG TAKEN":"SÁT THƯƠNG NHẬN","MAX COMBO":"COMBO CAO NHẤT","DIFFICULTY":"ĐỘ KHÓ","UPGRADES":"NÂNG CẤP","None":"Không có","WEATHER CLEAR":"THỜI TIẾT QUANG ĐÃNG","NEON RAIN":"MƯA NEON","DENSE FOG":"SƯƠNG MÙ DÀY","METEOR STORM":"MƯA THIÊN THẠCH","ION STORM":"BÃO ION","THUNDERSTORM":"MƯA GIÔNG","SNOWFALL":"TUYẾT RƠI","BLIZZARD":"BÃO TUYẾT","ACID RAIN":"MƯA AXIT","EVENT CLEARED":"SỰ KIỆN HOÀN TẤT","ANOMALY":"DỊ THƯỜNG","LOOT RUSH":"CƠN MƯA CHIẾN LỢI PHẨM","FRENZY WAVE":"LÀN SÓNG CUỒNG NỘ","DARK ZONE":"VÙNG TỐI","ELITE SURGE":"ĐỢT ELITE","WEATHER":"THỜI TIẾT","No glow":"Không glow","Light glow":"Glow nhẹ","Full FX":"Hiệu ứng đầy đủ","Max bloom":"Bloom tối đa","NIGHT":"ĐÊM","DAY":"NGÀY","Dodge Chance":"Tỉ lệ né","Armor":"Giáp giảm sát thương","Lifesteal":"Hút máu","Engineer":"Kĩ thuật","Gold Mult":"Hệ số vàng","XP Mult":"Hệ số XP","Thorns":"Phản sát thương","+15% turret efficiency and turret durability.":"+15% hiệu quả và độ bền trụ.","TURRET+":"TRỤ+","Bolt":"Linh kiện B","Screw":"Linh kiện S","Feather":"Linh kiện F","Crystal":"Tinh thể C","Chip":"Chip P","KILLED BY":"BỊ HẠ BỞI","VS BEST":"SO VỚI KỶ LỤC","enemy":"địch","tank":"xe tăng","bomber":"bomber","laser":"laser","beam":"chùm tia boss","bullet":"đạn địch","hazard":"vùng nguy hiểm","meteor":"thiên thạch","lightning":"sét","weather":"thời tiết","twister":"lốc xoáy","unknown":"không rõ","LEFT-HANDED OFF":"TAY TRÁI TẮT","LEFT-HANDED ON":"TAY TRÁI BẬT","SCALE":"TỶ LỆ","OPACITY":"ĐỘ MỜ","RELOAD":"ĐANG NẠP","SWING":"ĐANG VUNG","CHARGE":"ĐANG SẠC","NO MANA":"HẾT NĂNG LƯỢNG","TOP RUNS":"LƯỢT CHƠI HÀNG ĐẦU","NO RUNS YET":"CHƯA CÓ LƯỢT CHƠI","ARCHIVE RANK":"HẠNG LƯU TRỮ","DAMAGE BREAKDOWN":"PHÂN TÍCH SÁT THƯƠNG","CLASSIC":"CỔ ĐIỂN","ADVENTURE":"PHIÊU LƯU","VICTORY":"CHIẾN THẮNG","PRESS R TO RETRY":"NHẤN R ĐỂ CHƠI LẠI"};
+const VI_TEXT={"GOLD":"VÀNG","PERMANENT SHOP":"CỬA HÀNG VĨNH VIỄN","OWNED":"ĐÃ SỞ HỮU","applied every run":"áp dụng mỗi lượt chơi","tap/click to buy":"chạm/click để mua","MAXED":"ĐÃ TỐI ĐA","tap/click to upgrade":"chạm/click để nâng cấp","need":"cần thêm","ARSENAL":"KHO VŨ KHÍ","SURVIVAL":"SINH TỒN","ECONOMY":"KINH TẾ","OFFENSE / UTILITY":"TẤN CÔNG / TIỆN ÍCH","PLAYER STATISTICS":"CHỈ SỐ NGƯỜI CHƠI","TIME":"THỜI GIAN","SCORE":"ĐIỂM","LEVEL":"CẤP","KILLS":"HẠ GỤC","Gold":"Vàng","Gold Earned":"Vàng kiếm được","Wave":"Làn sóng","Weapon":"Vũ khí","Damage":"Sát thương","Speed":"Tốc độ","HP":"Máu","Max HP":"Máu tối đa","Shield":"Giáp","Max Shield":"Giáp tối đa","Crit Chance":"Tỉ lệ chí mạng","Crit Mult":"Bội chí mạng","SPD":"TĐ","Dash Cooldown":"Hồi Dash","Mana":"Năng lượng","Max Mana":"Năng lượng tối đa","Mana Regen/s":"Hồi năng lượng/s","Pierce":"Xuyên","Bounce":"Nảy","Multishot":"Đa đạn","Range":"Tầm","Magnet Range":"Tầm hút","DPS":"DPS","BEST SCORE":"ĐIỂM CAO","ULTIMATE EDITION":"PHIÊN BẢN TỐI THƯỢNG","FINAL EDITION":"PHIÊN BẢN CUỐI","INITIATE":"BẮT ĐẦU","CONTINUE":"TIẾP TỤC","HOW TO PLAY":"HƯỚNG DẪN","RESET ALL DATA":"XÓA TOÀN BỘ DỮ LIỆU","SESSION SUMMARY":"TÓM TẮT VẾN CHƠI","CLOSE":"ĐÓNG","EASY":"DỄ","NORMAL":"THƯỜNG","HARD":"KHÓ","HELL":"ĐỊA NGỤC","Relaxed":"Nhẹ nhàng","Balanced":"Cân bằng","No mercy":"Không khoan nhượng","Insanity":"Điên cuồng","Settings, accessibility and shop/profile progress are saved locally.":"Cài đặt, hỗ trợ tiếp cận và tiến trình shop/hồ sơ được lưu trên máy.","MUSIC OFF":"NHẠC TẮT","MUSIC ON":"NHẠC BẬT","MUSIC READY":"NHẠC SẴN SÀNG","AUTO-FIRE OFF":"TỰ BẮN TẮT","AUTO-FIRE ON":"TỰ BẮN BẬT","MOBILE OFF":"MOBILE TẮT","MOBILE ON":"MOBILE BẬT","SHAKE ON":"RUNG BẬT","SHAKE OFF":"RUNG TẮT","MOTION ON":"CHUYỂN ĐỘNG BẬT","MOTION REDUCED":"GIẢM CHUYỂN ĐỘNG","COLOR":"MÀU","TEXT":"CHỮ","MUSIC":"NHẠC","SFX":"ÂM HIỆU","FPS CAP":"GIỚI HẠN FPS","SELECT A BOON · 1-3":"CHỌN NÂNG CẤP · 1-3","BOSS REWARD · SUPER SKILL":"THƯỞNG BOSS · SIÊU KỸ NĂNG","MAX LEVEL · +EFFECT":"TỐI ĐA · +HIỆU ỨNG","new skill":"kỹ năng mới","upgrade":"nâng cấp","UPGRADE":"NÂNG CẤP","SUPER":"SIÊU CẤP","LVL":"CẤP","NO MATERIALS":"THIẾU NGUYÊN LIỆU","MAX 5":"TỐI ĐA 5","CRAFT":"CHẾ TẠO","Heals player in 200px range, 5 HP/s.":"Hồi máu cho người chơi trong phạm vi 200px, 5 HP/s.","Fires a high-damage laser at nearest enemy. 5s cooldown.":"Bắn laser sát thương cao vào kẻ địch gần nhất. Hồi 5 giây.","Fast low-damage shots at nearby enemies.":"Bắn nhanh sát thương thấp vào kẻ địch gần đó.","Explodes when enemies enter 60px trigger radius.":"Phát nổ khi kẻ địch vào bán kính kích hoạt 60px.","Heal Turret":"Trụ Hồi Máu","Laser Turret":"Trụ Laser","Rapid Turret":"Trụ Bắn Nhanh","Mine":"Mìn","Unlock explosive weapon (key 3)":"Mở khóa vũ khí nổ (phím 3)","Unlock piercing beam weapon (key 4)":"Mở khóa vũ khí tia xuyên (phím 4)","+30 max shield, regenerates slowly":"+30 giáp tối đa, hồi chậm","Double XP orb attraction range":"Gấp đôi tầm hút orb XP","+50 max HP, heal full":"+50 máu tối đa, hồi đầy","+40 max mana, +50% regen":"+40 năng lượng tối đa, +50% hồi","+15% crit chance, +0.5x crit multiplier":"+15% tỉ lệ chí mạng, +0.5x bội chí mạng","+20% movement speed":"+20% tốc độ di chuyển","Revive once with 50% HP on death":"Hồi sinh một lần với 50% máu khi chết","Gain 50% more XP from orbs":"Nhận thêm 50% XP từ orb","Dashing damages enemies on contact":"Dash gây sát thương khi va vào địch","Auto-collect all orbs on screen":"Tự thu thập mọi orb trên màn hình","All skill cooldowns -20%":"Hồi chiêu mọi kỹ năng -20%","10% chance enemies drop double gold":"10% cơ hội địch rơi gấp đôi vàng","Rocket explosions deal +40% damage":"Nổ rocket gây +40% sát thương","Rocket blast radius +35%":"Bán kính nổ rocket +35%","Rockets scatter +3 explosive bomblets":"Rocket tách +3 bom con phát nổ","Railgun beam deals +35% damage":"Tia railgun gây +35% sát thương","Railgun hits +2 extra targets":"Railgun trúng thêm +2 mục tiêu","Railgun beam reaches +40% farther":"Tia railgun xa hơn +40%","+12% chance to fully dodge a hit":"+12% cơ hội né hoàn toàn đòn đánh","Your hits slow enemies":"Đòn đánh của bạn làm chậm kẻ địch","+70% damage to enemies below 25% HP":"+70% sát thương lên địch dưới 25% máu","Plasma Storm deals +35% damage":"Plasma Storm gây +35% sát thương","Plasma Storm wider & longer (+30%)":"Plasma Storm rộng và dài hơn (+30%)","Fire one more projectile per shot.":"Bắn thêm một viên mỗi phát.","Bullets ricochet to a nearby enemy.":"Đạn nảy sang kẻ địch gần đó.","Bullets pass through one extra enemy.":"Đạn xuyên thêm một kẻ địch.","Faster attacks and movement.":"Tấn công và di chuyển nhanh hơn.","Increase all damage.":"Tăng toàn bộ sát thương.","Longer bullet range & wider sword.":"Đạn xa hơn và kiếm rộng hơn.","Lower weapon & skill cooldowns.":"Giảm hồi chiêu vũ khí và kỹ năng.","Add crit chance (x2 damage).":"Tăng tỉ lệ chí mạng (x2 sát thương).","Sword swings 22% faster.":"Kiếm vung nhanh hơn 22%.","Sword reach & arc greatly increased.":"Tăng mạnh tầm với và cung kiếm.","All hits deal +25% bonus damage.":"Mọi đòn đánh gây thêm +25% sát thương.","Hits cause bleeding damage over time.":"Đòn đánh gây chảy máu theo thời gian.","Sword slashes a full circle.":"Kiếm chém tròn 360°.","Hits poison enemies (DoT).":"Đòn đánh đầu độc kẻ địch (DoT).","+25 max mana, faster regen.":"+25 năng lượng tối đa, hồi nhanh hơn.","Drain HP near foes. +10 max hull.":"Hút máu gần kẻ địch. +10 vỏ tàu tối đa.","+25 max hull, heal 25.":"+25 vỏ tàu tối đa, hồi 25.","Enemies drop 50% more gold.":"Kẻ địch rơi thêm 50% vàng.","+20 shield, faster regen.":"+20 giáp, hồi nhanh hơn.","Kills zap nearby enemies for 30% dmg.":"Hạ gục sẽ giật điện địch gần đó bằng 30% sát thương.","Reflect 20% damage back to attackers.":"Phản lại 20% sát thương cho kẻ tấn công.","Moving fast increases damage up to +40%.":"Di chuyển nhanh tăng sát thương tối đa +40%.","Rocket explosions deal +35% damage.":"Nổ rocket gây +35% sát thương.","Rocket blast radius +30%.":"Bán kính nổ rocket +30%.","Rockets scatter +3 explosive bomblets on impact.":"Rocket tách +3 bom con phát nổ khi va chạm.","Railgun beam deals +30% damage.":"Tia railgun gây +30% sát thương.","Railgun hits +2 extra targets per shot.":"Mỗi phát railgun trúng thêm +2 mục tiêu.","Railgun beam reaches +35% farther.":"Tia railgun xa hơn +35%.","Railgun charge time -30%.":"Thời gian nạp railgun -30%.","Railgun beam pierces 2 more enemies.":"Tia railgun xuyên thêm 2 kẻ địch.","+15% critical hit chance.":"+15% tỉ lệ chí mạng.","Chance to fully dodge an incoming hit.":"Có cơ hội né hoàn toàn đòn đánh tới.","Your hits chill enemies, slowing them.":"Đòn đánh làm lạnh và làm chậm kẻ địch.","+60% damage to enemies below 25% HP.":"+60% sát thương lên địch dưới 25% máu.","Dodging a hit restores some hull. Pairs with EVASION.":"Né đòn hồi một ít vỏ tàu. Kết hợp với EVASION.","Plasma Storm deals +30% damage.":"Plasma Storm gây +30% sát thương.","Plasma Storm is wider & longer.":"Plasma Storm rộng và dài hơn.","+3 flat damage reduction per hit.":"Giảm cố định 3 sát thương mỗi đòn.","+15% movement speed.":"+15% tốc độ di chuyển.","+40% pickup magnet range.":"+40% tầm hút vật phẩm.","+25% XP gain from all sources.":"+25% XP từ mọi nguồn.","+50% shield regeneration rate.":"+50% tốc độ hồi giáp.","+15% weapon attack speed.":"+15% tốc độ tấn công vũ khí.","Kills trigger a small area explosion.":"Hạ gục kích hoạt vụ nổ nhỏ theo vùng.","Every 10 kills: +0.1 DMG forever.":"Mỗi 10 kẻ địch bị hạ: +0.1 DMG vĩnh viễn.","Every 5 dashes: +0.05 SPD forever.":"Mỗi 5 lần dash: +0.05 SPD vĩnh viễn.","Every survived wave: +2 Max HP forever.":"Mỗi wave sống sót: +2 máu tối đa vĩnh viễn.","+25 max shield & +8% shield regen per level.":"+25 giáp tối đa & +8% hồi giáp mỗi cấp.","-12% weapon cooldown per level.":"-12% hồi chiêu vũ khí mỗi cấp.","+8% crit chance & +0.25x crit dmg per level.":"+8% tỉ lệ chí mạng & +0.25x sát thương chí mạng mỗi cấp.","+8% dodge chance per level.":"+8% tỉ lệ né mỗi cấp.","+25 max mana & +15% mana regen per level.":"+25 năng lượng tối đa & +15% hồi năng lượng mỗi cấp.","+18% damage & +6% execute threshold per level.":"+18% sát thương & +6% ngưỡng kết liễu mỗi cấp.","+20% XP gain per level.":"+20% XP nhận được mỗi cấp.","+4 flat damage reduction per level.":"+4 giảm sát thương cố định mỗi cấp.","+25% gold drops & +20% pickup range per level.":"+25% vàng rơi & +20% tầm hút mỗi cấp.","+30 chain range & +0.15 chain dmg per level.":"+30 tầm dây chuyền & +0.15 sát thương dây chuyền mỗi cấp.","+15% plasma damage & +10% plasma area per level.":"+15% sát thương plasma & +10% vùng plasma mỗi cấp.","+25% rail damage & +1 rail target per level.":"+25% sát thương rail & +1 mục tiêu rail mỗi cấp.","Complete your first takedown":"Hạ gục mục tiêu đầu tiên","Reach wave 5":"Đạt wave 5","Reach wave 10":"Đạt wave 10","Defeat your first boss":"Đánh bại boss đầu tiên","Get a 10x combo":"Đạt combo 10x","Earn 100 gold total":"Kiếm tổng 100 vàng","Reach level 10":"Đạt cấp 10","Score 5000 points":"Đạt 5000 điểm","Complete a wave without taking damage":"Hoàn thành wave mà không nhận sát thương","Reach wave 20":"Đạt wave 20","Defeat 500 enemies in one run":"Hạ 500 kẻ địch trong một lượt","Score 10000 points":"Đạt 10000 điểm","Use every unlocked weapon in one run":"Dùng mọi vũ khí đã mở trong một lượt","Get a 20x combo":"Đạt combo 20x","MAIN MENU":"MENU CHÍNH","RETRY":"THỬ LẠI","TERMINATED":"ĐÃ BỊ HẠ","SIGNAL LOST":"MẤT TÍN HIỆU","NEW RECORD":"KỶ LỤC MỚI","BOSSES":"BOSS","BOSS":"BOSS","DMG DEALT":"SÁT THƯƠNG GÂY RA","DMG TAKEN":"SÁT THƯƠNG NHẬN","MAX COMBO":"COMBO CAO NHẤT","DIFFICULTY":"ĐỘ KHÓ","UPGRADES":"NÂNG CẤP","None":"Không có","WEATHER CLEAR":"THỜI TIẾT QUANG ĐÃNG","NEON RAIN":"MƯA NEON","DENSE FOG":"SƯƠNG MÙ DÀY","METEOR STORM":"MƯA THIÊN THẠCH","ION STORM":"BÃO ION","THUNDERSTORM":"MƯA GIÔNG","SNOWFALL":"TUYẾT RƠI","BLIZZARD":"BÃO TUYẾT","ACID RAIN":"MƯA AXIT","EVENT CLEARED":"SỰ KIỆN HOÀN TẤT","ANOMALY":"DỊ THƯỜNG","LOOT RUSH":"CƠN MƯA CHIẾN LỢI PHẨM","FRENZY WAVE":"LÀN SÓNG CUỒNG NỘ","DARK ZONE":"VÙNG TỐI","ELITE SURGE":"ĐỢT ELITE","WEATHER":"THỜI TIẾT","No glow":"Không glow","Light glow":"Glow nhẹ","Full FX":"Hiệu ứng đầy đủ","Max bloom":"Bloom tối đa","NIGHT":"ĐÊM","DAY":"NGÀY","Dodge Chance":"Tỉ lệ né","Armor":"Giáp giảm sát thương","Lifesteal":"Hút máu","Engineer":"Kĩ thuật","Gold Mult":"Hệ số vàng","XP Mult":"Hệ số XP","Thorns":"Phản sát thương","+15% turret efficiency and turret durability.":"+15% hiệu quả và độ bền trụ.","TURRET+":"TRỤ+","Bolt":"Linh kiện B","Screw":"Linh kiện S","Feather":"Linh kiện F","Crystal":"Tinh thể C","Chip":"Chip P","KILLED BY":"BỊ HẠ BỞI","VS BEST":"SO VỚI KỶ LỤC","enemy":"địch","tank":"xe tăng","bomber":"bomber","laser":"laser","beam":"chùm tia boss","bullet":"đạn địch","hazard":"vùng nguy hiểm","meteor":"thiên thạch","lightning":"sét","weather":"thời tiết","twister":"lốc xoáy","unknown":"không rõ","LEFT-HANDED OFF":"TAY TRÁI TẮT","LEFT-HANDED ON":"TAY TRÁI BẬT","SCALE":"TỶ LỆ","OPACITY":"ĐỘ MỜ","RELOAD":"ĐANG NẠP","SWING":"ĐANG VUNG","CHARGE":"ĐANG SẠC","NO MANA":"HẾT NĂNG LƯỢNG","TOP RUNS":"LƯỢT CHƠI HÀNG ĐẦU","NO RUNS YET":"CHƯA CÓ LƯỢT CHƠI","ARCHIVE RANK":"HẠNG LƯU TRỮ","DAMAGE BREAKDOWN":"PHÂN TÍCH SÁT THƯƠNG","CLASSIC":"CỔ ĐIỂN","ADVENTURE":"PHIÊU LƯU","VICTORY":"CHIẾN THẮNG","PRESS R TO RETRY":"NHẤN R ĐỂ CHƠI LẠI","TARGET: NEAREST":"MỤC TIÊU: GẦN NHẤT","TARGET: ELITE":"MỤC TIÊU: TINH ANH","TARGET: BOSS":"MỤC TIÊU: BOSS"};
 function TT(s){if(currentLang!=='vi'||s==null)return s;return VI_TEXT[s]||s;}
 // I18N FIX: /GOLD/g was missing, so float-text strings like 'GOLD +20' and
 // 'REROLLED · GOLD -30' kept the English word in the vi UI. It runs AFTER the
@@ -5671,9 +5674,16 @@ new MutationObserver(muts=>{for(const m of muts){for(const n of m.addedNodes){if
 // validated boot restore write this.
 let __npDifficultyPref=1;
 window.__npSetDifficultyPref=function(d){if(Number.isInteger(d)&&d>=0)__npDifficultyPref=d;};
+function cycleAutoTargetMode(){
+  const modes=['nearest','elite','boss'];
+  autoTargetMode=modes[(modes.indexOf(autoTargetMode)+1)%modes.length];
+  window.updateSettingsButtons();
+  window.saveSettings();
+  return autoTargetMode;
+}
 function saveSettings(){
   if(__npSuppressAutoSave) return;
-  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
+  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
   // FEATURE: remember the last-chosen difficulty and game mode across sessions.
   // The difficulty CHOICE is tracked separately from the active run difficulty:
   // startFreshRun() forces NORMAL for Adventure, and saving the run value would
@@ -5712,6 +5722,7 @@ function updateSettingsButtons(){
   const mop=document.getElementById('mOpacityToggle');if(mop){mop.textContent=TT('OPACITY')+': '+Math.round(mobileOpacity*100)+'%';mop.classList.toggle('on',mobileOpacity!==0.65);}
   document.querySelectorAll('.gfxBtn').forEach(x=>x.classList.toggle('sel',+x.dataset.g===GFX));
   const at=document.getElementById('autoToggle');if(at){at.textContent=TT(autoFire?'AUTO-FIRE ON':'AUTO-FIRE OFF');at.classList.toggle('on',autoFire);}
+  const targetToggle=document.getElementById('autoTargetToggle');if(targetToggle){targetToggle.textContent=TT('TARGET: '+autoTargetMode.toUpperCase());targetToggle.classList.toggle('on',autoTargetMode!=='nearest');}
   const st=document.getElementById('screenShakeToggle');if(st){st.textContent=TT(screenShakeEnabled?'SHAKE ON':'SHAKE OFF');st.classList.toggle('on',screenShakeEnabled);}
   const mt=document.getElementById('motionToggle');if(mt){mt.textContent=TT(reduceMotion?'MOTION REDUCED':'MOTION ON');mt.classList.toggle('on',!reduceMotion);}
   const ct=document.getElementById('colorToggle');if(ct){ct.textContent=TT('COLOR')+' '+Math.round(colorIntensity*100)+'%';ct.classList.toggle('on',colorIntensity>=1);}
@@ -5979,10 +5990,10 @@ document.addEventListener('visibilitychange', () => {
     last = performance.now();
   }
 });
-const KEY_BY_CODE={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',Space:' ',KeyQ:'q',KeyE:'e',KeyR:'r',KeyF:'f',KeyG:'g',KeyT:'t',KeyB:'b',KeyK:'k',Tab:'tab',Digit1:'1',Digit2:'2',Digit3:'3',Digit4:'4',Escape:'escape',ArrowUp:'arrowup',ArrowDown:'arrowdown',ArrowLeft:'arrowleft',ArrowRight:'arrowright',PageUp:'pageup',PageDown:'pagedown'};
+const KEY_BY_CODE={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',Space:' ',KeyQ:'q',KeyE:'e',KeyR:'r',KeyF:'f',KeyG:'g',KeyT:'t',KeyB:'b',KeyK:'k',KeyO:'o',KeyV:'v',Tab:'tab',Digit1:'1',Digit2:'2',Digit3:'3',Digit4:'4',Escape:'escape',ArrowUp:'arrowup',ArrowDown:'arrowdown',ArrowLeft:'arrowleft',ArrowRight:'arrowright',PageUp:'pageup',PageDown:'pagedown'};
 function isEditableTarget(t){return !!(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName||'')));}
 function keyId(e){return KEY_BY_CODE[e.code] || (e.key===' ' ? ' ' : (e.key||'').toLowerCase());}
-function isGameKey(k){return ['w','a','s','d',' ','q','e','r','f','g','t','b','k','tab','1','2','3','4','escape','arrowup','arrowdown','arrowleft','arrowright','pageup','pagedown'].includes(k);}
+function isGameKey(k){return ['w','a','s','d',' ','q','e','r','f','g','t','b','k','o','v','tab','1','2','3','4','escape','arrowup','arrowdown','arrowleft','arrowright','pageup','pagedown'].includes(k);}
 addEventListener('compositionstart',()=>{
   __npCompositionActive=true;
   if(state==='playing') resetInput();
@@ -6010,6 +6021,7 @@ addEventListener('keydown', e => {
   if (isEditableTarget(e.target)) return;
   if (e.isComposing || e.key==='Process' || e.keyCode===229 || __npCompositionActive) return;
   const k = keyId(e);
+  if ((k==='o'||k==='v')&&e.repeat) return;
   if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) {
     if(k!=='escape') e.preventDefault();
     return;
@@ -6036,6 +6048,8 @@ addEventListener('keydown', e => {
   if (state === 'levelup' && ['1', '2', '3'].includes(k)) { pickCard(+k - 1); return; }
   if (k === 'tab' && (state === 'playing' || state === 'paused')) { window.openStatPanel(); return; }
   if (state === 'playing') {
+    if (k === 'o') { autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();return; }
+    if (k === 'v') { cycleAutoTargetMode();return; }
     if (k === 'q') toggleWeapon();
     else if (k === '1') window.setWeapon('gun');
     else if (k === '2') window.setWeapon('sword');
@@ -6154,6 +6168,7 @@ bindHudPanelBtn(document.getElementById('hudStatBtn'),window.openStatPanel);
 document.getElementById('musicToggle').onclick=()=>window.toggleMusic();
 document.querySelectorAll('.musicModeBtn').forEach(b=>b.onclick=()=>window.setMusicMode(b.dataset.mode));
 document.getElementById('autoToggle').onclick=()=>{autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();};
+const autoTargetToggle=document.getElementById('autoTargetToggle');if(autoTargetToggle)autoTargetToggle.onclick=()=>cycleAutoTargetMode();
 document.getElementById('screenShakeToggle').onclick=()=>{screenShakeEnabled=!screenShakeEnabled;window.updateSettingsButtons();window.saveSettings();};
 const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;__npReduceMotionExplicit=true;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const colorToggle=document.getElementById('colorToggle');if(colorToggle)colorToggle.onclick=()=>{colorIntensity=colorIntensity>=1.2?0.8:(colorIntensity>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
@@ -7217,6 +7232,7 @@ const NEAREST_ENEMY_RADIUS=1200;
 // allocating one candidate list per enemy/projectile/frame.
 const __npEnemySeparationNeighbors=[];
 const __npNearestEnemyNeighbors=[];
+const __npAutoTargetNeighbors=[];
 // Dedicated buffers for update loops that CONSUME a query result while issuing
 // further queries (killEnemy chains, rocket blasts, damagePlayer's thorns/aegis
 // scans). The shared query pool rotates one slot per query — sequential queries
@@ -7243,6 +7259,21 @@ function startSmoothPushOut(){
 }
 function playerInWall(){return !!wallContainingPoint(player.x,player.y);}
 function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius,__npNearestEnemyNeighbors);for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}nearby.length=0;return best;}
+function autoFireTarget(x,y){
+  if(autoTargetMode==='nearest')return nearestEnemy(x,y,null);
+  let best=null,nearest=null,bd=NEAREST_ENEMY_RADIUS*NEAREST_ENEMY_RADIUS,nd=bd;
+  const nearby=gridQuery(x,y,NEAREST_ENEMY_RADIUS,__npAutoTargetNeighbors);
+  for(const e of nearby){
+    if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;
+    const d=dist2(x,y,e.x,e.y);
+    if(d<nd){nd=d;nearest=e;}
+    const eligible=autoTargetMode==='boss'?e.type==='boss':(e.type!=='boss'&&(e.elite||e.type==='miniboss'));
+    if(eligible&&d<bd){bd=d;best=e;}
+  }
+  nearby.length=0;
+  // Priority is a preference, not a filter: keep auto-fire useful when no match exists.
+  return best||nearest;
+}
 // Same test as vis(), kept as the entity-shaped wrapper callers use. It used to
 // re-derive cam/zoom/VW/VH on every call — up to six divisions per call and
 // ~40 calls per frame in a crowded wave — while vis() reads the per-frame
@@ -7450,7 +7481,7 @@ function update(dt){
       aimY=mouseWorldY();
     }
   }else if(autoFire){
-    const t=nearestEnemy(player.x,player.y,null);
+    const t=autoFireTarget(player.x,player.y);
     if(t){aimX=t.x;aimY=t.y;}
   }
   player.angle=Math.atan2(aimY-player.y,aimX-player.x);
@@ -9192,7 +9223,7 @@ function render(){
     ctx.globalAlpha=1;ctx.textAlign='left';}
 
   // Auto-fire target indicator
-  if(autoFire&&state==='playing'){const aft=nearestEnemy(player.x,player.y,null);if(aft&&!(aft.dive&&aft.under)){const asx=w2sx(aft.x),asy=w2sy(aft.y);
+  if(autoFire&&state==='playing'){const aft=autoFireTarget(player.x,player.y);if(aft&&!(aft.dive&&aft.under)){const asx=w2sx(aft.x),asy=w2sy(aft.y);
     const at=gameTime*0.006;const apulse=0.8+sin(at*2.2)*0.2;const ar=(aft.r+6+sin(at*3)*4)*zoom*apulse;
     ctx.save();ctx.translate(asx,asy);ctx.rotate(at);
     ctx.strokeStyle='#1fb6c9';ctx.lineWidth=1.5*zoom;ctx.globalAlpha=0.5+sin(at*2)*0.2;
@@ -9840,31 +9871,33 @@ function confirmDifficultySelection(){
 }
 
 window.selectAdventureMap = function(mapId) {
+  if(mapId!=='mutated'&&mapId!=='sahara')return false;
+  const card=document.querySelector(mapId==='sahara'?'.advMapCard[data-map="sahara"]':'.advMapCard[data-map="mutated"]');
+  const art=card&&card.querySelector('.advMapArt');
+  const modal=document.getElementById('mapDetailModal');
+  if(!card||!art||!modal)return false;
   selectedAdventureMap = mapId;
   document.querySelectorAll('.advMapCard').forEach(c => c.classList.remove('sel'));
-  const card = document.querySelector(`.advMapCard[data-map="${mapId}"]`);
-  if (card) card.classList.add('sel');
+  card.classList.add('sel');
 
-  const modal = document.getElementById('mapDetailModal');
   const box = document.getElementById('mapDetailBox');
   const title = document.getElementById('mapDetailTitle');
   const artWrap = document.getElementById('mapDetailArtWrap');
   const mech = document.getElementById('mapDetailMechanics');
   const btnLaunch = document.getElementById('btnLaunchMap');
 
-  if (!modal) return;
   window.initAudio();
 
   if (mapId === 'mutated') {
     if(box){ box.style.borderColor = '#b06bff'; box.style.boxShadow = '0 0 40px rgba(176,107,255,0.4)'; }
     if(title){ title.textContent = L('MAP_MUTATED_TITLE'); title.style.color = '#b06bff'; }
-    if(artWrap) artWrap.innerHTML = card.querySelector('.advMapArt').innerHTML;
+    if(artWrap) artWrap.innerHTML = art.innerHTML;
     if(mech) mech.innerHTML = L('MAP_MUTATED_MECH');
     if(btnLaunch){ btnLaunch.style.borderColor = '#b06bff'; btnLaunch.style.color = '#b06bff'; }
   } else {
     if(box){ box.style.borderColor = '#ff7b00'; box.style.boxShadow = '0 0 40px rgba(255,123,0,0.4)'; }
     if(title){ title.textContent = L('MAP_SAHARA_TITLE'); title.style.color = '#ff7b00'; }
-    if(artWrap) artWrap.innerHTML = card.querySelector('.advMapArt').innerHTML;
+    if(artWrap) artWrap.innerHTML = art.innerHTML;
     if(mech) mech.innerHTML = L('MAP_SAHARA_MECH');
     if(btnLaunch){ btnLaunch.style.borderColor = '#ff7b00'; btnLaunch.style.color = '#ff7b00'; }
   }
@@ -9873,6 +9906,7 @@ window.selectAdventureMap = function(mapId) {
     window.startFreshRun();
   };
   __npSetAdventureMapDetailOpen(true);
+  return true;
 };
 
 
@@ -10388,6 +10422,10 @@ function reloadProfileFromCrazyGamesData(){
         reduceMotion=newSettings.reduceMotion;
         __npReduceMotionExplicit=true;
         window.applySettingsVisuals&&window.applySettingsVisuals();
+        window.updateSettingsButtons&&window.updateSettingsButtons();
+      }
+      if(['nearest','elite','boss'].includes(newSettings.autoTargetMode)){
+        autoTargetMode=newSettings.autoTargetMode;
         window.updateSettingsButtons&&window.updateSettingsButtons();
       }
       if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
@@ -11839,11 +11877,13 @@ try {
       // Spawn a boss synchronously, as the 1.4s warning timer would, so tests can
       // observe the entity without waiting on jsdom timers.
       spawnBossNow(enc){return typeof spawnBoss==='function'?spawnBoss(BOSS_VARIANTS[0].id,enc):null;},
+      refreshBossBarForTest(e){if(typeof refreshBossBar!=='function')return false;refreshBossBar(e);return true;},
       startBossWaveForTest(enc){if(typeof startBossWave==='function')startBossWave(enc);},
       getEnemyCount(){return (enemies||[]).length;},
       // Drops every enemy and rebuilds the grid: the only way to prove a spawn SUCCEEDS
       // in the same run where the cap refused it (positive control).
       clearEnemiesForTest(){if(Array.isArray(enemies)){enemies.length=0;rebuildEnemyGrid();}},
+      rebuildEnemyGridForTest(){rebuildEnemyGrid();},
       // Fill the enemy list to the cap with live (non-dead) entries so a boss spawn is
       // refused exactly as it is in a crowded late-game frame. Returns how many it added.
       fillEnemiesToCap(){
@@ -12061,7 +12101,10 @@ try {
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
-      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,lang:currentLang};},
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang};},
+      setAutoTargetModeForTest(mode){if(!['nearest','elite','boss'].includes(mode))return false;autoTargetMode=mode;return true;},
+      getAutoFireTargetForTest(){const e=player?autoFireTarget(player.x,player.y):null;return e?{type:e.type,elite:!!e.elite,x:e.x,y:e.y}:null;},
+      cycleAutoTargetModeForTest(){return cycleAutoTargetMode();},
       getHudFormatCount(){return __npHudFormatCount;},
       // Run archive: exact storage path, no synthetic state. setRunArchiveForTest
       // writes the REAL key and drops the cache, so hostile-blob tests exercise

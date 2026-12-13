@@ -342,9 +342,16 @@ new MutationObserver(muts=>{for(const m of muts){for(const n of m.addedNodes){if
 // validated boot restore write this.
 let __npDifficultyPref=1;
 window.__npSetDifficultyPref=function(d){if(Number.isInteger(d)&&d>=0)__npDifficultyPref=d;};
+function cycleAutoTargetMode(){
+  const modes=['nearest','elite','boss'];
+  autoTargetMode=modes[(modes.indexOf(autoTargetMode)+1)%modes.length];
+  window.updateSettingsButtons();
+  window.saveSettings();
+  return autoTargetMode;
+}
 function saveSettings(){
   if(__npSuppressAutoSave) return;
-  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
+  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
   // FEATURE: remember the last-chosen difficulty and game mode across sessions.
   // The difficulty CHOICE is tracked separately from the active run difficulty:
   // startFreshRun() forces NORMAL for Adventure, and saving the run value would
@@ -383,6 +390,7 @@ function updateSettingsButtons(){
   const mop=document.getElementById('mOpacityToggle');if(mop){mop.textContent=TT('OPACITY')+': '+Math.round(mobileOpacity*100)+'%';mop.classList.toggle('on',mobileOpacity!==0.65);}
   document.querySelectorAll('.gfxBtn').forEach(x=>x.classList.toggle('sel',+x.dataset.g===GFX));
   const at=document.getElementById('autoToggle');if(at){at.textContent=TT(autoFire?'AUTO-FIRE ON':'AUTO-FIRE OFF');at.classList.toggle('on',autoFire);}
+  const targetToggle=document.getElementById('autoTargetToggle');if(targetToggle){targetToggle.textContent=TT('TARGET: '+autoTargetMode.toUpperCase());targetToggle.classList.toggle('on',autoTargetMode!=='nearest');}
   const st=document.getElementById('screenShakeToggle');if(st){st.textContent=TT(screenShakeEnabled?'SHAKE ON':'SHAKE OFF');st.classList.toggle('on',screenShakeEnabled);}
   const mt=document.getElementById('motionToggle');if(mt){mt.textContent=TT(reduceMotion?'MOTION REDUCED':'MOTION ON');mt.classList.toggle('on',!reduceMotion);}
   const ct=document.getElementById('colorToggle');if(ct){ct.textContent=TT('COLOR')+' '+Math.round(colorIntensity*100)+'%';ct.classList.toggle('on',colorIntensity>=1);}
