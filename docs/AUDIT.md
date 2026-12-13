@@ -793,9 +793,10 @@ fixed in the current working changes:
   the named git revision; aliases and abbreviated hashes are normalized to the
   full commit SHA. An external file cannot inherit the harness checkout's `HEAD`;
   without explicit matching metadata its commit is `null`.
-- New benchmark reports use schema 2 and store explicit `candidateCommit` and
-  `baselineCommit`. `ab-stats.js` treats the ambiguous legacy `commit` as
-  baseline provenance only; pre-schema-2 candidate provenance remains unknown.
+- New benchmark reports and paired-stat outputs label provenance schema 2 and
+  store explicit `candidateCommit` and `baselineCommit`. `ab-stats.js` treats
+  the ambiguous legacy `commit` as baseline provenance only; pre-schema-2
+  candidate provenance remains unknown and is labeled schema 1 in its output.
 - Reproduction commands now pass baseline and candidate semantics correctly;
   the obsolete `e3d238a` command was removed because that commit is absent from
   this checkout and cannot verify baseline bytes.

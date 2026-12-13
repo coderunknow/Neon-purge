@@ -3116,10 +3116,10 @@ test('the paired A/B statistics are exact, and the published record is consisten
   const { signTest, median, bootstrapMedianCI, analyse } = stats;
   const pairedRun={bootMs:1,menuMean:1,combatMean:1,combatP95:1,combatP99:1,cyclesMean:1,heapGrowthMB:1};
   const provenance=analyse({provenanceSchema:2,commit:'candidate-sha',candidateCommit:'candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{sha256:'a'.repeat(64),perRun:[pairedRun]},candidate:{sha256:'b'.repeat(64),perRun:[pairedRun]}}});
-  assert(provenance.baselineCommit==='baseline-sha'&&provenance.candidateCommit==='candidate-sha', 'paired stats retain distinct, explicitly verified commits');
+  assert(provenance.provenanceSchema===2&&provenance.baselineCommit==='baseline-sha'&&provenance.candidateCommit==='candidate-sha', 'paired stats retain distinct, explicitly verified commits and schema');
   assert(provenance.baselineSha256==='a'.repeat(64)&&provenance.candidateSha256==='b'.repeat(64), 'paired stats retain both full bundle hashes');
   const legacy=analyse({commit:'legacy-baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
-  assert(legacy.baselineCommit==='legacy-baseline-sha'&&legacy.candidateCommit===null, 'legacy commit metadata remains baseline provenance, never candidate provenance');
+  assert(legacy.provenanceSchema===1&&legacy.baselineCommit==='legacy-baseline-sha'&&legacy.candidateCommit===null, 'legacy commit metadata remains baseline provenance, never candidate provenance');
   const transitional=analyse({commit:'unverified-candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
   assert(transitional.baselineCommit==='baseline-sha'&&transitional.candidateCommit===null, 'pre-v2 candidate metadata is not trusted without verified provenance');
   const inconsistent=analyse({provenanceSchema:2,commit:'one-sha',candidateCommit:'another-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});

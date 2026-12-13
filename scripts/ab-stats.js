@@ -77,6 +77,7 @@ function analyse(record) {
     && Object.prototype.hasOwnProperty.call(record, 'candidateCommit')
     && record.candidateCommit === (record.commit || null);
   const out = {
+    provenanceSchema: modernProvenance ? 2 : 1,
     file: null, pairs: Math.min(A.length, B.length), seed: (record.config || {}).seed,
     baselineCommit: modernProvenance ? (record.baselineCommit || null)
       : (hasBaselineProvenance ? (record.baselineCommit || null) : (record.commit || null)),
