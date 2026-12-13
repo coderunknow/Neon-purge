@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13T04:50:02.245Z",
-  "commit": "45f252c",
+  "commit": "45f252c5ef674e6ca97b6077c65e7205abfeb968",
   "baselineCommit": "9f2395f3701d1d4b4100da0e840cbe85ed2a923b",
   "config": {
     "repeat": 30,
@@ -913,5 +913,7 @@
       "baselineBest": null,
       "candidateBest": null
     }
-  }
+  },
+  "provenanceSchema": 2,
+  "candidateCommit": "45f252c5ef674e6ca97b6077c65e7205abfeb968"
 }

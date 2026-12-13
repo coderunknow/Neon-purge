@@ -3,7 +3,7 @@
   "pairs": 15,
   "seed": null,
   "baselineCommit": "45f252c5ef674e6ca97b6077c65e7205abfeb968",
-  "candidateCommit": "55c846f",
+  "candidateCommit": "55c846f901f120a8fdd105b27212530980284a49",
   "baselineSha256": "ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98",
   "candidateSha256": "a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4",
   "metrics": {

@@ -819,13 +819,13 @@ a headed baseline on the target hardware are available.
 
 ## Method (`scripts/bench.js`)
 
-- `node scripts/bench.js --ab <baseline.html> <candidate.html> --repeat 5 --commit <sha> --json out.json`
+- `node scripts/bench.js --ab <baseline.html> <candidate.html> --repeat 5 --baseline-commit <baseline-sha> --commit <candidate-sha> --json out.json`
 - **Interleaved**: baseline and candidate alternate (A,B,A,B…), so drift hits both equally.
 - **Fresh child process per repetition**: no JIT, GC or rAF state carried over.
 - Each repetition: boot; 300 menu frames; 600 Hard Classic combat frames (16 ms steps); 15 run-start samples (start clicks plus 80 simulated frames, including early playing frames after the 1.2 s transition; return-to-menu/stop time is excluded; heap is sampled after 40 additional frames).
 - Reported per metric: **median** across repetitions (primary). **Best-of-run** = minimum, reported for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn have **median only** (no minimum is reported for them). Best values never replace the median.
 - Deterministic DOM-op counters are read once per target (no timing noise).
-- The JSON records the source commit, config, environment (CPU, cores, Node) and the SHA-256 of each target.
+- The JSON records provenance schema 2, config, environment (CPU, cores, Node) and the SHA-256 of each target. A commit is reported only when the measured HTML exactly matches that commit's `index.html`; external targets without an explicit matching `--commit`/`--baseline-commit` remain unspecified. Older records without `baselineCommit` treat their legacy `commit` field as baseline provenance, not candidate provenance.
 
 ## Current behavioural-gate baseline (frozen before this task)
 
@@ -1162,11 +1162,11 @@ node scripts/canvas-ops.js --print                                        # per-
 node scripts/canvas-ops.js --target /tmp/base43.html --commit 43246bf --update
 git show 43246bf9fcf9fe83d25764989cf5d84465d85c51:index.html > /tmp/base43.html
 node scripts/bench.js --ab /tmp/base43.html index.html --repeat 5 --seed 20261210 \
-  --commit 43246bf9fcf9fe83d25764989cf5d84465d85c51 --json benchmarks/ab-seed.json
+  --baseline-commit 43246bf9fcf9fe83d25764989cf5d84465d85c51 \
+  --commit "$(git rev-parse HEAD)" --json benchmarks/ab-seed.json
 npm run bench:check                                                         # CI gate vs benchmarks/baseline.json
-git show e3d238a:index.html > /tmp/baseline.html
-node scripts/bench.js --ab /tmp/baseline.html index.html --repeat 5 \
-  --commit e3d238ae9ad64f90f75c88fa20f83ca47c724d6b --json /tmp/ab.json
+# The old e3d238a comparison below was removed: that commit is absent from this
+# checkout's history, so neither its baseline bytes nor provenance can be verified.
 ```
 
 ## Hot-path allocation & wall-query pass — `arena/4b5e55d2` (2026-12-11 UTC)
@@ -1710,7 +1710,7 @@ immediately preceding verified bundle, not the older main-tip baseline:
 
 - Baseline commit `45f252c5ef674e6ca97b6077c65e7205abfeb968`, HTML SHA-256
   `ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`.
-- Candidate commit `55c846f` (full SHA in git history), HTML SHA-256
+- Candidate commit `55c846f901f120a8fdd105b27212530980284a49`, HTML SHA-256
   `a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`.
 - Identical workload on both sides: 30 interleaved fresh-process pairs,
   300/600 menu/combat frames, 15 cycles, 16 ms step, 60 warmup frames,
@@ -1720,7 +1720,9 @@ immediately preceding verified bundle, not the older main-tip baseline:
   `run-aa-45f252c-30.json` + stats. The 15-pair probe, repeated 30-pair probe,
   15-pair A/A, and seeded 15-pair A/B are also retained (`run-ab-55c846f.json`,
   `run-ab-55c846f-30b.json`, `run-aa-45f252c.json`, `run-ab-55c846f-seeded.json`,
-  each with matching `-stats.json` where applicable).
+  each with matching `-stats.json` where applicable). These follow-up records use
+  provenance schema 2; both arm hashes were checked against the full commit's
+  `index.html` before recording separate baseline/candidate SHAs.
 
 | Metric | Baseline median | Candidate median | Baseline best | Candidate best |
 |---|---:|---:|---:|---:|

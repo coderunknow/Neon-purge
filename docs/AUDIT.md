@@ -775,5 +775,36 @@ CI above zero. A repeated 30-pair, seeded run, and same-bundle A/A did not
 replicate significance. That adverse signal and false-positive A/A results are
 retained, not erased. Full records and all values are in `BENCHMARK.md`; no
 runtime-speed improvement is inferred (the profile fetch path is not exercised
-by this benchmark). The updated branch benchmark and source commit are not yet
-pushed at this point in the log.
+by this benchmark). The source fix and benchmark records were subsequently
+pushed in commits `55c846f901f120a8fdd105b27212530980284a49` and
+`334b1306d18c93cf2c73e77b92028fba88cc1039`; remote CI for `334b130` passed
+all six Playwright projects, lint/smoke/unit, and Vercel preview.
+
+### CodeRabbit review findings and provenance hardening (2026-12-13 UTC)
+
+CodeRabbit's five actionable comments against `939fdea` were verified. The
+CrazyGames `autoTargetMode` restore issue was already fixed and regression-tested
+in `55c846f`. The remaining four benchmark-tooling issues were valid and are
+fixed in the current working changes:
+
+- Missing or option-shaped values for any value-taking `scripts/bench.js` flag
+  now fail during parsing instead of consuming the next option as a value.
+- Provenance is emitted only when the exact measured `index.html` bytes match
+  the named git revision. An external file cannot inherit the harness checkout's
+  `HEAD`; without explicit matching metadata its commit is `null`.
+- New benchmark reports use schema 2 and store explicit `candidateCommit` and
+  `baselineCommit`. `ab-stats.js` treats the ambiguous legacy `commit` as
+  baseline provenance only; pre-schema-2 candidate provenance remains unknown.
+- Reproduction commands now pass baseline and candidate semantics correctly;
+  the obsolete `e3d238a` command was removed because that commit is absent from
+  this checkout and cannot verify baseline bytes.
+
+Regression coverage now checks option parsing, matching/mismatching commit-to-
+bundle provenance, no inferred HEAD for external paths, and legacy/transitional
+stats records. A one-repetition smoke benchmark confirmed generated schema 2
+metadata and paired stats. Full CI/audit and a new remote E2E run for these
+benchmark-tooling edits are pending; do not treat the prior green CI on
+`334b130` as verification of these current changes. The CodeRabbit run could
+not analyze assembled `index.html` (ast-grep timeout); its five source findings
+were otherwise addressed, and automated review coverage is limited to those
+findings.

@@ -913,5 +913,7 @@
       "baselineBest": null,
       "candidateBest": null
     }
-  }
+  },
+  "provenanceSchema": 2,
+  "candidateCommit": "45f252c5ef674e6ca97b6077c65e7205abfeb968"
 }

@@ -72,9 +72,15 @@ function analyse(record) {
   const A = record && record.results && record.results.baseline && record.results.baseline.perRun;
   const B = record && record.results && record.results.candidate && record.results.candidate.perRun;
   if (!Array.isArray(A) || !Array.isArray(B)) throw new Error('record has no results.<arm>.perRun — re-run bench.js --ab with a build that records repetitions');
+  const hasBaselineProvenance = Object.prototype.hasOwnProperty.call(record, 'baselineCommit');
+  const modernProvenance = record.provenanceSchema === 2
+    && Object.prototype.hasOwnProperty.call(record, 'candidateCommit')
+    && record.candidateCommit === (record.commit || null);
   const out = {
     file: null, pairs: Math.min(A.length, B.length), seed: (record.config || {}).seed,
-    baselineCommit: record.baselineCommit || null, candidateCommit: record.commit || null,
+    baselineCommit: modernProvenance ? (record.baselineCommit || null)
+      : (hasBaselineProvenance ? (record.baselineCommit || null) : (record.commit || null)),
+    candidateCommit: modernProvenance ? (record.candidateCommit || null) : null,
     baselineSha256: record.results.baseline.sha256 || null, candidateSha256: record.results.candidate.sha256 || null,
     metrics: {},
   };

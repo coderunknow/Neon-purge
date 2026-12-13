@@ -1,7 +1,7 @@
 // NEON PURGE — reproducible A/B benchmark runner.
 //
 //   node scripts/bench.js --target <index.html> [--repeat N] [--json out.json]
-//   node scripts/bench.js --ab <baseline.html> <candidate.html> [--repeat N] [--baseline-commit SHA]
+//   node scripts/bench.js --ab <baseline.html> <candidate.html> [--repeat N] [--baseline-commit SHA] [--commit SHA]
 //
 // Design decisions (all in service of reproducibility):
 //   * Each repetition runs in a FRESH child process — no cross-run JIT heap,
@@ -32,18 +32,23 @@ function parseArgs(argv) {
   const args = { repeat: 3, target: null, json: null, ab: null, baselineCommit: null, seed: NaN, domChurn: true, menuFrames: 300, combatFrames: 600, cycles: 15 };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
-    const next = () => argv[++i];
-    if (a === '--repeat') args.repeat = Math.max(1, Number(next()) || 3);
+    const next = (allowNegative = false) => {
+      const value = argv[i + 1];
+      if (!value || (value.startsWith('-') && (!allowNegative || !Number.isFinite(Number(value))))) throw new Error(`${a} requires a value`);
+      i++;
+      return value;
+    };
+    if (a === '--repeat') args.repeat = Math.max(1, Number(next(true)) || 3);
     else if (a === '--target') args.target = next();
     else if (a === '--json') args.json = next();
     else if (a === '--ab') { args.ab = [next(), next()]; }
     else if (a === '--commit') args.commit = next();
     else if (a === '--baseline-commit') args.baselineCommit = next();
-    else if (a === '--seed') args.seed = Number(next());
+    else if (a === '--seed') args.seed = Number(next(true));
     else if (a === '--no-dom-churn') args.domChurn = false;
-    else if (a === '--menu-frames') args.menuFrames = Number(next()) || 300;
-    else if (a === '--combat-frames') args.combatFrames = Number(next()) || 600;
-    else if (a === '--cycles') args.cycles = Number(next()) || 15;
+    else if (a === '--menu-frames') args.menuFrames = Number(next(true)) || 300;
+    else if (a === '--combat-frames') args.combatFrames = Number(next(true)) || 600;
+    else if (a === '--cycles') args.cycles = Number(next(true)) || 15;
     else if (a === '--help' || a === '-h') args.help = true;
     else if (!a.startsWith('-') && !args.target) args.target = a;
   }
@@ -208,11 +213,27 @@ if (args.help) {
   process.exit(0);
 }
 
-/** Source commit for the measured HTML: explicit --commit wins, else git HEAD. */
-function sourceCommit(explicit) {
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+/** Resolve provenance only when the measured bytes match the named commit's bundle. */
+function sourceCommit(explicit, targetPath) {
+  const file = path.resolve(targetPath);
+  const fileHash = require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const revision = explicit || (file === path.join(REPO_ROOT, 'index.html') ? 'HEAD' : null);
+  if (!revision) return null;
+  const blob = spawnSync('git', ['show', `${revision}:index.html`], { cwd: REPO_ROOT, encoding: null });
+  if (blob.status !== 0) {
+    if (explicit) throw new Error(`cannot resolve --commit ${explicit}:index.html`);
+    return null;
+  }
+  const expectedHash = require('crypto').createHash('sha256').update(blob.stdout).digest('hex');
+  if (fileHash !== expectedHash) {
+    if (explicit) throw new Error(`--commit ${explicit} does not match measured bundle ${file}`);
+    return null;
+  }
   if (explicit) return explicit;
-  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : 'unknown';
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
+  return head.status === 0 ? head.stdout.trim() : null;
 }
 
 function describeEnvironment() {
@@ -236,10 +257,14 @@ async function main() {
     return p;
   });
   const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null, domChurnSeed: args.domChurn ? DETERMINISTIC_PROBE_SEED : null };
+  const candidateCommit = sourceCommit(args.commit, abs[args.ab ? 1 : 0]);
+  const baselineCommit = args.ab ? sourceCommit(args.baselineCommit, abs[0]) : null;
   const report = {
+    provenanceSchema: 2,
     generatedAt: new Date().toISOString(),
-    commit: sourceCommit(args.commit),
-    baselineCommit: args.ab ? (args.baselineCommit || null) : null,
+    commit: candidateCommit,
+    candidateCommit: args.ab ? candidateCommit : null,
+    baselineCommit,
     config,
     environment: describeEnvironment(),
     repeat: args.repeat,
@@ -272,7 +297,7 @@ async function main() {
     const a = report.results.baseline;
     const b = report.results.candidate;
     console.log(`\n== A/B comparison (interleaved, ${args.repeat} reps; median | best-of-run) ==`);
-    console.log(`  baseline commit ${report.baselineCommit || 'UNSPECIFIED (use --baseline-commit)'} sha256 ${a.sha256}   candidate commit ${report.commit} sha256 ${b.sha256}`);
+    console.log(`  baseline commit ${report.baselineCommit || 'UNSPECIFIED (use --baseline-commit)'} sha256 ${a.sha256}   candidate commit ${report.candidateCommit || 'UNSPECIFIED (use --commit for external files)'} sha256 ${b.sha256}`);
     const rows = [
       ['boot (ms)', a.bootMs, b.bootMs, a.best.bootMs, b.best.bootMs, 2],
       ['menu mean (ms)', a.menu.mean, b.menu.mean, a.best.menuMean, b.best.menuMean, 3],
@@ -311,4 +336,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('BENCH FAILED:', e.stack || e); process.exit(1); });
 }
 
-module.exports = { pct, median, reduceRuns };
+module.exports = { pct, median, reduceRuns, parseArgs, sourceCommit };

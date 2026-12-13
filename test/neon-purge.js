@@ -1415,6 +1415,32 @@ test('check-version reports package.json/runtime agreement', () => {
 test('benchmark measurement completes and returns metrics', () => {
   const benchSource=fs.readFileSync(path.join(REPO,'scripts','bench.js'),'utf8');
   assert(/--baseline-commit/.test(benchSource)&&/baseline commit \$\{report\.baselineCommit/.test(benchSource), 'A/B reports identify baseline and candidate commits independently');
+  const { parseArgs, sourceCommit } = require('../scripts/bench');
+  const parsed = parseArgs(['node', 'scripts/bench.js', '--baseline-commit', 'base-sha', '--json', 'out.json', '--seed', '-42']);
+  assert(parsed.baselineCommit==='base-sha'&&parsed.json==='out.json'&&parsed.seed===-42, 'baseline commit parsing leaves following options intact and preserves negative numeric values');
+  let rejectedMissingCommit=false;
+  try { parseArgs(['node', 'scripts/bench.js', '--baseline-commit', '--json', 'out.json']); } catch (error) { rejectedMissingCommit=/--baseline-commit requires a value/.test(error.message); }
+  assert(rejectedMissingCommit, 'an absent or option-shaped baseline commit is rejected');
+  let rejectedMissingSeed=false;
+  try { parseArgs(['node', 'scripts/bench.js', '--seed', '--json', 'out.json']); } catch (error) { rejectedMissingSeed=/--seed requires a value/.test(error.message); }
+  assert(rejectedMissingSeed, 'an option-shaped numeric value is rejected instead of consuming a later flag');
+  const head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], {cwd:REPO, encoding:'utf8'}).trim();
+  const headBundle=require('child_process').execFileSync('git', ['show', 'HEAD:index.html'], {cwd:REPO});
+  const headHash=require('crypto').createHash('sha256').update(headBundle).digest('hex');
+  const repoIndex=path.join(REPO,'index.html');
+  const workingHash=require('crypto').createHash('sha256').update(fs.readFileSync(repoIndex)).digest('hex');
+  assert(sourceCommit(null, repoIndex)===(workingHash===headHash?head:null), 'in-checkout provenance is reported only when the bytes match HEAD');
+  const tempDir=fs.mkdtempSync(path.join(require('os').tmpdir(),'neon-bench-provenance-'));
+  const externalHtml=path.join(tempDir,'candidate.html');
+  try {
+    fs.writeFileSync(externalHtml,headBundle);
+    assert(sourceCommit(null, externalHtml)===null, 'external bundle paths are not attributed to checkout HEAD');
+    assert(sourceCommit(head, externalHtml)===head, 'an explicitly attributed external bundle is accepted when its bytes match');
+    fs.appendFileSync(externalHtml,' ');
+    let rejectedMismatch=false;
+    try { sourceCommit(head, externalHtml); } catch (error) { rejectedMismatch=/does not match measured bundle/.test(error.message); }
+    assert(rejectedMismatch, 'explicit commit provenance is rejected when bundle bytes differ');
+  } finally { fs.rmSync(tempDir,{recursive:true,force:true}); }
   const { measure } = require('../scripts/lib/measure');
   const bundle = HARNESS.loadBundle();
   const res = measure(bundle, { menuFrames: 10, combatFrames: 10, cycles: 1, warmupFrames: 2 });
@@ -3083,9 +3109,15 @@ test('the paired A/B statistics are exact, and the published record is consisten
   const stats = require('../scripts/ab-stats');
   const { signTest, median, bootstrapMedianCI, analyse } = stats;
   const pairedRun={bootMs:1,menuMean:1,combatMean:1,combatP95:1,combatP99:1,cyclesMean:1,heapGrowthMB:1};
-  const provenance=analyse({commit:'candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{sha256:'a'.repeat(64),perRun:[pairedRun]},candidate:{sha256:'b'.repeat(64),perRun:[pairedRun]}}});
-  assert(provenance.baselineCommit==='baseline-sha'&&provenance.candidateCommit==='candidate-sha', 'paired stats retain distinct baseline and candidate commits');
+  const provenance=analyse({provenanceSchema:2,commit:'candidate-sha',candidateCommit:'candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{sha256:'a'.repeat(64),perRun:[pairedRun]},candidate:{sha256:'b'.repeat(64),perRun:[pairedRun]}}});
+  assert(provenance.baselineCommit==='baseline-sha'&&provenance.candidateCommit==='candidate-sha', 'paired stats retain distinct, explicitly verified commits');
   assert(provenance.baselineSha256==='a'.repeat(64)&&provenance.candidateSha256==='b'.repeat(64), 'paired stats retain both full bundle hashes');
+  const legacy=analyse({commit:'legacy-baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
+  assert(legacy.baselineCommit==='legacy-baseline-sha'&&legacy.candidateCommit===null, 'legacy commit metadata remains baseline provenance, never candidate provenance');
+  const transitional=analyse({commit:'unverified-candidate-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
+  assert(transitional.baselineCommit==='baseline-sha'&&transitional.candidateCommit===null, 'pre-v2 candidate metadata is not trusted without verified provenance');
+  const inconsistent=analyse({provenanceSchema:2,commit:'one-sha',candidateCommit:'another-sha',baselineCommit:'baseline-sha',config:{},results:{baseline:{perRun:[pairedRun]},candidate:{perRun:[pairedRun]}}});
+  assert(inconsistent.candidateCommit===null, 'schema-v2 candidate provenance must agree across the compatibility and explicit fields');
   assert(median([3, 1, 2]) === 2, 'odd median');
   assert(median([4, 1, 3, 2]) === 2.5, 'even median averages the middle pair');
   // Exact binomial tails: 14 of 15 agreeing pairs is p = 2*(15+1)/2^15, and a coin-flip
