@@ -2161,15 +2161,15 @@ are jsdom/Node proxies, not browser FPS, paint, GPU, input-latency or battery me
 This `cc21f56` baseline supersedes the earlier `f1c0320`/`e1575e1` comparison records
 for the current audit; those earlier sections remain historical.
 
-## Review-fix follow-up — frozen `3402c6f` → `4fdc3f6` (2026-12-13 UTC)
+## Initial review-fix follow-up — frozen `3402c6f` → `4fdc3f6` (2026-12-13 UTC)
 
-For the follow-up CodeRabbit/source audit, the latest verified immediately preceding
-candidate was frozen at commit `3402c6f638f85e52efc1049f038085f263bc6bca`, root HTML
-SHA-256 `43a29e745a5cc076bf747054ef52c67794d0e618e29e169851bb7793e9af6463`. The final
-review-fix candidate is commit `4fdc3f6af882c4d84be7e4987f4370e0b5f1c58f`, root HTML
+For the initial follow-up CodeRabbit/source audit, the immediately preceding candidate
+was frozen at commit `3402c6f638f85e52efc1049f038085f263bc6bca`, root HTML SHA-256
+`43a29e745a5cc076bf747054ef52c67794d0e618e29e169851bb7793e9af6463`. The then-current
+review-fix candidate was commit `4fdc3f6af882c4d84be7e4987f4370e0b5f1c58f`, root HTML
 SHA-256 `a53e04aa6518187c0a0b2224c7734e080e000c42384440bce120ee261ed5467f`. Both artifacts
-were verified against their Git commits before measurement. The latest A/B and same-
-source A/A records are:
+were verified against their Git commits before measurement. The initial follow-up A/B
+and same-source A/A records are:
 
 - A/B: `benchmarks/run-ab-3402c6f-v1.2.1-review-final-20261213.json` and its
   `-stats.json` sidecar
@@ -2205,8 +2205,9 @@ called a speed/memory improvement. A 30-pair same-source A/A on the final bundle
 heap-growth median shift of +0.005 MB (95% CI −0.161…+1.132, `p=1.0000`); its interval
 is wide and contains the A/B estimate, so it does not settle causality. The earlier
 pre-allocation-cleanup candidate commit `77ed397ea50110912d32ccc5f16d652863ccd997`
-showed +0.600 MB (CI +0.291…+1.091, `p=0.0161`); the final code avoids repeated weapon-
-set and gallery-handler allocations, but the primary heap proxy still signals caution.
+showed +0.600 MB (CI +0.291…+1.091, `p=0.0161`); the 4fdc3f6 runtime candidate avoids
+repeated weapon-set and gallery-handler allocations, but the primary heap proxy still
+signaled caution at that point. The later `a93a9c4` rerun is recorded below.
 
 As a separate diagnostic, the seeded 15-cycle workload was repeated in 30 AB/BA pairs
 with Node's explicit garbage collection before each post-cycle heap sample. This is not
@@ -2218,3 +2219,48 @@ indicates the larger ordinary-heap shift is sensitive to collection cadence as w
 any retained allocations. No browser/device memory or FPS conclusion follows. These
 remain jsdom/Node proxies; do not claim a performance improvement, and recheck the
 heap result on a dedicated runner before making release-level memory claims.
+
+## Post-rollover-fix rerun — frozen `3402c6f` → `a93a9c4` (2026-12-13 UTC)
+
+After CodeRabbit identified a bounded-history merge edge case, dirty UTC rollover now
+unions and sorts the already-sanitized in-memory and persisted dates before retaining
+the newest 400. The 30-pair A/B was rerun on the resulting runtime bundle; the same
+bundle was also measured in a same-source A/A. Provenance:
+
+- A/B: `benchmarks/run-ab-3402c6f-v1.2.1-review-cross-tab-20261213.json` and its
+  `-stats.json` sidecar
+- A/A: `benchmarks/run-aa-a93a9c4-v1.2.1-review-20261213.json` and its
+  `-stats.json` sidecar
+- Baseline: the unchanged `3402c6f` artifact and SHA-256 recorded above
+- Candidate: commit `a93a9c4a154f8b250a4e89b72dcdcbcbe291f076`, root HTML SHA-256
+  `618497a04ded958b344a1ea9f7134322e105be2687a45ef3b20ed66fcee1ee15`
+
+Both runs used 30 fresh-child pairs, alternating AB/BA, seed `20261213`, 300 menu
+frames, 600 combat frames, 15 lifecycle cycles, 16 ms steps, 60 warmup frames,
+Classic/Hard, and DOM-probe seed `20261210`. Environment: Node `v22.22.3`, Intel Xeon
+@ 2.60 GHz, 2 cores, 3.8 GB RAM, Linux `6.1.158+`. The paired A/B deltas are candidate
+minus baseline; negative is lower. CIs are 4,000-resample bootstrap intervals for the
+median paired difference; p-values are exact, two-sided, unadjusted sign tests.
+
+| Metric | Baseline median | Candidate median | Paired median Δ (95% CI) | p | Reading |
+|---|---:|---:|---:|---:|---|
+| Boot (ms) | 451.703 | 450.526 | −7.608 (−20.202…+3.397) | 0.2005 | Within noise |
+| Menu mean (ms) | 0.097 | 0.096 | −0.001 (−0.006…+0.002) | 0.8555 | Within noise |
+| Combat mean (ms) | 0.236 | 0.234 | −0.003 (−0.007…+0.006) | 0.5847 | Within noise |
+| Combat p95 (ms) | 0.408 | 0.406 | +0.002 (−0.014…+0.016) | 0.8555 | Within noise |
+| Combat p99 (ms) | 1.110 | 1.046 | −0.034 (−0.173…+0.034) | 0.8555 | Within noise |
+| Cycle mean (ms) | 12.221 | 12.169 | +0.021 (−0.152…+0.482) | 0.8555 | Within noise |
+| Heap growth (MB) | 4.957 | 5.253 | +0.099 (−0.390…+0.510) | 0.5847 | Within noise |
+
+All seven current A/B intervals include zero. The current same-source A/A also found all
+seven metrics within noise; its heap-growth paired median was −0.047 MB (95% CI
+−0.409…+0.210, `p=0.8555`). Both arms again had zero combat frames over 16.67 ms and
+identical DOM churn (2.033 ops/frame).
+
+This rerun does **not** reproduce the earlier nominal +0.555 MB A/B signal seen on
+`4fdc3f6` (nor the +0.600 MB signal on the earlier `77ed397` candidate). It also does
+not erase those observations or the separate exploratory forced-GC diagnostic: the
+heap results are inconsistent across candidate/run pairs and the Node/jsdom proxy is
+sensitive to collection cadence. Treat memory impact as **inconclusive**, not as an
+established regression or improvement. These measurements still do not represent
+browser/device memory or FPS, and do not justify a performance claim.

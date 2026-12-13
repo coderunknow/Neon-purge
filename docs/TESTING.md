@@ -27,14 +27,14 @@ step above has run.
 
 ## Browser / device matrix (v1.2.1 audit candidate)
 
-The Playwright project matrix has six targets (15 specs × 6 projects = 90 executions). The current review source at `2c04d6a` passed 90/90 in PR GitHub Actions run [49128751752](https://github.com/coderunknow/Neon-purge/actions/runs/49128751752), covering Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari, and iPad. The same commit also passed the push-triggered matrix in run [49128747100](https://github.com/coderunknow/Neon-purge/actions/runs/49128747100). The local `CI=true npm run e2e` attempt did not reach test assertions because Playwright's managed Chromium executable was absent; the current-source matrix was instead completed successfully by GitHub Actions.
+The Playwright project matrix has six targets (15 specs × 6 projects = 90 executions). The current review source at `a93a9c4` passed 90/90 in PR GitHub Actions run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486), covering Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari, and iPad. The local `CI=true npm run e2e` attempt did not reach test assertions because Playwright's managed Chromium executable was absent; the current-source matrix was instead completed successfully by GitHub Actions.
 
 | Configuration | Engine | Viewport | Input | v1.2.1 candidate verification |
 |---------------|--------|----------|-------|-------------------------------|
-| Desktop Chrome | Chromium | 1280×720 | keyboard/mouse | E2E passed (sandbox and GitHub Actions) |
+| Desktop Chrome | Chromium | 1280×720 | keyboard/mouse | E2E passed (current GitHub Actions; local browser binary unavailable) |
 | Desktop Firefox | Firefox | 1280×720 | keyboard/mouse | E2E passed (GitHub Actions) |
 | Desktop Safari | WebKit | 1280×720 | keyboard/mouse | E2E passed (GitHub Actions) |
-| Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E passed (sandbox and GitHub Actions) |
+| Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E passed (current GitHub Actions; local browser binary unavailable) |
 | Mobile Safari | WebKit | 390×844 | touch (emulated) | E2E passed (GitHub Actions) |
 | Tablet (iPad, gen 11) | WebKit | 656×944 | touch (emulated) | E2E passed (GitHub Actions) |
 | Physical phone | — | — | touch | NOT RUN — no physical device available |
@@ -54,7 +54,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs static lint, browser-benchmark syntax and artifact consistency checks, smoke checks (9), the 169-check source suite, 50-cycle lifecycle stress, DOM/canvas budgets, the behavioral benchmark gate, minified production build, the same 169 checks against `dist/index.html`, version consistency, `npm audit`, and Playwright E2E across all six projects on every push/PR. Each E2E matrix runner installs only its required browser engine. Current-source local `npm run ci` and `npm run audit` passed (zero vulnerabilities). The current review candidate's PR Actions run [49128751752](https://github.com/coderunknow/Neon-purge/actions/runs/49128751752) passed the full CI job and all six E2E projects (90/90); its push-triggered run [49128747100](https://github.com/coderunknow/Neon-purge/actions/runs/49128747100) also passed all checks. These are browser-emulation results, not physical-device testing.
+`.github/workflows/ci.yml` runs static lint, browser-benchmark syntax and artifact consistency checks, smoke checks (9), the 169-check source suite, 50-cycle lifecycle stress, DOM/canvas budgets, the behavioral benchmark gate, minified production build, the same 169 checks against `dist/index.html`, version consistency, `npm audit`, and Playwright E2E across all six projects on every push/PR. Each E2E matrix runner installs only its required browser engine. Current-source local `npm run ci` and `npm run audit` passed (zero vulnerabilities). The current review candidate's PR Actions run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486) passed the full CI job and all six E2E projects (90/90). These are browser-emulation results, not physical-device testing.
 
 `.github/workflows/pages.yml` deploys to GitHub Pages only when Pages is enabled and the matching CI run succeeded. While Pages is disabled by owner decision, the workflow emits a notice and skips the deploy job; it does not fail. The pre-deploy quality gates and post-deployment smoke test run only on an enabled Pages deployment. Production hosting is through Vercel; Vercel deployment and rollback are outside this workflow.
 

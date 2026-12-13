@@ -4,11 +4,10 @@
 - [x] v1.2.0 features: six UTC-rotated daily contracts with persistent progress/streaks, three milestone achievements, and the localized accessible 19-entry gallery
 - [x] v1.2.1 audit candidate: malformed-save recovery, daily reset countdown, bounded retry/UTC-rollover preservation for daily progress, accessible locked-only achievement filtering and progress, ARSENAL prerequisite alignment, validated cloud ship-class refresh, localized share difficulty
 - [x] Current source CI: 169 readable + 169 minified-artifact checks, stress/perf/canvas/build gates; `npm audit` reports zero vulnerabilities
-- [x] Current-source E2E: PR Actions run [49128751752](https://github.com/coderunknow/Neon-purge/actions/runs/49128751752) passed 90/90 executions across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad; local Playwright lacked its managed Chromium executable
-- [x] Previous candidate E2E: GitHub Actions passed 90/90 executions across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad
-- [x] Frozen-base 30-pair A/B + same-source 30-pair A/A: timing metrics within noise; standard heap-growth proxy has a nominal +0.555 MB signal (unadjusted `p=0.0161`), while forced-GC diagnostic estimates +0.016 MB; no performance-improvement claim, caveats in `BENCHMARK.md`
-- [x] Current-source PR and push CI passed on commit `2c04d6a` (runs [49128751752](https://github.com/coderunknow/Neon-purge/actions/runs/49128751752) and [49128747100](https://github.com/coderunknow/Neon-purge/actions/runs/49128747100))
-- [ ] CodeRabbit review for the latest follow-up is in progress; refresh mergeability after it completes
+- [x] Current-source E2E: PR Actions run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486) passed 90/90 executions on commit `a93a9c4` across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad; local Playwright lacks its managed Chromium executable
+- [x] Latest frozen-base 30-pair A/B + same-source 30-pair A/A: all metrics within noise; A/B heap Δ +0.099 MB (95% CI [−0.390,+0.510], `p=0.5847`), A/A heap Δ −0.047 MB (95% CI [−0.409,+0.210], `p=0.8555`). Earlier +0.555 MB A/B and +0.016 MB exploratory forced-GC results were not replicated; memory impact is inconclusive, details in `BENCHMARK.md`
+- [x] Current-source PR CI passed on commit `a93a9c4` (run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486)); local `npm run ci` + `npm run audit` also passed, zero vulnerabilities
+- [ ] Fresh CodeRabbit review for the cross-tab rollover fix was requested manually; confirm completion and refresh mergeability before considering merge
 - [ ] Keep PR #16 open: do not merge before 2026-12-14 05:00 UTC or while the heap-growth finding remains unresolved
 - [ ] Physical-device E2E remains NOT RUN (no physical devices available)
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
