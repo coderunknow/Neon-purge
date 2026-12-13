@@ -1854,3 +1854,37 @@ not significant (p=0.0987). Identical bundle hashes therefore still produce a
 nominal tail signal; treat it as a warning about small-sample variability, not
 performance evidence. A first A/A retry attempt ended before writing a report and
 was discarded entirely; only the complete saved 30-pair A/A record above is used.
+
+## Fresh submerged-Mole selector fix replay (2026-12-13)
+
+The runtime correction changed the submerged-enemy predicate in `nearestEnemy()`
+and `autoFireTarget()` from the invalid `dive.under` lookup to the actual entity
+shape (`dive === true`, sibling `under === true`). Freeze the immediate pre-fix
+bundle from commit `286356e41475d1db13782c30530348f95d3418b1` (SHA-256
+`a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`) against
+fixed candidate commit `248e7ea43ee1a2b4605067249839e813786b5cda` (SHA-256
+`a982f006a1e9037c816399b04791d57bfcdb7caa87663f1ae350689b6a9cb1f9`). This
+uses the immediately preceding run, not the older frozen `9f2395f` baseline.
+The source correction does not alter the benchmark workload until Mole spawns at
+70 seconds; this 9.6-second combat sample therefore cannot establish the fix's
+runtime impact, only check for gross unrelated regressions.
+
+Both the A/B and same-bundle A/A used 30 interleaved fresh-process pairs, 300
+menu frames, 600 combat frames, 15 cycles, 16 ms step, 60 warmup frames,
+Classic/Hard, seed `null`, DOM probe seed `20261210`, Node v22.22.3, Intel Xeon
+2.60 GHz, 2 vCPU, 3.8 GB RAM, Linux 6.1.158+. Complete per-run metrics and
+best-of-run values are retained in:
+
+- `benchmarks/run-ab-mole-filter-248e7ea-30.json` and its `-stats.json`.
+- `benchmarks/run-aa-mole-filter-248e7ea-30.json` and its `-stats.json`.
+
+The paired A/B boot delta was −3.888 ms (95% CI [−10.603,−1.020], sign-test
+p=0.0428); this isolated nominal result is not attributed to the Mole predicate.
+The same-bundle A/A boot delta was −2.920 ms (CI [−9.786,+3.152], p=0.3616),
+showing material run noise. All other paired primary A/B metrics were within
+noise (menu mean p=0.3616; combat mean p=1.0000; p95 p=0.8555; p99 p=0.8555;
+cycle mean p=0.5847; heap growth p=0.3616). A/A also showed broad variation,
+including a p99 CI excluding zero while its sign test was nonsignificant. Every
+arm had zero frames over 16.67 ms and exactly 2.033 DOM operations/frame. No
+performance improvement is claimed; the isolated boot signal and all adverse
+median movements remain in the saved raw reports.
