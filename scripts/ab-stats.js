@@ -126,11 +126,15 @@ function main() {
   let file = null, jsonOut = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--json') jsonOut = argv[++i];
-    else if (a === '--help' || a === '-h') {
+    if (a === '--json') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('-')) throw new Error('--json requires an output path');
+      jsonOut = argv[++i];
+    } else if (a === '--help' || a === '-h') {
       console.log('usage: node scripts/ab-stats.js <ab-record.json> [--json out.json]');
       return 0;
-    } else if (!file) file = a;
+    } else if (!a.startsWith('-') && !file) file = a;
+    else throw new Error(`unknown option or unexpected argument: ${a}`);
   }
   if (!file) file = 'benchmarks/ab-43246bf-final.json';
   const target = path.resolve(file);
@@ -172,6 +176,9 @@ function main() {
   return 0;
 }
 
-if (require.main === module) process.exit(main());
+if (require.main === module) {
+  try { process.exit(main()); }
+  catch (error) { console.error('A/B STATS:', error.message); process.exit(2); }
+}
 
 module.exports = { analyse, signTest, median, bootstrapMedianCI, METRICS };

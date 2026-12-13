@@ -795,8 +795,9 @@ fixed in the current working changes:
   target flags, duplicate arms, and baseline provenance without an A/B run. The
   report runner, behavior gate, canvas probe, and boot microbenchmark reject
   unknown/missing options and invalid/non-finite run counts before their
-  measurement loops or subprocesses. Removed the gate's formerly accepted but ineffective `--json`
-  switch; its child report output remains an internal file used by the gate.
+  measurement loops or subprocesses. Both paired-stats CLIs reject missing
+  output paths and unknown flags. The gate's formerly accepted but ineffective
+  `--json` switch was removed; its child report output remains an internal file.
 - Provenance is emitted only when the exact measured `index.html` bytes match
   the named git revision; aliases and abbreviated hashes are normalized to the
   full commit SHA. An external file cannot inherit the harness checkout's `HEAD`;
