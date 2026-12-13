@@ -1698,3 +1698,59 @@ work in the default auto-fire-off benchmark path; they do not measure target-
 selection CPU cost when assist is enabled. E2E rendering remains unverified
 locally because the sandbox has no Playwright browser executables; CI is the
 required browser gate.
+
+## Platform-preference restore follow-up — 45f252c → 55c846f (2026-12-13 UTC)
+
+The last runtime change applied the allowlisted auto-fire target preference when
+CrazyGames profile data arrives after initial boot, and added an assertion that
+a later settings save preserves the restored value. It changes no per-frame
+path; desktop benchmark bundles use the default `nearest` mode and do not execute
+the CrazyGames profile reload. As required, this follow-up compares against the
+immediately preceding verified bundle, not the older main-tip baseline:
+
+- Baseline commit `45f252c5ef674e6ca97b6077c65e7205abfeb968`, HTML SHA-256
+  `ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`.
+- Candidate commit `55c846f` (full SHA in git history), HTML SHA-256
+  `a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`.
+- Identical workload on both sides: 30 interleaved fresh-process pairs,
+  300/600 menu/combat frames, 15 cycles, 16 ms step, 60 warmup frames,
+  Classic/Hard, `seed:null`, DOM probe seed 20261210; Node 22.22.3, Xeon
+  2.60 GHz, 2 vCPU. A same-bundle A/A control used the same config/workload.
+- Records: `run-ab-55c846f-30.json` + `run-ab-55c846f-30-stats.json`,
+  `run-aa-45f252c-30.json` + stats. The 15-pair probe, repeated 30-pair probe,
+  15-pair A/A, and seeded 15-pair A/B are also retained (`run-ab-55c846f.json`,
+  `run-ab-55c846f-30b.json`, `run-aa-45f252c.json`, `run-ab-55c846f-seeded.json`,
+  each with matching `-stats.json` where applicable).
+
+| Metric | Baseline median | Candidate median | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|
+| Boot (ms) | 344.124 | 344.198 | 324.117 | 329.941 |
+| Menu mean (ms) | 0.071030 | 0.071275 | 0.062546 | 0.063646 |
+| Combat mean (ms) | 0.183453 | 0.179350 | 0.149484 | 0.153257 |
+| Combat p95 (ms) | 0.317623 | 0.328296 | 0.245628 | 0.255975 |
+| Combat p99 (ms) | 0.996642 | 0.849912 | 0.341296 | 0.372772 |
+| Cycle mean (ms) | 9.713564 | 9.825107 | 9.191736 | 9.329011 |
+| Heap growth (MB) | 2.461 | 2.909 | -10.692 | -7.794 |
+| Combat frames >16.67 ms | 0 | 0 | n/a | n/a |
+| DOM operations/frame (exact) | 2.033 | 2.033 | n/a | n/a |
+
+30-pair A/B paired deltas (candidate minus baseline) were all inconclusive at
+p<0.05 and all bootstrap intervals included zero. Boot −1.011 ms (CI
+[−5.884,+6.739], p=1.0000); menu mean +0.000 ms (CI [−0.004,+0.006], p=1.0000);
+combat mean −0.004 ms (CI [−0.015,+0.004], p=0.3616); p95 +0.010 ms (CI
+[−0.019,+0.026], p=0.8555); p99 −0.160 ms (CI [−0.316,−0.001], p=0.0987,
+"better (CI only)"); cycle +0.081 ms (CI [−0.171,+0.186], p=0.5847); heap
+−0.516 MB (CI [−1.969,+0.307], p=0.3616). No timing or memory benefit is
+claimed.
+
+**Adverse signal history retained:** the first unseeded 30-pair A/B showed a
+combat-p95 regression (+0.015 ms, 95% CI [+0.002,+0.041], p=0.0428). A second
+30-pair unseeded run gave +0.010 ms (CI [−0.019,+0.026], p=0.8555), and a
+seeded 15-pair A/B gave +0.005 ms (CI [−0.007,+0.017], p=1.0000); neither
+replicated significance. The 30-pair same-bundle A/A p95 difference was
++0.003 ms (CI [−0.007,+0.029], p=0.8555). A separate 15-pair A/A generated
+false-positive combat-mean and p99 regressions (p=0.0074 and 0.0352) despite
+identical bundle hashes. We therefore retain the first p95 result as a noisy,
+unreplicated warning, not as a proven runtime regression or an improvement.
+Across this follow-up, all arms had 0 frames >16.67 ms and 2.033 DOM operations
+per frame.

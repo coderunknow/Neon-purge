@@ -741,12 +741,39 @@ JSON preserves all 15 repetitions for paired analysis.
 
 At this checkpoint, unit tests are 157/157; local `npm run ci`, audit (0
 vulnerabilities), source assembly, DOM/canvas budgets and version/build gates
-pass. A 30-pair A/B and 15-pair same-bundle A/A are preserved in
-`BENCHMARK.md`; no timing/memory win is claimed. Every 30-pair 95% interval
-includes zero; the early 15-pair boot CI-only adverse signal was not reproduced
-at 30 pairs and is inside the wide same-bundle A/A variability. The adverse
-medians (boot, combat p99, cycles, heap) remain explicitly documented. Local
-Playwright E2E could not launch because no browser executables exist in this
-sandbox; CI installs them. Remote CI and CodeRabbit review are pending; no PR
-has been opened yet. This is not the final mission report: continue the audit,
-obtain browser CI/review, address findings, and do not merge before 07:00 UTC.
+pass. The feature-change 30-pair A/B and 15-pair same-bundle A/A are preserved
+in `BENCHMARK.md`; no timing/memory win is claimed. The early 15-pair boot CI-only
+adverse signal was not reproduced at 30 pairs and is inside the wide same-bundle
+A/A variability. The adverse medians (boot, combat p99, cycles, heap) remain
+explicitly documented. Local Playwright E2E could not launch because no browser
+executables exist in this sandbox; CI installs them. Remote CI and CodeRabbit
+review are pending; no PR has been opened yet. This is not the final mission
+report: continue the audit, obtain browser CI/review, address findings, and do
+not merge before 07:00 UTC.
+
+### Platform profile preference restore fix (2026-12-13 UTC)
+
+A second lifecycle pass found that delayed CrazyGames profile settings applied
+reduced motion but did not synchronize the allowlisted `autoTargetMode`. The
+validated value now updates the runtime priority when the platform profile is
+reloaded, and the regression checks both the effective setting and subsequent
+settings persistence. Commit `55c846f` (full SHA in git history); tests: 157/157.
+`npm run ci`, `npm run audit` (0 vulnerabilities), and `git diff --check` all
+passed after the fix. PR #15's original CI passed unit/lint/smoke and four
+Playwright projects; WebKit was still pending at the last poll. CodeRabbit was
+processing the review. These results refer to PR's prior pushed tip, not yet to
+`55c846f`; the new commit still needs push and remote CI/review.
+
+A separate identical-condition A/B was made for the profile follow-up using the
+exact preceding HTML bundle (`45f252c`, SHA-256
+`ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`) and
+candidate HTML (`55c846f`, SHA-256
+`a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`). The
+30-pair unseeded analysis has no significant p<0.05 result; its p95 paired CI
+crosses zero, while a first 30-pair run briefly flagged +0.015 ms p95 with a
+CI above zero. A repeated 30-pair, seeded run, and same-bundle A/A did not
+replicate significance. That adverse signal and false-positive A/A results are
+retained, not erased. Full records and all values are in `BENCHMARK.md`; no
+runtime-speed improvement is inferred (the profile fetch path is not exercised
+by this benchmark). The updated branch benchmark and source commit are not yet
+pushed at this point in the log.

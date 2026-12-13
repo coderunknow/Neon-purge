@@ -1,0 +1,587 @@
+{
+  "generatedAt": "2026-12-13T04:54:10.205Z",
+  "commit": "55c846f",
+  "baselineCommit": "45f252c5ef674e6ca97b6077c65e7205abfeb968",
+  "config": {
+    "repeat": 15,
+    "menuFrames": 300,
+    "combatFrames": 600,
+    "cycles": 15,
+    "stepMs": 16,
+    "warmupFrames": 60,
+    "mode": "classic",
+    "difficulty": "hard",
+    "seed": null,
+    "domChurnSeed": 20261210
+  },
+  "environment": {
+    "node": "v22.22.3",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "cores": 2,
+    "ramGB": 3.8,
+    "platform": "Linux 6.1.158+"
+  },
+  "repeat": 15,
+  "results": {
+    "baseline": {
+      "runs": 15,
+      "bootMs": 336.164195,
+      "menu": {
+        "mean": 0.06986062999999997,
+        "med": 0.06519,
+        "p95": 0.111903,
+        "p99": 0.158021,
+        "max": 1.29972,
+        "n": 300
+      },
+      "combat": {
+        "mean": 0.1780927883333334,
+        "med": 0.151196,
+        "p95": 0.30531,
+        "p99": 0.842602,
+        "max": 5.645805,
+        "n": 600
+      },
+      "cycles": {
+        "mean": 9.676501133333336,
+        "med": 9.337756,
+        "max": 13.364157
+      },
+      "death": {
+        "mean": 0.0695249333333333,
+        "med": 0.108875,
+        "max": 1.472134
+      },
+      "heapGrowthMB": 2.0387344360351562,
+      "heapUsedMB": 60.563270568847656,
+      "rssMB": 147.38671875,
+      "combatOver16": 0,
+      "state": "dead",
+      "best": {
+        "bootMs": 326.770622,
+        "menuMean": 0.06371285666666669,
+        "combatMean": 0.148783705,
+        "combatP95": 0.259669,
+        "combatP99": 0.378346,
+        "cyclesMean": 9.208087933333333,
+        "heapGrowthMB": -11.442955017089844
+      },
+      "counts": {
+        "enemies": 10,
+        "bullets": 0,
+        "particles": 62,
+        "orbs": 0,
+        "turrets": 0,
+        "ebullets": 0,
+        "walls": 39
+      },
+      "perRun": [
+        {
+          "bootMs": 335.769173,
+          "menuMean": 0.06964348000000008,
+          "combatMean": 0.18455608000000007,
+          "combatP95": 0.317729,
+          "combatP99": 0.913825,
+          "cyclesMean": 10.8239456,
+          "heapGrowthMB": 8.609451293945312,
+          "heapUsedMB": 55.27477264404297,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 331.273758,
+          "menuMean": 0.10682541333333335,
+          "combatMean": 0.19949293166666665,
+          "combatP95": 0.33471,
+          "combatP99": 1.041659,
+          "cyclesMean": 9.991347600000001,
+          "heapGrowthMB": 5.747566223144531,
+          "heapUsedMB": 58.926116943359375,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 342.132151,
+          "menuMean": 0.08069511333333335,
+          "combatMean": 0.1780927883333334,
+          "combatP95": 0.30531,
+          "combatP99": 0.488721,
+          "cyclesMean": 9.4431988,
+          "heapGrowthMB": 4.4034271240234375,
+          "heapUsedMB": 63.09705352783203,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 343.580777,
+          "menuMean": 0.07491600666666669,
+          "combatMean": 0.170846015,
+          "combatP95": 0.275523,
+          "combatP99": 0.458147,
+          "cyclesMean": 9.208087933333333,
+          "heapGrowthMB": -11.442955017089844,
+          "heapUsedMB": 60.563270568847656,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 326.770622,
+          "menuMean": 0.06912208333333329,
+          "combatMean": 0.16596799666666656,
+          "combatP95": 0.272353,
+          "combatP99": 0.8163,
+          "cyclesMean": 9.211152133333334,
+          "heapGrowthMB": 0.27519989013671875,
+          "heapUsedMB": 56.470916748046875,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 336.164195,
+          "menuMean": 0.06986062999999997,
+          "combatMean": 0.15867305166666668,
+          "combatP95": 0.261941,
+          "combatP99": 0.842602,
+          "cyclesMean": 9.228599333333333,
+          "heapGrowthMB": 0.4177398681640625,
+          "heapUsedMB": 59.02576446533203,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 333.043424,
+          "menuMean": 0.07847602000000005,
+          "combatMean": 0.17830920166666647,
+          "combatP95": 0.280844,
+          "combatP99": 0.831528,
+          "cyclesMean": 10.245276,
+          "heapGrowthMB": 1.3329315185546875,
+          "heapUsedMB": 63.92384338378906,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 335.460363,
+          "menuMean": 0.08432828999999999,
+          "combatMean": 0.1574650749999999,
+          "combatP95": 0.259669,
+          "combatP99": 0.962059,
+          "cyclesMean": 10.093724199999999,
+          "heapGrowthMB": 4.700431823730469,
+          "heapUsedMB": 69.50131225585938,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 337.385335,
+          "menuMean": 0.06472248333333339,
+          "combatMean": 0.148783705,
+          "combatP95": 0.265548,
+          "combatP99": 0.378346,
+          "cyclesMean": 10.192001333333334,
+          "heapGrowthMB": 3.6488723754882812,
+          "heapUsedMB": 69.88685607910156,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 374.758248,
+          "menuMean": 0.07201494333333333,
+          "combatMean": 0.2030809466666667,
+          "combatP95": 0.357401,
+          "combatP99": 1.013571,
+          "cyclesMean": 9.676501133333336,
+          "heapGrowthMB": 2.8331146240234375,
+          "heapUsedMB": 62.00453186035156,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 341.390871,
+          "menuMean": 0.0643348033333333,
+          "combatMean": 0.19010762666666672,
+          "combatP95": 0.34642,
+          "combatP99": 0.975127,
+          "cyclesMean": 9.3528504,
+          "heapGrowthMB": 1.2280120849609375,
+          "heapUsedMB": 60.472190856933594,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 340.423533,
+          "menuMean": 0.06408566333333326,
+          "combatMean": 0.194282185,
+          "combatP95": 0.340637,
+          "combatP99": 1.01841,
+          "cyclesMean": 9.5107778,
+          "heapGrowthMB": 0.485321044921875,
+          "heapUsedMB": 63.440093994140625,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 331.44468,
+          "menuMean": 0.06938287666666668,
+          "combatMean": 0.15772257999999997,
+          "combatP95": 0.279324,
+          "combatP99": 0.451863,
+          "cyclesMean": 9.457449666666665,
+          "heapGrowthMB": 2.2085342407226562,
+          "heapUsedMB": 53.67356872558594,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 372.760853,
+          "menuMean": 0.07719320333333338,
+          "combatMean": 0.17656004,
+          "combatP95": 0.337809,
+          "combatP99": 0.491069,
+          "cyclesMean": 9.711483399999997,
+          "heapGrowthMB": -6.765739440917969,
+          "heapUsedMB": 59.87223815917969,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 327.560853,
+          "menuMean": 0.06371285666666669,
+          "combatMean": 0.1988088383333333,
+          "combatP95": 0.345807,
+          "combatP99": 0.994418,
+          "cyclesMean": 9.708335466666666,
+          "heapGrowthMB": 2.0387344360351562,
+          "heapUsedMB": 68.67637634277344,
+          "combatOver16": 0
+        }
+      ],
+      "spread": {
+        "combatMeanMin": 0.148783705,
+        "combatMeanMax": 0.2030809466666667,
+        "menuMeanMin": 0.06371285666666669,
+        "menuMeanMax": 0.10682541333333335
+      },
+      "path": "/tmp/neon-purge-prior-45f252c.html",
+      "sha256": "ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98",
+      "domChurnPerFrame": {
+        "getElementById": 0,
+        "querySelector": 0,
+        "querySelectorAll": 0,
+        "classList": 1,
+        "attributes": 0,
+        "styleWrites": 1.0333333333333334,
+        "total": 2.033333333333333
+      }
+    },
+    "candidate": {
+      "runs": 15,
+      "bootMs": 336.417828,
+      "menu": {
+        "mean": 0.06972393000000005,
+        "med": 0.065591,
+        "p95": 0.109471,
+        "p99": 0.161078,
+        "max": 1.222327,
+        "n": 300
+      },
+      "combat": {
+        "mean": 0.1775634933333333,
+        "med": 0.148979,
+        "p95": 0.289709,
+        "p99": 0.933872,
+        "max": 5.895857,
+        "n": 600
+      },
+      "cycles": {
+        "mean": 9.871637599999998,
+        "med": 9.661686,
+        "max": 14.102063
+      },
+      "death": {
+        "mean": 0.07135390999999998,
+        "med": 0.112454,
+        "max": 1.500556
+      },
+      "heapGrowthMB": 3.2828521728515625,
+      "heapUsedMB": 60.25128173828125,
+      "rssMB": 146.1640625,
+      "combatOver16": 0,
+      "state": "dead",
+      "best": {
+        "bootMs": 318.810535,
+        "menuMean": 0.06473529333333335,
+        "combatMean": 0.14699059500000017,
+        "combatP95": 0.242861,
+        "combatP99": 0.352765,
+        "cyclesMean": 9.238614399999998,
+        "heapGrowthMB": -11.261268615722656
+      },
+      "counts": {
+        "enemies": 11,
+        "bullets": 0,
+        "particles": 64,
+        "orbs": 0,
+        "turrets": 0,
+        "ebullets": 0,
+        "walls": 39
+      },
+      "perRun": [
+        {
+          "bootMs": 348.921584,
+          "menuMean": 0.06972393000000005,
+          "combatMean": 0.24727471833333325,
+          "combatP95": 0.447758,
+          "combatP99": 1.05247,
+          "cyclesMean": 10.054890933333333,
+          "heapGrowthMB": 8.761573791503906,
+          "heapUsedMB": 57.141334533691406,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 353.599525,
+          "menuMean": 0.08142263999999999,
+          "combatMean": 0.16854209166666664,
+          "combatP95": 0.295488,
+          "combatP99": 0.43075,
+          "cyclesMean": 9.871637599999998,
+          "heapGrowthMB": 0.1064453125,
+          "heapUsedMB": 69.66262817382812,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 354.339329,
+          "menuMean": 0.07248281999999999,
+          "combatMean": 0.18021390499999995,
+          "combatP95": 0.279709,
+          "combatP99": 0.663816,
+          "cyclesMean": 10.040552133333334,
+          "heapGrowthMB": 4.996559143066406,
+          "heapUsedMB": 60.25128173828125,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 336.417828,
+          "menuMean": 0.08032683999999998,
+          "combatMean": 0.1671499666666668,
+          "combatP95": 0.27468,
+          "combatP99": 0.773871,
+          "cyclesMean": 9.8202712,
+          "heapGrowthMB": 3.0005569458007812,
+          "heapUsedMB": 71.00980377197266,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 326.465075,
+          "menuMean": 0.06473529333333335,
+          "combatMean": 0.1674947350000001,
+          "combatP95": 0.282927,
+          "combatP99": 0.727828,
+          "cyclesMean": 9.797192800000001,
+          "heapGrowthMB": -11.261268615722656,
+          "heapUsedMB": 58.48979949951172,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 328.383862,
+          "menuMean": 0.06547960000000003,
+          "combatMean": 0.19587627833333343,
+          "combatP95": 0.369904,
+          "combatP99": 1.077116,
+          "cyclesMean": 10.286476799999999,
+          "heapGrowthMB": 3.2828521728515625,
+          "heapUsedMB": 65.4171142578125,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 318.810535,
+          "menuMean": 0.06855987333333333,
+          "combatMean": 0.18632020166666657,
+          "combatP95": 0.303513,
+          "combatP99": 0.956764,
+          "cyclesMean": 10.0227548,
+          "heapGrowthMB": 2.0903854370117188,
+          "heapUsedMB": 59.84661865234375,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 352.951405,
+          "menuMean": 0.07597012333333338,
+          "combatMean": 0.18750686166666664,
+          "combatP95": 0.330301,
+          "combatP99": 1.018704,
+          "cyclesMean": 9.816335399999998,
+          "heapGrowthMB": 6.489356994628906,
+          "heapUsedMB": 54.269874572753906,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 339.179944,
+          "menuMean": 0.06525450999999997,
+          "combatMean": 0.1775634933333333,
+          "combatP95": 0.355255,
+          "combatP99": 0.820686,
+          "cyclesMean": 10.3311836,
+          "heapGrowthMB": 2.08709716796875,
+          "heapUsedMB": 57.58942413330078,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 345.518134,
+          "menuMean": 0.06592286,
+          "combatMean": 0.15921132166666677,
+          "combatP95": 0.242861,
+          "combatP99": 0.799678,
+          "cyclesMean": 9.454094,
+          "heapGrowthMB": -4.31536865234375,
+          "heapUsedMB": 63.027565002441406,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 334.97283,
+          "menuMean": 0.07400084999999997,
+          "combatMean": 0.17173041000000006,
+          "combatP95": 0.268223,
+          "combatP99": 1.319422,
+          "cyclesMean": 10.768986799999999,
+          "heapGrowthMB": 6.289710998535156,
+          "heapUsedMB": 63.206886291503906,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 319.674624,
+          "menuMean": 0.06698232666666666,
+          "combatMean": 0.14699059500000017,
+          "combatP95": 0.257328,
+          "combatP99": 0.352765,
+          "cyclesMean": 9.238614399999998,
+          "heapGrowthMB": 0.9961318969726562,
+          "heapUsedMB": 61.70531463623047,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 342.529144,
+          "menuMean": 0.08288048000000002,
+          "combatMean": 0.2081751033333334,
+          "combatP95": 0.358639,
+          "combatP99": 1.106776,
+          "cyclesMean": 9.753547,
+          "heapGrowthMB": 3.4234848022460938,
+          "heapUsedMB": 67.10357666015625,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 335.349131,
+          "menuMean": 0.07036047333333337,
+          "combatMean": 0.1810084966666667,
+          "combatP95": 0.289709,
+          "combatP99": 1.325858,
+          "cyclesMean": 9.7926944,
+          "heapGrowthMB": 5.218803405761719,
+          "heapUsedMB": 55.61016845703125,
+          "combatOver16": 0
+        },
+        {
+          "bootMs": 327.672023,
+          "menuMean": 0.06782363666666665,
+          "combatMean": 0.16636072833333326,
+          "combatP95": 0.275561,
+          "combatP99": 0.933872,
+          "cyclesMean": 11.1660384,
+          "heapGrowthMB": 5.707366943359375,
+          "heapUsedMB": 56.123291015625,
+          "combatOver16": 0
+        }
+      ],
+      "spread": {
+        "combatMeanMin": 0.14699059500000017,
+        "combatMeanMax": 0.24727471833333325,
+        "menuMeanMin": 0.06473529333333335,
+        "menuMeanMax": 0.08288048000000002
+      },
+      "path": "/home/user/Neon-purge/index.html",
+      "sha256": "a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4",
+      "domChurnPerFrame": {
+        "getElementById": 0,
+        "querySelector": 0,
+        "querySelectorAll": 0,
+        "classList": 1,
+        "attributes": 0,
+        "styleWrites": 1.0333333333333334,
+        "total": 2.033333333333333
+      }
+    }
+  },
+  "comparison": {
+    "boot (ms)": {
+      "baseline": 336.164195,
+      "candidate": 336.417828,
+      "baselineBest": 326.770622,
+      "candidateBest": 318.810535
+    },
+    "menu mean (ms)": {
+      "baseline": 0.06986062999999997,
+      "candidate": 0.06972393000000005,
+      "baselineBest": 0.06371285666666669,
+      "candidateBest": 0.06473529333333335
+    },
+    "combat mean (ms)": {
+      "baseline": 0.1780927883333334,
+      "candidate": 0.1775634933333333,
+      "baselineBest": 0.148783705,
+      "candidateBest": 0.14699059500000017
+    },
+    "combat p95 (ms)": {
+      "baseline": 0.30531,
+      "candidate": 0.289709,
+      "baselineBest": 0.259669,
+      "candidateBest": 0.242861
+    },
+    "combat p99 (ms)": {
+      "baseline": 0.842602,
+      "candidate": 0.933872,
+      "baselineBest": 0.378346,
+      "candidateBest": 0.352765
+    },
+    "cycle mean (ms)": {
+      "baseline": 9.676501133333336,
+      "candidate": 9.871637599999998,
+      "baselineBest": 9.208087933333333,
+      "candidateBest": 9.238614399999998
+    },
+    "heap growth (MB)": {
+      "baseline": 2.0387344360351562,
+      "candidate": 3.2828521728515625,
+      "baselineBest": -11.442955017089844,
+      "candidateBest": -11.261268615722656
+    },
+    "combat >16.67ms frames": {
+      "baseline": 0,
+      "candidate": 0,
+      "baselineBest": null,
+      "candidateBest": null
+    },
+    "DOM ops/frame (exact)": {
+      "baseline": 2.033333333333333,
+      "candidate": 2.033333333333333,
+      "baselineBest": null,
+      "candidateBest": null
+    },
+    "· querySelector/frame": {
+      "baseline": 0,
+      "candidate": 0,
+      "baselineBest": null,
+      "candidateBest": null
+    },
+    "· classList ops/frame": {
+      "baseline": 1,
+      "candidate": 1,
+      "baselineBest": null,
+      "candidateBest": null
+    },
+    "· style/text writes/frame": {
+      "baseline": 1.0333333333333334,
+      "candidate": 1.0333333333333334,
+      "baselineBest": null,
+      "candidateBest": null
+    },
+    "· getElementById/frame": {
+      "baseline": 0,
+      "candidate": 0,
+      "baselineBest": null,
+      "candidateBest": null
+    },
+    "· attribute ops/frame": {
+      "baseline": 0,
+      "candidate": 0,
+      "baselineBest": null,
+      "candidateBest": null
+    }
+  }
+}
