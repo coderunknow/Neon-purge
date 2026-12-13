@@ -170,19 +170,26 @@ test.describe('menu + boot', () => {
     await page.goto('/');
     await startClassicRun(page);
     const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
-    test.skip(isTouch, 'keyboard assist controls are desktop-only in mobile mode');
-    await page.keyboard.press('o');
-    await page.keyboard.press('v');
-    await expect.poll(() => page.evaluate(() => window.__npQA.getSettingsForTest())).toMatchObject({autoFire:true,autoTargetMode:'elite'});
-    await page.keyboard.press('Escape');
+    if (isTouch) {
+      await tapMobileMenu(page);
+    } else {
+      await page.keyboard.press('o');
+      await page.keyboard.press('v');
+      await expect.poll(() => page.evaluate(() => window.__npQA.getSettingsForTest())).toMatchObject({autoFire:true,autoTargetMode:'elite'});
+      await page.keyboard.press('Escape');
+    }
     await expect(page.locator('#pause')).toHaveClass(/show/);
     await page.locator('#pSettingsBtn').click();
     await expect(page.locator('#settings')).toHaveClass(/show/);
     const priority=page.locator('#autoTargetToggle');
-    await expect(priority).toHaveText('TARGET: ELITE');
+    const before=isTouch?'TARGET: NEAREST':'TARGET: ELITE';
+    const after=isTouch?'TARGET: ELITE':'TARGET: BOSS';
+    await expect(priority).toHaveText(before);
     await priority.click();
-    await expect(priority).toHaveText('TARGET: BOSS');
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('np_settings_v3')).autoTargetMode)).toBe('boss');
+    await expect(priority).toHaveText(after);
+    const selected=isTouch?'elite':'boss';
+    await expect.poll(() => page.evaluate(() => window.__npQA.getSettingsForTest().autoTargetMode)).toBe(selected);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('np_settings_v3')).autoTargetMode)).toBe(selected);
     expect(errors).toEqual([]);
   });
 
