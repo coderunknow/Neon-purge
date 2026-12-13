@@ -1632,3 +1632,69 @@ one label each. This is a deterministic work-count reduction (≈13 short-lived
 strings/frame removed by source inspection on the desktop path, plus 6 mobile
 labels), **not** a measured wall-clock speedup; the timing A/B above is
 inconclusive, so no speed claim is attached.
+
+## Fresh audit A/B — target priority + map-selection hardening (2026-12-13 UTC)
+
+The pre-change bundle was frozen from the actual branch base before edits:
+commit `9f2395f3701d1d4b4100da0e840cbe85ed2a923b`, `index.html` SHA-256
+`90139b6d15ab777e2e99050ba71566ee1a8178b7cd2689e53064ff88b43b4d84`. Its
+15-run initial record is `benchmarks/run-prechange-9f2395f.json` (run before
+source changes). The final candidate bundle at commit
+`45f252c5ef674e6ca97b6077c65e7205abfeb968` has SHA-256
+`ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`.
+
+| Config | Value |
+|---|---|
+| Paired repetitions | 30 fresh-process interleaved A/B pairs; a 15-pair A/A identical-bundle control also ran |
+| Workload | 300 menu frames, 600 combat frames, 15 cycles, 16 ms step, 60 warm-up frames, Classic/Hard |
+| Randomization | Seed unset (`null`) in both arms; DOM-churn probe seed 20261210 |
+| Environment | Node v22.22.3, Intel Xeon 2.60 GHz, 2 vCPU, Linux 6.1.158+ |
+| Raw records | Initial 15-pair A/B `benchmarks/run-ab-45f252c.json` + stats; expanded 30-pair A/B `benchmarks/run-ab-45f252c-30.json` + stats; same-bundle A/A `benchmarks/run-aa-9f2395f.json` + stats |
+
+The table reports each arm's median across repetitions and the runner's best
+single verified value (minimum; lower is better). Best-of-run is descriptive,
+not a paired estimate and not used to claim improvement.
+
+| Metric | Baseline median | Candidate median | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|
+| Boot (ms) | 348.308 | 351.317 | 325.973 | 324.372 |
+| Menu mean (ms) | 0.072195 | 0.072042 | 0.063204 | 0.063940 |
+| Combat mean (ms) | 0.181934 | 0.177234 | 0.154386 | 0.141383 |
+| Combat p95 (ms) | 0.312759 | 0.296491 | 0.263079 | 0.237228 |
+| Combat p99 (ms) | 0.695627 | 0.837038 | 0.423656 | 0.328106 |
+| Cycle mean (ms) | 10.162913 | 10.263078 | 9.019031 | 9.205272 |
+| Heap growth (MB) | 2.246 | 3.060 | -10.459 | -10.175 |
+| Combat frames >16.67 ms | 0 | 0 | n/a | n/a |
+| DOM operations/frame (exact) | 2.033 | 2.033 | n/a | n/a |
+
+Paired median candidate-minus-baseline differences, deterministic-bootstrap
+95% CIs, and exact sign tests (all lower-is-better):
+
+| Metric | Median paired diff | 95% CI | Candidate better | p | Verdict |
+|---|---:|---:|---:|---:|---|
+| Boot (ms) | +3.833 | [-1.311, +12.806] | 13/30 | 0.5847 | within noise |
+| Menu mean (ms) | -0.000 | [-0.003, +0.003] | 15/30 | 1.0000 | within noise |
+| Combat mean (ms) | -0.001 | [-0.014, +0.008] | 15/30 | 1.0000 | within noise |
+| Combat p95 (ms) | -0.016 | [-0.036, +0.011] | 18/30 | 0.3616 | within noise |
+| Combat p99 (ms) | +0.022 | [-0.202, +0.379] | 14/30 | 0.8555 | within noise |
+| Cycle mean (ms) | -0.179 | [-0.452, +0.303] | 18/30 | 0.3616 | within noise |
+| Heap growth (MB) | +0.578 | [-0.802, +2.346] | 13/30 | 0.5847 | within noise |
+
+**Negative signals retained:** candidate median boot was +0.9%, combat p99 +20.3%
+(about +0.141 ms by the arm medians), cycles +1.0%, and heap growth +36.2%.
+The 15-pair A/B's boot CI was above zero (+3.720 ms, CI [+0.207,+4.793],
+4/15 wins, p=0.1185); expanding to 30 pairs produced CI [-1.311,+12.806],
+13/30 wins, p=0.5847. The 15-pair same-bundle A/A boot median difference was
++10.655 ms (CI [-9.377,+18.148], p=0.3018), demonstrating substantial shared-
+machine variability. No timing or memory improvement is claimed; the 30-pair
+A/B intervals include zero for every metric, while the adverse medians remain
+visible above. Both arms had 0 combat frames over 16.67 ms and exactly
+2.033 DOM operations/frame.
+
+`npm run test:canvas` on this candidate reports 781.344 combat canvas operations
+per frame (identical to the baseline buckets); DOM churn remains exactly
+2.033/frame. These deterministic counts show no new steady-frame DOM/canvas
+work in the default auto-fire-off benchmark path; they do not measure target-
+selection CPU cost when assist is enabled. E2E rendering remains unverified
+locally because the sandbox has no Playwright browser executables; CI is the
+required browser gate.

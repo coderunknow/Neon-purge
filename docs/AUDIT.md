@@ -739,10 +739,14 @@ JSON preserves all 15 repetitions for paired analysis.
   lint clean, unit 155/155, DOM/canvas budgets OK, bench gate OK, build/version
   OK, and audit 0 vulnerabilities.
 
-At this checkpoint, new regression checks are in place and the unit suite is
-157/157. The full local `npm run ci` and `npm run audit` now pass. The local E2E
-attempt cannot launch any of the six projects because this sandbox lacks the
-Playwright browser executables; the workflows install those browsers in CI.
-Corrected paired post-change benchmark, remote CI/CodeRabbit review, final
-verification, and merge readiness are still pending; do not treat this entry as
-a completed mission report.
+At this checkpoint, unit tests are 157/157; local `npm run ci`, audit (0
+vulnerabilities), source assembly, DOM/canvas budgets and version/build gates
+pass. A 30-pair A/B and 15-pair same-bundle A/A are preserved in
+`BENCHMARK.md`; no timing/memory win is claimed. Every 30-pair 95% interval
+includes zero; the early 15-pair boot CI-only adverse signal was not reproduced
+at 30 pairs and is inside the wide same-bundle A/A variability. The adverse
+medians (boot, combat p99, cycles, heap) remain explicitly documented. Local
+Playwright E2E could not launch because no browser executables exist in this
+sandbox; CI installs them. Remote CI and CodeRabbit review are pending; no PR
+has been opened yet. This is not the final mission report: continue the audit,
+obtain browser CI/review, address findings, and do not merge before 07:00 UTC.
