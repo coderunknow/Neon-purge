@@ -6,6 +6,8 @@
 - [x] Current source CI: 169 readable + 169 minified-artifact checks, stress/perf/canvas/build gates; `npm audit` reports zero vulnerabilities
 - [ ] Current-source E2E refresh pending: local Playwright could not launch because its managed Chromium executable is absent; verify through this PR's GitHub Actions matrix
 - [x] Previous candidate E2E: GitHub Actions passed 90/90 executions across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad
+- [x] Frozen-base 30-pair A/B + same-source 30-pair A/A: timing metrics within noise; standard heap-growth proxy has a nominal +0.555 MB signal (unadjusted `p=0.0161`), while forced-GC diagnostic estimates +0.016 MB; no performance-improvement claim, caveats in `BENCHMARK.md`
+- [ ] Refresh PR CI, mergeability/conflict status and CodeRabbit review after pushing follow-up commits
 - [ ] Physical-device E2E remains NOT RUN (no physical devices available)
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
 - [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled

@@ -2160,3 +2160,61 @@ operations/frame. **No performance improvement or regression is established.** T
 are jsdom/Node proxies, not browser FPS, paint, GPU, input-latency or battery measures.
 This `cc21f56` baseline supersedes the earlier `f1c0320`/`e1575e1` comparison records
 for the current audit; those earlier sections remain historical.
+
+## Review-fix follow-up — frozen `3402c6f` → `4fdc3f6` (2026-12-13 UTC)
+
+For the follow-up CodeRabbit/source audit, the latest verified immediately preceding
+candidate was frozen at commit `3402c6f638f85e52efc1049f038085f263bc6bca`, root HTML
+SHA-256 `43a29e745a5cc076bf747054ef52c67794d0e618e29e169851bb7793e9af6463`. The final
+review-fix candidate is commit `4fdc3f6af882c4d84be7e4987f4370e0b5f1c58f`, root HTML
+SHA-256 `a53e04aa6518187c0a0b2224c7734e080e000c42384440bce120ee261ed5467f`. Both artifacts
+were verified against their Git commits before measurement. The latest A/B and same-
+source A/A records are:
+
+- A/B: `benchmarks/run-ab-3402c6f-v1.2.1-review-final-20261213.json` and its
+  `-stats.json` sidecar
+- Candidate A/A: `benchmarks/run-aa-4fdc3f6-v1.2.1-review-20261213.json` and its
+  `-stats.json` sidecar
+- Frozen baseline single-target, 30-run report:
+  `benchmarks/prechange-3402c6f-20261213.json`
+- Frozen baseline A/A control:
+  `benchmarks/run-aa-3402c6f-v1.2.1-audit-20261213.json` and its stats sidecar
+- Supplemental forced-GC diagnostic (not the primary benchmark metric):
+  `benchmarks/diag-retained-heap-4fdc3f6-v1.2.1-review-20261213.json`
+
+Both primary runs used 30 fresh child measurements/pairs, seed `20261213`, 300 menu
+frames, 600 combat frames, 15 lifecycle cycles, 16 ms steps, 60 warmup frames,
+Classic/Hard, and deterministic DOM probe seed `20261210`. The AB/BA order was balanced.
+Environment: Node `v22.22.3`, Intel Xeon @ 2.60 GHz, 2 logical cores, 3.8 GB RAM, Linux
+`6.1.158+`. The 30-pair paired results (candidate minus baseline; lower is better) were:
+
+| Metric | Baseline median | Candidate median | Paired median Δ (95% CI) | p | Reading |
+|---|---:|---:|---:|---:|---|
+| Boot (ms) | 463.102 | 465.774 | −3.394 (−8.780…+6.161) | 0.3616 | Within noise |
+| Menu mean (ms) | 0.101 | 0.099 | −0.003 (−0.008…+0.003) | 0.2005 | Within noise |
+| Combat mean (ms) | 0.247 | 0.241 | −0.006 (−0.020…+0.002) | 0.3616 | Within noise |
+| Combat p95 (ms) | 0.434 | 0.421 | −0.019 (−0.032…+0.002) | 0.3616 | Within noise |
+| Combat p99 (ms) | 1.144 | 1.150 | −0.042 (−0.278…+0.099) | 0.5847 | Within noise |
+| Cycle mean (ms) | 12.715 | 12.239 | −0.239 (−0.744…+0.090) | 0.2005 | Within noise |
+| Heap growth (MB) | 4.976 | 5.386 | **+0.555 (+0.353…+1.821)** | **0.0161** | Nominal adverse signal |
+
+All six timing intervals include zero. Both arms had zero combat frames over 16.67 ms
+and the same deterministic DOM churn (2.033 ops/frame). The heap-growth interval is a
+nominal adverse result among seven unadjusted comparisons; it should not be hidden or
+called a speed/memory improvement. A 30-pair same-source A/A on the final bundle had a
+heap-growth median shift of +0.005 MB (95% CI −0.161…+1.132, `p=1.0000`); its interval
+is wide and contains the A/B estimate, so it does not settle causality. The earlier
+pre-allocation-cleanup candidate commit `77ed397ea50110912d32ccc5f16d652863ccd997`
+showed +0.600 MB (CI +0.291…+1.091, `p=0.0161`); the final code avoids repeated weapon-
+set and gallery-handler allocations, but the primary heap proxy still signals caution.
+
+As a separate diagnostic, the seeded 15-cycle workload was repeated in 30 AB/BA pairs
+with Node's explicit garbage collection before each post-cycle heap sample. This is not
+the primary benchmark and is not directly interchangeable with its ordinary `heapUsed`
+measurement. It measured baseline retained growth of 2.493 MB and candidate growth of
+2.513 MB; paired median Δ was +0.0156 MB (95% bootstrap CI +0.0021…+0.0283, sign-test
+`p=0.0428`). That is a small, nominal ~16 KB signal, not proof of parity; the result
+indicates the larger ordinary-heap shift is sensitive to collection cadence as well as
+any retained allocations. No browser/device memory or FPS conclusion follows. These
+remain jsdom/Node proxies; do not claim a performance improvement, and recheck the
+heap result on a dedicated runner before making release-level memory claims.
