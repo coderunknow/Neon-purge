@@ -1127,6 +1127,10 @@ function reloadProfileFromCrazyGamesData(){
         window.applySettingsVisuals&&window.applySettingsVisuals();
         window.updateSettingsButtons&&window.updateSettingsButtons();
       }
+      if(['nearest','elite','boss'].includes(newSettings.autoTargetMode)){
+        autoTargetMode=newSettings.autoTargetMode;
+        window.updateSettingsButtons&&window.updateSettingsButtons();
+      }
       if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
     }
     shopOwned=loadJSON(STORE.shop,shopOwned||{});

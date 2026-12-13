@@ -1530,7 +1530,7 @@ test('reduced-motion CSS clamp follows the effective JavaScript setting', () => 
   assert(!/@media\s*\(\s*prefers-reduced-motion/.test(rule), 'the OS media query cannot override a saved explicit motion-OFF choice');
 });
 
-test('CrazyGames saved motion choice overrides the OS default and survives a later settings save', () => {
+test('CrazyGames restores saved motion and auto-target preferences across settings saves', () => {
   const bootWithPreference = (settings, prefersReducedMotion) => {
     const { dom: testDom, win: testWin } = HARNESS.createWindow(BUNDLE, { desktop: true, settings });
     testWin.matchMedia = (query) => ({
@@ -1563,12 +1563,15 @@ test('CrazyGames saved motion choice overrides the OS default and survives a lat
   const explicitLocal = bootWithPreference({ reduceMotion: false }, true);
   try {
     assert(sdkChoice.win.document.body.classList.contains('reduced-motion'), 'the OS supplies the initial default before SDK settings load');
-    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false });
+    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false, autoTargetMode: 'boss' });
     sdkChoice.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
+    assert(sdkChoice.win.__npQA.getSettingsForTest().autoTargetMode==='boss', 'SDK target priority overrides the boot-time default');
+    assert(sdkChoice.win.document.getElementById('autoTargetToggle').textContent==='TARGET: BOSS', 'the settings control reflects the synced target priority');
     assert(!sdkChoice.win.document.body.classList.contains('reduced-motion'), 'SDK saved false overrides the OS reduced-motion preference');
     assert(sdkChoice.win.document.getElementById('motionToggle').classList.contains('on'), 'the settings button reflects the SDK motion choice');
     sdkChoice.win.saveSettings();
     assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).reduceMotion === false, 'a later unrelated save preserves the applied SDK false choice');
+    assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).autoTargetMode==='boss', 'a later settings save keeps the synchronized target priority');
     assert(JSON.parse(sdkChoice.win.localStorage.getItem('np_settings_v3')).reduceMotion === false, 'the applied SDK choice is mirrored to local storage on save');
 
     const osDefaultData = attachSDKSettings(osDefault.win, { lang: 'en' });
