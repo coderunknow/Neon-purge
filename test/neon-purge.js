@@ -1503,6 +1503,9 @@ test('benchmark measurement completes and returns metrics', () => {
   assert(reduced.perRun[0].rssMB===res.rssMB&&reduced.best.rssMB===res.rssMB, 'RSS keeps per-run provenance and a verified minimum');
   assert(reduced.best.heapUsedMB===res.heapUsedMB&&reduced.best.combatOver16===(res.combatOver16||0), 'heap-in-use and over-16ms best values are retained');
   assert(reduced.best.menuP95===res.menu.p95&&reduced.best.cyclesMax===res.cycles.max, 'all measured timing distributions expose their best values');
+  assert(reduced.best.menuMax===res.menu.max&&reduced.best.combatMax===res.combat.max, 'distribution maximum samples retain their best-of-run minima');
+  const rows=require('../scripts/bench').makeComparisonRows(reduced,reduced);
+  assert(rows.some((row)=>row[0]==='RSS (MB)')&&rows.some((row)=>row[0]==='death median (ms)'), 'A/B output rows cover memory and death distribution metrics');
 });
 
 // ---------------------------------------------------------------------------

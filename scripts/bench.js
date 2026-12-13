@@ -283,6 +283,38 @@ function describeEnvironment() {
   };
 }
 
+function makeComparisonRows(a, b) {
+  const rows = [
+    ['boot (ms)', a.bootMs, b.bootMs, a.best.bootMs, b.best.bootMs, 2],
+    ['menu mean (ms)', a.menu.mean, b.menu.mean, a.best.menuMean, b.best.menuMean, 3],
+    ['menu median (ms)', a.menu.med, b.menu.med, a.best.menuMedian, b.best.menuMedian, 3],
+    ['menu p95 (ms)', a.menu.p95, b.menu.p95, a.best.menuP95, b.best.menuP95, 3],
+    ['menu p99 (ms)', a.menu.p99, b.menu.p99, a.best.menuP99, b.best.menuP99, 3],
+    ['menu max (ms)', a.menu.max, b.menu.max, a.best.menuMax, b.best.menuMax, 3],
+    ['combat mean (ms)', a.combat.mean, b.combat.mean, a.best.combatMean, b.best.combatMean, 3],
+    ['combat median (ms)', a.combat.med, b.combat.med, a.best.combatMedian, b.best.combatMedian, 3],
+    ['combat p95 (ms)', a.combat.p95, b.combat.p95, a.best.combatP95, b.best.combatP95, 3],
+    ['combat p99 (ms)', a.combat.p99, b.combat.p99, a.best.combatP99, b.best.combatP99, 3],
+    ['combat max (ms)', a.combat.max, b.combat.max, a.best.combatMax, b.best.combatMax, 3],
+    ['cycle mean (ms)', a.cycles.mean, b.cycles.mean, a.best.cyclesMean, b.best.cyclesMean, 3],
+    ['cycle median (ms)', a.cycles.med, b.cycles.med, a.best.cyclesMedian, b.best.cyclesMedian, 3],
+    ['cycle max (ms)', a.cycles.max, b.cycles.max, a.best.cyclesMax, b.best.cyclesMax, 3],
+    ['death mean (ms)', a.death ? a.death.mean : NaN, b.death ? b.death.mean : NaN, a.best.deathMean, b.best.deathMean, 3],
+    ['death median (ms)', a.death ? a.death.med : NaN, b.death ? b.death.med : NaN, a.best.deathMedian, b.best.deathMedian, 3],
+    ['death max (ms)', a.death ? a.death.max : NaN, b.death ? b.death.max : NaN, a.best.deathMax, b.best.deathMax, 3],
+    ['heap growth (MB)', a.heapGrowthMB, b.heapGrowthMB, a.best.heapGrowthMB, b.best.heapGrowthMB, 2],
+    ['heap used (MB)', a.heapUsedMB, b.heapUsedMB, a.best.heapUsedMB, b.best.heapUsedMB, 2],
+    ['RSS (MB)', a.rssMB, b.rssMB, a.best.rssMB, b.best.rssMB, 2],
+    ['combat >16.67ms frames', a.combatOver16, b.combatOver16, a.best.combatOver16, b.best.combatOver16, 0],
+  ];
+  if (a.domChurnPerFrame && b.domChurnPerFrame) {
+    for (const [key, label] of [['total','DOM ops/frame (exact)'],['querySelector','  · querySelector/frame'],['querySelectorAll','  · querySelectorAll/frame'],['classList','  · classList ops/frame'],['styleWrites','  · style/text writes/frame'],['getElementById','  · getElementById/frame'],['attributes','  · attribute ops/frame']]) {
+      rows.push([label, a.domChurnPerFrame[key], b.domChurnPerFrame[key], a.best.domChurnPerFrame[key], b.best.domChurnPerFrame[key], 2]);
+    }
+  }
+  return rows;
+}
+
 async function main() {
   const targets = args.ab ? args.ab : [args.target || path.resolve(__dirname, '..', 'index.html')];
   const labels = args.ab ? ['baseline', 'candidate'] : ['target'];
@@ -335,24 +367,7 @@ async function main() {
     const b = report.results.candidate;
     console.log(`\n== A/B comparison (interleaved, ${args.repeat} reps; median | best-of-run) ==`);
     console.log(`  baseline commit ${report.baselineCommit || 'UNSPECIFIED (use --baseline-commit)'} sha256 ${a.sha256}   candidate commit ${report.candidateCommit || 'UNSPECIFIED (use --commit for external files)'} sha256 ${b.sha256}`);
-    const rows = [
-      ['boot (ms)', a.bootMs, b.bootMs, a.best.bootMs, b.best.bootMs, 2],
-      ['menu mean (ms)', a.menu.mean, b.menu.mean, a.best.menuMean, b.best.menuMean, 3],
-      ['combat mean (ms)', a.combat.mean, b.combat.mean, a.best.combatMean, b.best.combatMean, 3],
-      ['combat p95 (ms)', a.combat.p95, b.combat.p95, a.best.combatP95, b.best.combatP95, 3],
-      ['combat p99 (ms)', a.combat.p99, b.combat.p99, a.best.combatP99, b.best.combatP99, 3],
-      ['cycle mean (ms)', a.cycles.mean, b.cycles.mean, a.best.cyclesMean, b.best.cyclesMean, 3],
-      ['heap growth (MB)', a.heapGrowthMB, b.heapGrowthMB, a.best.heapGrowthMB, b.best.heapGrowthMB, 2],
-      ['combat >16.67ms frames', a.combatOver16, b.combatOver16, NaN, NaN, 0],
-    ];
-    if (a.domChurnPerFrame && b.domChurnPerFrame) {
-      rows.push(['DOM ops/frame (exact)', a.domChurnPerFrame.total, b.domChurnPerFrame.total, NaN, NaN, 2]);
-      rows.push(['  · querySelector/frame', a.domChurnPerFrame.querySelector, b.domChurnPerFrame.querySelector, NaN, NaN, 2]);
-      rows.push(['  · classList ops/frame', a.domChurnPerFrame.classList, b.domChurnPerFrame.classList, NaN, NaN, 2]);
-      rows.push(['  · style/text writes/frame', a.domChurnPerFrame.styleWrites, b.domChurnPerFrame.styleWrites, NaN, NaN, 2]);
-      rows.push(['  · getElementById/frame', a.domChurnPerFrame.getElementById, b.domChurnPerFrame.getElementById, NaN, NaN, 2]);
-      rows.push(['  · attribute ops/frame', a.domChurnPerFrame.attributes, b.domChurnPerFrame.attributes, NaN, NaN, 2]);
-    }
+    const rows = makeComparisonRows(a, b);
     const w = 28;
     console.log(`  ${'metric'.padEnd(w)} ${'baseline'.padStart(10)} ${'candidate'.padStart(10)} ${'Δ median'.padStart(12)} ${'base best'.padStart(10)} ${'cand best'.padStart(10)} ${'Δ best'.padStart(12)}`);
     for (const [name, av, bv, ab, bb, d] of rows) {
@@ -373,4 +388,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('BENCH FAILED:', e.stack || e); process.exit(1); });
 }
 
-module.exports = { pct, median, reduceRuns, parseArgs, sourceCommit };
+module.exports = { pct, median, reduceRuns, makeComparisonRows, parseArgs, sourceCommit };

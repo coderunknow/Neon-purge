@@ -1778,3 +1778,74 @@ identical bundle hashes. We therefore retain the first p95 result as a noisy,
 unreplicated warning, not as a proven runtime regression or an improvement.
 Across this follow-up, all arms had 0 frames >16.67 ms and 2.033 DOM operations
 per frame.
+
+## Fresh best-value capture — 30-pair profile follow-up replay (2026-12-13)
+
+Replayed the most recent valid A/B comparison so the retained JSON now records a
+per-run best for **every** measured sample metric, including RSS, heap-in-use,
+frame counts, and all distribution fields; the human-readable A/B table now shows
+those expanded metrics as well. Measurement runner: commit `272a66a`
+(full commit in Git history). This changes reporting only, not the game bundle or
+timing workload. Exact source bundles and unchanged comparison config:
+
+- Baseline: `45f252c5ef674e6ca97b6077c65e7205abfeb968`, SHA-256
+  `ec8346f17181a6bacecd20d47e797c33499bbebf3e808d81865778ca0960cd98`.
+- Candidate: `55c846f901f120a8fdd105b27212530980284a49`, SHA-256
+  `a93557acc40f8c0aa8d34851ff53a6e343efc91e5c9422f019aaee5b4d8dfbf4`.
+  The current `index.html` remains byte-identical to this measured candidate.
+- Both arms: 30 interleaved fresh-process pairs; 300 menu frames; 600 combat
+  frames; 15 cycles; 16 ms step; 60 warmup frames; Classic/Hard; unseeded timing
+  (`seed:null`); deterministic DOM probe seed `20261210`; Node v22.22.3; Intel
+  Xeon @ 2.60 GHz; 2 vCPU; 3.8 GB RAM; Linux 6.1.158+.
+- A/A: same candidate bundle in both arms, same 30-pair config. Reports:
+  `benchmarks/run-ab-55c846f-best-30.json` and
+  `benchmarks/run-ab-55c846f-best-30-stats.json`; same-bundle control in
+  `benchmarks/run-aa-55c846f-best-30.json` and its `-stats.json`.
+
+| Metric | Baseline median | Candidate median | Baseline best (min) | Candidate best (min) |
+|---|---:|---:|---:|---:|
+| Boot (ms) | 361.504 | 355.317 | 338.154 | 312.749 |
+| Menu mean (ms) | 0.074547 | 0.070927 | 0.066314 | 0.061591 |
+| Menu median (ms) | 0.068 | 0.067 | 0.065 | 0.061 |
+| Menu p95 (ms) | 0.115 | 0.112 | 0.104 | 0.092 |
+| Menu p99 (ms) | 0.187 | 0.165 | 0.139 | 0.134 |
+| Menu max (ms) | 0.384 | 1.367 | 0.177 | 0.159 |
+| Combat mean (ms) | 0.189251 | 0.184038 | 0.163770 | 0.136668 |
+| Combat median (ms) | 0.156 | 0.152 | 0.144 | 0.110 |
+| Combat p95 (ms) | 0.347 | 0.331 | 0.273 | 0.237 |
+| Combat p99 (ms) | 0.973 | 0.797 | 0.478 | 0.374 |
+| Combat max (ms) | 5.962 | 6.240 | 1.122 | 1.770 |
+| Cycle mean (ms) | 10.286 | 10.364 | 9.445 | 8.319 |
+| Cycle median (ms) | 9.652 | 10.037 | 9.150 | 7.927 |
+| Cycle max (ms) | 15.166 | 14.392 | 11.883 | 11.082 |
+| Death mean (ms) | 0.079 | 0.078 | 0.064 | 0.069 |
+| Death median (ms) | 0.115 | 0.115 | 0.105 | 0.102 |
+| Death max (ms) | 1.523 | 1.659 | 0.197 | 0.213 |
+| Heap growth (MB) | 4.611 | 4.478 | -10.612 | -8.653 |
+| Heap used (MB) | 61.777 | 61.621 | 50.625 | 51.264 |
+| RSS (MB) | 145.375 | 146.621 | 140.875 | 140.270 |
+| Combat frames >16.67 ms | 0 | 0 | 0 | 0 |
+| DOM ops/frame (exact) | 2.033 | 2.033 | 2.033 | 2.033 |
+| DOM `getElementById`/frame | 0 | 0 | 0 | 0 |
+| DOM `querySelector`/frame | 0 | 0 | 0 | 0 |
+| DOM `querySelectorAll`/frame | 0 | 0 | 0 | 0 |
+| DOM `classList`/frame | 1 | 1 | 1 | 1 |
+| DOM attribute ops/frame | 0 | 0 | 0 | 0 |
+| DOM style/text writes/frame | 1.033 | 1.033 | 1.033 | 1.033 |
+
+All A/B paired primary intervals include zero and sign tests are nonsignificant:
+boot Δ−2.717 ms (95% CI [−11.661,+11.365], p=0.8555); menu mean Δ−0.001 ms
+(CI [−0.005,+0.004], p=0.8555); combat mean Δ−0.009 ms (CI [−0.012,+0.010],
+p=0.3616); combat p95 Δ−0.008 ms (CI [−0.032,+0.012], p=0.8555); combat p99
+Δ−0.090 ms (CI [−0.301,+0.057], p=0.3616); cycles Δ−0.008 ms (CI
+[−0.374,+0.405], p=1.0000); heap growth Δ−0.781 MB (CI [−2.923,+2.440],
+p=0.3616). The median cycle and RSS values moved adversely; heap-used and heap-growth
+medians moved slightly lower. All are noisy, and no timing or memory improvement
+is claimed.
+
+The A/A report also shows a candidate-direction combat-p99 bootstrap CI excluding
+zero (paired median −0.171 ms, CI [−0.328,−0.025]) while its exact sign test is
+not significant (p=0.0987). Identical bundle hashes therefore still produce a
+nominal tail signal; treat it as a warning about small-sample variability, not
+performance evidence. A first A/A retry attempt ended before writing a report and
+was discarded entirely; only the complete saved 30-pair A/A record above is used.
