@@ -834,11 +834,18 @@ now recomputes every schema-2 paired analysis and compares the full result,
 including path, commits, and arm hashes. All 11 paired-stats files now match
 byte-for-byte. A regression fixture confirms a stale report path is rejected.
 
-`npm test` (157/157), `npm run ci`, `npm run audit` (0 vulnerabilities), and
-`git diff --check` passed locally after the reporting changes and again after
-edge-case test additions. The follow-up CodeRabbit request remains blocked by
-review quota; the earlier five actionable findings were fixed. The earlier bot
-run could not analyze assembled `index.html` (ast-grep timeout), so automated
-review coverage is limited to the source files it processed. Latest remote CI
-runs for the reporting update were still in progress at 05:56 UTC; browser E2E
-and Vercel status must be rechecked on the final pushed commit.
+`npm run ci`, `npm run audit` (0 vulnerabilities), and `git diff --check` passed
+locally after the reporting and artifact-check changes. Fifteen consecutive unit
+suite reruns then exposed a target-priority test flake: `spawnAt()` randomly marks
+ordinary grunt fixtures as elite, so the intended nearest elite was not always the
+only eligible priority target. The test now explicitly clears random elite flags
+on non-priority fixtures; 15 consecutive post-fix `npm test` runs passed. A push
+workflow at `d406eca` had one unit-suite failure at that assertion while the
+same-SHA PR run passed; GitHub's log endpoint returned EOF, but the failed test
+was reproduced locally and its cause fixed. Both push and PR CI runs for
+`2dcafd8` subsequently passed all checks and six Playwright projects; Vercel
+passed. That is the prior pushed tip, and the new deterministic-test fix still
+requires final remote CI/E2E verification. The refreshed CodeRabbit request was
+skipped due quota; the earlier five actionable findings remain resolved. The
+first review could not analyze assembled `index.html` (ast-grep timeout), so its
+coverage is limited to the source files it processed.

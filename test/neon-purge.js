@@ -5364,10 +5364,11 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     fc.run(win,100,16);
     const qa=win.__npQA,p=qa.getPlayer();
     qa.clearEnemiesForTest();
-    const grunt=qa.spawnEnemyForTest('grunt',p.x+80,p.y);
+    // spawnAt rolls elite status randomly; pin non-priority fixtures for deterministic eligibility.
+    const grunt=qa.spawnEnemyForTest('grunt',p.x+80,p.y);grunt.elite=false;
     const elite=qa.spawnEnemyForTest('grunt',p.x+180,p.y);elite.elite=true;
-    const miniboss=qa.spawnEnemyForTest('grunt',p.x+240,p.y);miniboss.type='miniboss';
-    const boss=qa.spawnEnemyForTest('grunt',p.x+300,p.y);boss.type='boss';
+    const miniboss=qa.spawnEnemyForTest('grunt',p.x+240,p.y);miniboss.elite=false;miniboss.type='miniboss';
+    const boss=qa.spawnEnemyForTest('grunt',p.x+300,p.y);boss.elite=false;boss.type='boss';
     assert(qa.setAutoTargetModeForTest('nearest'), 'QA can select a supported target mode');
     assert(qa.getAutoFireTargetForTest().x===grunt.x, 'nearest mode keeps the closest enemy');
     assert(qa.setAutoTargetModeForTest('elite'), 'elite mode is supported');
