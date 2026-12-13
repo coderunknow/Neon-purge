@@ -1441,6 +1441,10 @@ test('benchmark measurement completes and returns metrics', () => {
   assert(cliFailure.status!==0&&/BENCH FAILED: --baseline-commit requires a value/.test(cliFailure.stderr)&&!cliFailure.stderr.includes(' at '), 'CLI reports malformed arguments without a stack trace');
   const nonFiniteCliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--repeat','Infinity'],{cwd:REPO,encoding:'utf8'});
   assert(nonFiniteCliFailure.status!==0&&/BENCH FAILED: --repeat requires a positive integer/.test(nonFiniteCliFailure.stderr)&&!nonFiniteCliFailure.stderr.includes(' at '), 'CLI rejects non-finite run counts cleanly before starting measurements');
+  for (const [args, message] of [[['--repeat','Infinity'],'--repeat requires a positive safe integer'],[['--repeat','0'],'--repeat requires a positive safe integer'],[['--typo'],'unknown option: --typo']]) {
+    const gateFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench-gate.js'),...args],{cwd:REPO,encoding:'utf8',timeout:5000});
+    assert(gateFailure.status!==0&&!gateFailure.error&&gateFailure.stderr.includes('BENCH GATE: '+message), `bench gate rejects ${args.join(' ')} before running measurements`);
+  }
   const head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], {cwd:REPO, encoding:'utf8'}).trim();
   const headBundle=require('child_process').execFileSync('git', ['show', 'HEAD:index.html'], {cwd:REPO});
   const headHash=require('crypto').createHash('sha256').update(headBundle).digest('hex');
