@@ -821,10 +821,19 @@ Playwright priority-setting test now covers desktop hotkeys and the touch settin
 path rather than skipping the entire feature test on mobile projects. Benchmark
 reports now retain per-run RSS and best values across every measured lower-is-better
 metric (plus per-run distributions) rather than omitting bests for memory and
-frame-count measures. After these edits, `npm run ci`, `npm run audit` (0 vulnerabilities),
-and `git diff --check` passed locally. On the latest pushed tip `a389636`,
-remote lint/unit and Vercel checks passed; six Playwright jobs were pending at
-05:20 UTC. A follow-up CodeRabbit request was made but the service check was
-skipped due review quota; the earlier review's five findings were addressed.
-That earlier run could not analyze assembled `index.html` (ast-grep timeout),
-so automated review coverage is limited to its five source findings.
+frame-count measures. On 2026-12-13, benchmark reduction was extended to preserve per-run summaries
+and minimum values for every lower-is-better sample (including heap-in-use, RSS,
+frame counts, death-screen timing when present, and all menu/combat/cycle
+quantiles). The comparison CLI now lists those fields explicitly. Regression
+tests check multi-run minima, absent/non-finite samples, and null handling. A
+fresh 30-pair A/B and same-bundle A/A replay uses byte-verified bundles and the
+unchanged config documented in `BENCHMARK.md`; no performance claim is made.
+
+`npm test` (157/157), `npm run ci`, `npm run audit` (0 vulnerabilities), and
+`git diff --check` passed locally after the reporting changes and again after
+edge-case test additions. The follow-up CodeRabbit request remains blocked by
+review quota; the earlier five actionable findings were fixed. The earlier bot
+run could not analyze assembled `index.html` (ast-grep timeout), so automated
+review coverage is limited to the source files it processed. Latest remote CI
+runs for the reporting update were still in progress at 05:56 UTC; browser E2E
+and Vercel status must be rechecked on the final pushed commit.
