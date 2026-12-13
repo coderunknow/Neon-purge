@@ -88,7 +88,10 @@ function median(values) {
 /** Reduce one target's per-repetition child results. */
 function reduceRuns(runs) {
   const pick = (fn) => median(runs.map(fn));
-  const best = (fn) => Math.min(...runs.map(fn).filter(Number.isFinite));
+  const best = (fn) => {
+    const values = runs.map(fn).filter(Number.isFinite);
+    return values.length ? Math.min(...values) : null;
+  };
   const reduced = {
     runs: runs.length,
     bootMs: pick((r) => r.bootMs),
@@ -106,12 +109,14 @@ function reduceRuns(runs) {
   // lower-is-better metrics. It is reported next to the median, never instead.
   reduced.best = {
     bootMs: best((r) => r.bootMs),
-    menuMean: best((r) => r.menu.mean),
-    combatMean: best((r) => r.combat.mean),
-    combatP95: best((r) => r.combat.p95),
-    combatP99: best((r) => r.combat.p99),
-    cyclesMean: best((r) => r.cycles.mean),
-    heapGrowthMB: best((r) => r.heapGrowthMB),
+    menuMean: best((r) => r.menu.mean), menuMedian: best((r) => r.menu.med),
+    menuP95: best((r) => r.menu.p95), menuP99: best((r) => r.menu.p99), menuMax: best((r) => r.menu.max),
+    combatMean: best((r) => r.combat.mean), combatMedian: best((r) => r.combat.med),
+    combatP95: best((r) => r.combat.p95), combatP99: best((r) => r.combat.p99), combatMax: best((r) => r.combat.max),
+    cyclesMean: best((r) => r.cycles.mean), cyclesMedian: best((r) => r.cycles.med), cyclesMax: best((r) => r.cycles.max),
+    deathMean: best((r) => r.death && r.death.mean), deathMedian: best((r) => r.death && r.death.med), deathMax: best((r) => r.death && r.death.max),
+    heapGrowthMB: best((r) => r.heapGrowthMB), heapUsedMB: best((r) => r.heapUsedMB), rssMB: best((r) => r.rssMB),
+    combatOver16: best((r) => r.combatOver16 || 0),
   };
   if (runs[0].counts) reduced.counts = runs[0].counts;
   // Per-repetition values, so the record supports a paired sign test (and a re-analysis
@@ -120,8 +125,11 @@ function reduceRuns(runs) {
   // reading that survives this machine's noise floor.
   reduced.perRun = runs.map((r) => ({
     bootMs: r.bootMs,
-    menuMean: r.menu.mean, combatMean: r.combat.mean, combatP95: r.combat.p95, combatP99: r.combat.p99,
-    cyclesMean: r.cycles.mean, heapGrowthMB: r.heapGrowthMB, heapUsedMB: r.heapUsedMB,
+    menuMean: r.menu.mean, menuMedian: r.menu.med, menuP95: r.menu.p95, menuP99: r.menu.p99, menuMax: r.menu.max,
+    combatMean: r.combat.mean, combatMedian: r.combat.med, combatP95: r.combat.p95, combatP99: r.combat.p99, combatMax: r.combat.max,
+    cyclesMean: r.cycles.mean, cyclesMedian: r.cycles.med, cyclesMax: r.cycles.max,
+    deathMean: r.death ? r.death.mean : null, deathMedian: r.death ? r.death.med : null, deathMax: r.death ? r.death.max : null,
+    heapGrowthMB: r.heapGrowthMB, heapUsedMB: r.heapUsedMB, rssMB: r.rssMB,
     combatOver16: r.combatOver16 || 0,
   }));
   reduced.spread = {
@@ -308,7 +316,9 @@ async function main() {
   if (args.domChurn) {
     // Deterministic counters: one pass per target (no timing noise to repeat away).
     abs.forEach((p, i) => {
-      report.results[labels[i]].domChurnPerFrame = measureDomChurn(loadBundle(p), {}).perFrame;
+      const result = report.results[labels[i]];
+      result.domChurnPerFrame = measureDomChurn(loadBundle(p), {}).perFrame;
+      result.best.domChurnPerFrame = result.domChurnPerFrame;
     });
   }
   for (const label of labels) {

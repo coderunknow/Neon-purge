@@ -818,8 +818,10 @@ submerged elites being excluded, nearest fallback when no preferred target is
 alive, pins the priority selector to exactly one `gridQuery` call via its
 AST, and verifies hotkey wraparound plus repeat-safe auto-fire toggling. The
 Playwright priority-setting test now covers desktop hotkeys and the touch settings
-path rather than skipping the entire feature test on mobile projects. A one-repetition smoke benchmark confirmed generated schema 2 metadata and
-paired stats. After these edits, `npm run ci`, `npm run audit` (0 vulnerabilities),
+path rather than skipping the entire feature test on mobile projects. Benchmark
+reports now retain per-run RSS and best values across every measured lower-is-better
+metric (plus per-run distributions) rather than omitting bests for memory and
+frame-count measures. After these edits, `npm run ci`, `npm run audit` (0 vulnerabilities),
 and `git diff --check` passed locally. On the latest pushed tip `a389636`,
 remote lint/unit and Vercel checks passed; six Playwright jobs were pending at
 05:20 UTC. A follow-up CodeRabbit request was made but the service check was

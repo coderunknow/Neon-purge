@@ -823,8 +823,8 @@ a headed baseline on the target hardware are available.
 - **Interleaved**: baseline and candidate alternate (A,B,A,B…), so drift hits both equally.
 - **Fresh child process per repetition**: no JIT, GC or rAF state carried over.
 - Each repetition: boot; 300 menu frames; 600 Hard Classic combat frames (16 ms steps); 15 run-start samples (start clicks plus 80 simulated frames, including early playing frames after the 1.2 s transition; return-to-menu/stop time is excluded; heap is sampled after 40 additional frames).
-- Reported per metric: **median** across repetitions (primary). **Best-of-run** = minimum, reported for boot, menu mean, combat mean/p95/p99, cycle mean and heap growth. Combat frames over 16 ms, RSS, heap in use and DOM churn have **median only** (no minimum is reported for them). Best values never replace the median.
-- Deterministic DOM-op counters are read once per target (no timing noise).
+- Reported per metric: **median** across repetitions (primary). **Best-of-run** is retained for every lower-is-better sample metric (minimum across repetitions): boot, all menu/combat distribution fields, cycle distributions, death-screen fields when measured, heap growth/use, RSS, and frames over 16 ms. Higher-is-better metrics use the maximum. Best values never replace the median. Each run's full measured distribution summary is stored in `perRun`; legacy reports predating per-run RSS retain only the RSS median and cannot retroactively supply an RSS minimum.
+- Deterministic DOM-op counters are read once per target (no timing noise); their best value is the exact same observed count.
 - The JSON records provenance schema 2, config, environment (CPU, cores, Node) and the SHA-256 of each target. A commit is reported only when the measured HTML exactly matches that commit's `index.html`; external targets without an explicit matching `--commit`/`--baseline-commit` remain unspecified. Older records without `baselineCommit` treat their legacy `commit` field as baseline provenance, not candidate provenance.
 
 ## Current behavioural-gate baseline (frozen before this task)
