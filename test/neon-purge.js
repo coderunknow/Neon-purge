@@ -5390,6 +5390,8 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     assert(qa.setAutoTargetModeForTest('boss'), 'boss mode remains selectable with an inactive boss');
     assert(qa.getAutoFireTargetForTest().x===fallback.x, 'zero-HP bosses are excluded from preferred and fallback targeting');
     const submergedElite=qa.spawnEnemyForTest('grunt',p.x+20,p.y);submergedElite.elite=true;submergedElite.dive=true;submergedElite.under=true;
+    assert(qa.setAutoTargetModeForTest('nearest'), 'nearest mode remains selectable with a submerged enemy');
+    assert(qa.getAutoFireTargetForTest().x===fallback.x, 'nearest mode excludes an indexed submerged Mole-shaped enemy');
     assert(qa.setAutoTargetModeForTest('elite'), 'elite mode remains selectable with a submerged elite');
     assert(qa.getAutoFireTargetForTest().x===fallback.x, 'submerged elites are excluded from preferred and fallback targeting');
     const {ast:collisionAst}=parseModule('11-collision-update.js');

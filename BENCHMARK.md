@@ -1883,8 +1883,11 @@ p=0.0428); this isolated nominal result is not attributed to the Mole predicate.
 The same-bundle A/A boot delta was −2.920 ms (CI [−9.786,+3.152], p=0.3616),
 showing material run noise. All other paired primary A/B metrics were within
 noise (menu mean p=0.3616; combat mean p=1.0000; p95 p=0.8555; p99 p=0.8555;
-cycle mean p=0.5847; heap growth p=0.3616). A/A also showed broad variation,
-including a p99 CI excluding zero while its sign test was nonsignificant. Every
-arm had zero frames over 16.67 ms and exactly 2.033 DOM operations/frame. No
-performance improvement is claimed; the isolated boot signal and all adverse
-median movements remain in the saved raw reports.
+cycle mean p=0.5847; heap growth p=0.3616). In this A/A, the p99 paired median
+was −0.030 ms (CI [−0.173,+0.057], p=0.3616), also within noise. The earlier
+same-bundle p99 CI-exclusion warning belongs to the separate replay immediately
+above, not this control. Raw A/B medians for combat p95/p99 and heap growth/use/RSS
+moved adversely; per-run noise and A/A make these exploratory only. Every arm had
+zero frames over 16.67 ms and exactly 2.033 DOM operations/frame. No performance
+improvement is claimed; the isolated boot signal and adverse median movements stay
+visible in the saved reports.
