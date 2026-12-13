@@ -30,13 +30,13 @@ function startSmoothPushOut(){
   burst(player.x,player.y,'#1fb6c9',10,4,18);ring(player.x,player.y,'#1fb6c9',6,28,12);
 }
 function playerInWall(){return !!wallContainingPoint(player.x,player.y);}
-function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius,__npNearestEnemyNeighbors);for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.dive.under))continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}nearby.length=0;return best;}
+function nearestEnemy(x,y,exclude,radius=NEAREST_ENEMY_RADIUS){let best=null,bd=radius*radius;const nearby=gridQuery(x,y,radius,__npNearestEnemyNeighbors);for(const e of nearby){if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;if(exclude&&exclude.has&&exclude.has(e))continue;if(exclude&&exclude.includes&&exclude.includes(e))continue;const d=dist2(x,y,e.x,e.y);if(d<bd){bd=d;best=e;}}nearby.length=0;return best;}
 function autoFireTarget(x,y){
   if(autoTargetMode==='nearest')return nearestEnemy(x,y,null);
   let best=null,nearest=null,bd=NEAREST_ENEMY_RADIUS*NEAREST_ENEMY_RADIUS,nd=bd;
   const nearby=gridQuery(x,y,NEAREST_ENEMY_RADIUS,__npAutoTargetNeighbors);
   for(const e of nearby){
-    if(!e||e.dead||e.hp<=0||(e.dive&&e.dive.under))continue;
+    if(!e||e.dead||e.hp<=0||(e.dive&&e.under))continue;
     const d=dist2(x,y,e.x,e.y);
     if(d<nd){nd=d;nearest=e;}
     const eligible=autoTargetMode==='boss'?e.type==='boss':(e.type!=='boss'&&(e.elite||e.type==='miniboss'));

@@ -834,19 +834,32 @@ now recomputes every schema-2 paired analysis and compares the full result,
 including path, commits, and arm hashes. All 11 paired-stats files now match
 byte-for-byte. A regression fixture confirms a stale report path is rejected.
 
-`npm run ci`, `npm run audit` (0 vulnerabilities), and `git diff --check` passed
-locally after the reporting and artifact-check changes. Fifteen consecutive unit
-suite reruns then exposed a target-priority test flake: `spawnAt()` randomly marks
-ordinary grunt fixtures as elite, so the intended nearest elite was not always the
-only eligible priority target. The test now forces `Math.random()=0` to reproduce spawnAt's random elite
-promotion, asserts the promotion occurred, then clears the non-priority fixture;
-15 consecutive suite runs passed after the initial fix and five more passed with
-the explicit reproducer. A push workflow at `d406eca` had one unit-suite failure
-at that assertion while the same-SHA PR run passed; GitHub's log endpoint returned
-EOF, but the failed test was reproduced locally and its cause fixed. Both push and PR CI runs for
-`2dcafd8` subsequently passed all checks and six Playwright projects; Vercel
-passed. That is the prior pushed tip, and the new deterministic-test fix still
-requires final remote CI/E2E verification. The refreshed CodeRabbit request was
-skipped due quota; the earlier five actionable findings remain resolved. The
-first review could not analyze assembled `index.html` (ast-grep timeout), so its
-coverage is limited to the source files it processed.
+Stress testing found a second intermittent test issue: the boss-bar width assertion
+advanced the full game for five frames after changing HP, so unrelated gameplay
+updates could produce additional valid width changes. It now calls the actual
+`refreshBossBar()` through a QA-only hook repeatedly and asserts one write for one
+rounded HP change. The grid-order regression also relied on wall-processed spawn
+coordinates landing in different spatial rows; fixtures now set exact positions
+in distinct rows and explicitly rebuild the grid before checking cell-major order.
+
+A source audit of those regressions found a gameplay bug: submerged Moles are
+represented as `dive: true` plus sibling `under: true`, not `dive.under`. The
+nearest and priority selectors now check the shipped representation. Regression
+coverage starts with an indexed grunt, mutates it to the real Mole field shape,
+and verifies a submerged elite is ignored (so grid exclusion cannot mask the
+selector filter). The auto-target fixture now forces a random elite promotion,
+asserts it happened, and clears the flag for deterministic role coverage. Fifteen
+consecutive suites passed after the first flake fix, five more with the forced
+reproducer, and ten full-suite reruns passed after all current fixes. Local
+`npm run ci`, `npm run audit` (0 vulnerabilities), and `git diff --check` also
+passed before the final push.
+
+A push workflow at `d406eca` had one unit-suite failure at the random elite
+test while the same-SHA PR run passed; the GitHub log endpoint returned EOF,
+but the failure was reproduced locally and fixed. Both push and PR CI runs for
+`2dcafd8` subsequently passed all six Playwright projects, the full quality job,
+and Vercel. The Mole-selector fix and test-hardening changes are newer than that
+green run and still require final remote verification. The refreshed CodeRabbit
+request was skipped due quota; the earlier five actionable findings remain
+resolved. The first review could not analyze assembled `index.html`
+(ast-grep timeout), so its coverage is limited to the source files it processed.

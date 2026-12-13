@@ -4016,12 +4016,14 @@ test('gridQuery index writes keep contents, order and length exact', () => {
   desktopStartRun(win, doc);
   const qa = win.__npQA;
   const p = qa.getPlayer();
-  // Three enemies in one cell, three in another, so several cells contribute and
-  // the concatenation order is observable.
+  qa.clearEnemiesForTest();
+  // Put two groups in known, distinct rows so cell-major traversal is observable.
   const made = [];
-  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 40 + i * 8, p.y + 40));
-  for (let i = 0; i < 3; i++) made.push(qa.spawnEnemyForTest('grunt', p.x + 300 + i * 8, p.y + 300));
+  for (let i = 0; i < 6; i++) made.push(qa.spawnEnemyForTest('grunt', p.x, p.y));
   made.forEach((e, i) => { assert(e, 'enemy ' + i + ' spawned'); });
+  for(let i=0;i<3;i++){made[i].x=p.x-500+i*8;made[i].y=p.y-500;}
+  for(let i=3;i<6;i++){made[i].x=p.x+500+(i-3)*8;made[i].y=p.y+500;}
+  qa.rebuildEnemyGridForTest();
   const got = qa.gridQueryNoOut(p.x, p.y, 900);
   // The live list also holds whatever the run spawned naturally, so the probe reads the
   // SEQUENCE of its own six enemies rather than assuming the query contains only them.
@@ -4911,11 +4913,12 @@ test('boss bar width writes are change-guarded', () => {
   }));
   try {
     boss.hp = boss.maxHp; // steady boss: the rendered value never changes
-    fc.run(win, 10, 16);
-    assert(writes === 0, 'a steady boss costs zero width writes over 10 frames, got ' + writes);
+    for(let i=0;i<10;i++)assert(qa.refreshBossBarForTest(boss), 'the real boss-bar updater is available to the test');
+    assert(writes === 0, 'a steady boss costs zero width writes across repeated refreshes, got ' + writes);
     boss.hp = boss.maxHp / 2;
-    fc.run(win, 5, 16);
-    assert(writes === 1, 'a real HP change writes the width exactly once, got ' + writes);
+    assert(qa.refreshBossBarForTest(boss), 'the real boss-bar updater handles the HP change');
+    for(let i=0;i<5;i++)qa.refreshBossBarForTest(boss);
+    assert(writes === 1, 'one real HP change writes the width exactly once, got ' + writes);
   } finally {
     Object.defineProperty(proto, 'width', desc);
     win.close();
@@ -5386,7 +5389,7 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     const hpZeroBoss=qa.spawnEnemyForTest('grunt',p.x+30,p.y);hpZeroBoss.type='boss';hpZeroBoss.hp=0;
     assert(qa.setAutoTargetModeForTest('boss'), 'boss mode remains selectable with an inactive boss');
     assert(qa.getAutoFireTargetForTest().x===fallback.x, 'zero-HP bosses are excluded from preferred and fallback targeting');
-    const submergedElite=qa.spawnEnemyForTest('grunt',p.x+20,p.y);submergedElite.elite=true;submergedElite.dive={under:true};
+    const submergedElite=qa.spawnEnemyForTest('grunt',p.x+20,p.y);submergedElite.elite=true;submergedElite.dive=true;submergedElite.under=true;
     assert(qa.setAutoTargetModeForTest('elite'), 'elite mode remains selectable with a submerged elite');
     assert(qa.getAutoFireTargetForTest().x===fallback.x, 'submerged elites are excluded from preferred and fallback targeting');
     const {ast:collisionAst}=parseModule('11-collision-update.js');
