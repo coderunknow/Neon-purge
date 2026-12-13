@@ -11,12 +11,16 @@
 'use strict';
 const H = require('./lib/harness');
 
-const [pathA, pathB, repsArg] = process.argv.slice(2);
-if (!pathA || !pathB) {
+const [pathA, pathB, repsArg, ...extraArgs] = process.argv.slice(2);
+if (!pathA || !pathB || extraArgs.length) {
   console.error('usage: node scripts/bench-boot.js <baseline.html> <candidate.html> [reps=10]');
   process.exit(2);
 }
-const reps = Math.max(1, Number(repsArg) || 10);
+const reps = repsArg === undefined ? 10 : Number(repsArg);
+if (!Number.isSafeInteger(reps) || reps < 1) {
+  console.error('BENCH BOOT: reps must be a positive safe integer');
+  process.exit(2);
+}
 const bundles = { A: H.loadBundle(pathA), B: H.loadBundle(pathB) };
 const times = { A: [], B: [] };
 

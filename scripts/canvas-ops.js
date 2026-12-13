@@ -52,13 +52,22 @@ function parseArgs(argv) {
   const args = { update: false, print: false, json: null, target: null, commit: null };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
+    const next = (allowNegative = false) => {
+      const value = argv[i + 1];
+      if (!value || (value.startsWith('-') && (!allowNegative || !Number.isFinite(Number(value))))) throw new Error(`${a} requires a value`);
+      i++;
+      return value;
+    };
     if (a === '--update') args.update = true;
     else if (a === '--print') args.print = true;
-    else if (a === '--json') args.json = argv[++i];
-    else if (a === '--commit') args.commit = argv[++i];
-    else if (a === '--seed') args.seed = Number(argv[++i]);
-    else if (a === '--help' || a === '-h') args.help = true;
-    else if (!a.startsWith('-')) args.target = a;
+    else if (a === '--json') args.json = next();
+    else if (a === '--commit') args.commit = next();
+    else if (a === '--seed') {
+      args.seed = Number(next(true));
+      if (!Number.isSafeInteger(args.seed)) throw new Error('--seed requires a safe integer');
+    } else if (a === '--help' || a === '-h') args.help = true;
+    else if (!a.startsWith('-') && !args.target) args.target = a;
+    else throw new Error(`unknown option or unexpected argument: ${a}`);
   }
   return args;
 }
@@ -119,7 +128,9 @@ function recordOf(target, metrics, allocations) {
 let lastDetail = { menu: null, combat: null };
 
 function main() {
-  const args = parseArgs(process.argv);
+  let args;
+  try { args = parseArgs(process.argv); }
+  catch (error) { console.error('CANVAS OPS:', error.message); return 2; }
   if (args.help) {
     console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 23).map((l) => l.replace(/^\/\* ?|^ *\* ?| \*\/$/, '')).join('\n'));
     return 0;

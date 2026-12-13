@@ -1445,6 +1445,14 @@ test('benchmark measurement completes and returns metrics', () => {
     const gateFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench-gate.js'),...args],{cwd:REPO,encoding:'utf8',timeout:5000});
     assert(gateFailure.status!==0&&!gateFailure.error&&gateFailure.stderr.includes('BENCH GATE: '+message), `bench gate rejects ${args.join(' ')} before running measurements`);
   }
+  for (const [args, message] of [[['--json'],'--json requires a value'],[['--seed','Infinity'],'--seed requires a safe integer'],[['--typo'],'unknown option or unexpected argument: --typo']]) {
+    const canvasFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','canvas-ops.js'),...args],{cwd:REPO,encoding:'utf8',timeout:5000});
+    assert(canvasFailure.status===2&&!canvasFailure.error&&canvasFailure.stderr.includes('CANVAS OPS: '+message), `canvas-ops rejects ${args.join(' ')} before measurement`);
+  }
+  const negativeCanvasSeed=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','canvas-ops.js'),'--seed','-42','--help'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(negativeCanvasSeed.status===0&&negativeCanvasSeed.stdout.includes('canvas'), 'canvas probe keeps supporting finite negative seeds');
+  const bootFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench-boot.js'),'index.html','index.html','Infinity'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(bootFailure.status===2&&!bootFailure.error&&/BENCH BOOT: reps must be a positive safe integer/.test(bootFailure.stderr), 'boot benchmark rejects non-finite reps before entering its loop');
   const head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], {cwd:REPO, encoding:'utf8'}).trim();
   const headBundle=require('child_process').execFileSync('git', ['show', 'HEAD:index.html'], {cwd:REPO});
   const headHash=require('crypto').createHash('sha256').update(headBundle).digest('hex');
