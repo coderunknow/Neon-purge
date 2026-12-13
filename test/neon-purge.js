@@ -1453,6 +1453,10 @@ test('benchmark measurement completes and returns metrics', () => {
   assert(negativeCanvasSeed.status===0&&negativeCanvasSeed.stdout.includes('canvas'), 'canvas probe keeps supporting finite negative seeds');
   const bootFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench-boot.js'),'index.html','index.html','Infinity'],{cwd:REPO,encoding:'utf8',timeout:5000});
   assert(bootFailure.status===2&&!bootFailure.error&&/BENCH BOOT: reps must be a positive safe integer/.test(bootFailure.stderr), 'boot benchmark rejects non-finite reps before entering its loop');
+  const statsMissingOutput=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','browser-bench-stats.js'),'--json'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(statsMissingOutput.status!==0&&statsMissingOutput.stderr.includes('--json requires an output path'), 'paired browser stats reject an omitted output path');
+  const statsUnknownOption=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','browser-bench-stats.js'),'--typo'],{cwd:REPO,encoding:'utf8',timeout:5000});
+  assert(statsUnknownOption.status!==0&&statsUnknownOption.stderr.includes('unknown option or unexpected argument: --typo'), 'paired browser stats reject unknown flags');
   const head = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], {cwd:REPO, encoding:'utf8'}).trim();
   const headBundle=require('child_process').execFileSync('git', ['show', 'HEAD:index.html'], {cwd:REPO});
   const headHash=require('crypto').createHash('sha256').update(headBundle).digest('hex');
