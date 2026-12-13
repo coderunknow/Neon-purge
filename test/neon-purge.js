@@ -1434,6 +1434,9 @@ test('benchmark measurement completes and returns metrics', () => {
     try { parseArgs(['node','scripts/bench.js','--seed',value]); } catch (error) { rejected=/--seed requires a safe integer/.test(error.message); }
     assert(rejected, `--seed rejects non-integer or non-finite values (${value})`);
   }
+  let rejectedUnknownOption=false;
+  try { parseArgs(['node','scripts/bench.js','--repet','30']); } catch (error) { rejectedUnknownOption=/unknown option.*--repet/.test(error.message); }
+  assert(rejectedUnknownOption, 'unknown options are rejected instead of silently running defaults');
   const cliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--baseline-commit','--json','/tmp/should-not-exist.json'],{cwd:REPO,encoding:'utf8'});
   assert(cliFailure.status!==0&&/BENCH FAILED: --baseline-commit requires a value/.test(cliFailure.stderr)&&!cliFailure.stderr.includes(' at '), 'CLI reports malformed arguments without a stack trace');
   const nonFiniteCliFailure=require('child_process').spawnSync(process.execPath,[path.join(REPO,'scripts','bench.js'),'--repeat','Infinity'],{cwd:REPO,encoding:'utf8'});

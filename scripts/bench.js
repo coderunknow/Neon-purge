@@ -58,7 +58,9 @@ function parseArgs(argv) {
     else if (a === '--combat-frames') args.combatFrames = positiveInteger(next(true));
     else if (a === '--cycles') args.cycles = positiveInteger(next(true));
     else if (a === '--help' || a === '-h') args.help = true;
+    else if (a === '--child-measure') next();
     else if (!a.startsWith('-') && !args.target) args.target = a;
+    else throw new Error(`unknown option or unexpected argument: ${a}`);
   }
   return args;
 }
