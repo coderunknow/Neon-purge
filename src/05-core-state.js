@@ -285,6 +285,8 @@ function __npAchievementProgress(a){
   return{current:Math.max(0,Math.min(target,current)),target};
 }
 let __npAchievementLockedOnly=false;
+function __npToggleAchievementGallery(){const panel=document.getElementById('achievementPanel');if(panel)panel.classList.toggle('collapsed');renderAchievementGallery();}
+function __npToggleAchievementLockedOnly(){__npAchievementLockedOnly=!__npAchievementLockedOnly;renderAchievementGallery();}
 function renderAchievementGallery(){
   const panel=document.getElementById('achievementPanel'),body=document.getElementById('achievementBody');
   const title=document.getElementById('achievementTitle'),toggle=document.getElementById('achievementToggle');
@@ -299,8 +301,8 @@ function renderAchievementGallery(){
   filter.textContent=TT(__npAchievementLockedOnly?'SHOW ALL':'LOCKED ONLY');
   filter.setAttribute('aria-label',TT(__npAchievementLockedOnly?'Show all achievements':'Show locked achievements only'));
   filter.setAttribute('aria-pressed',__npAchievementLockedOnly?'true':'false');
-  toggle.onclick=()=>{panel.classList.toggle('collapsed');renderAchievementGallery();};
-  filter.onclick=()=>{__npAchievementLockedOnly=!__npAchievementLockedOnly;renderAchievementGallery();};
+  toggle.onclick=__npToggleAchievementGallery;
+  filter.onclick=__npToggleAchievementLockedOnly;
   if(collapsed)return;
   const visible=__npAchievementLockedOnly?ACHIEVE_LIST.filter(a=>achievements[a.id]!==true):ACHIEVE_LIST;
   const progressValues=visible.map(__npAchievementProgress);

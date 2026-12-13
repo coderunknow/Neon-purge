@@ -3,9 +3,15 @@
 // cast fires the rail beam). The shared pool rotates per query and can wrap onto
 // a buffer such a loop is still iterating, so these sites pass their own array.
 const __npBlastNeighbors=[],__npSwordReachNeighbors=[],__npNovaNeighbors=[],__npSwordArcNeighbors=[],__npFreezeNeighbors=[];
-function __npAvailableWeapons(p){const ids=['gun','sword'];if(p&&p.rocketUnlocked)ids.push('rocket');if(p&&p.railUnlocked)ids.push('rail');return ids;}
+const __NP_WEAPON_SETS=Object.freeze({
+  starter:Object.freeze(['gun','sword']),rocket:Object.freeze(['gun','sword','rocket']),
+  rail:Object.freeze(['gun','sword','rail']),all:Object.freeze(['gun','sword','rocket','rail']),
+});
+function __npAvailableWeapons(p){const rocket=!!(p&&p.rocketUnlocked),rail=!!(p&&p.railUnlocked);return rocket?(rail?__NP_WEAPON_SETS.all:__NP_WEAPON_SETS.rocket):(rail?__NP_WEAPON_SETS.rail:__NP_WEAPON_SETS.starter);}
 function __npSanitizeWeaponsUsed(raw,p){
-  const allowed=__npAvailableWeapons(p),entries=raw instanceof Set||Array.isArray(raw)?raw:[],used=new Set(['gun']);
+  const allowed=__npAvailableWeapons(p);
+  if(raw instanceof Set&&raw.has('gun')&&raw.size<=allowed.length){let valid=true;for(const id of raw)if(!allowed.includes(id)){valid=false;break;}if(valid)return raw;}
+  const entries=Array.isArray(raw)?raw:[],used=new Set(['gun']);
   for(const id of entries)if(allowed.includes(id))used.add(id);
   return used;
 }
