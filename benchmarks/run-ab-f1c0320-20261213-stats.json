@@ -1,0 +1,145 @@
+{
+  "provenanceSchema": 2,
+  "file": "benchmarks/run-ab-f1c0320-20261213.json",
+  "pairs": 30,
+  "seed": 20261213,
+  "baselineCommit": "f1c0320523f60426b20b054ade7c8aad5f49aeed",
+  "candidateCommit": null,
+  "baselineSha256": "a982f006a1e9037c816399b04791d57bfcdb7caa87663f1ae350689b6a9cb1f9",
+  "candidateSha256": "e4ef6d1af89d2ef698fca7a8fbc7aec809d09ad1cc77f7778286e321e2209e43",
+  "metrics": {
+    "boot (ms)": {
+      "key": "bootMs",
+      "lowerIsBetter": true,
+      "baselineMedian": 392.430366,
+      "candidateMedian": 409.738653,
+      "deltaPct": 4.410537129534978,
+      "medianPairedDiff": 14.868747500000012,
+      "ci95": [
+        7.519158500000003,
+        35.84405699999999
+      ],
+      "candidateBetterIn": 8,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.016124801710247993,
+      "significant": true,
+      "ciExcludesZero": true,
+      "verdict": "worse (REGRESSED)"
+    },
+    "menu mean (ms)": {
+      "key": "menuMean",
+      "lowerIsBetter": true,
+      "baselineMedian": 0.08141512333333334,
+      "candidateMedian": 0.0880513583333333,
+      "deltaPct": 8.151108452946266,
+      "medianPairedDiff": 0.006672850000000001,
+      "ci95": [
+        -0.0010623599999999775,
+        0.012432963333333283
+      ],
+      "candidateBetterIn": 10,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.09873714670538902,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "combat mean (ms)": {
+      "key": "combatMean",
+      "lowerIsBetter": true,
+      "baselineMedian": 0.22552714000000004,
+      "candidateMedian": 0.21627239916666646,
+      "deltaPct": -4.103604042215752,
+      "medianPairedDiff": -0.00631082999999992,
+      "ci95": [
+        -0.022552575833333394,
+        0.007254304166666642
+      ],
+      "candidateBetterIn": 18,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.361594608053565,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "combat p95 (ms)": {
+      "key": "combatP95",
+      "lowerIsBetter": true,
+      "baselineMedian": 0.392652,
+      "candidateMedian": 0.3836275,
+      "deltaPct": -2.2983456088342837,
+      "medianPairedDiff": 0.0017690000000000206,
+      "ci95": [
+        -0.031029,
+        0.017067
+      ],
+      "candidateBetterIn": 14,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.855535551905632,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "combat p99 (ms)": {
+      "key": "combatP99",
+      "lowerIsBetter": true,
+      "baselineMedian": 1.289114,
+      "candidateMedian": 1.0903705000000001,
+      "deltaPct": -15.417061640785837,
+      "medianPairedDiff": -0.16152,
+      "ci95": [
+        -0.4021904999999999,
+        -0.05605049999999989
+      ],
+      "candidateBetterIn": 22,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.016124801710247993,
+      "significant": true,
+      "ciExcludesZero": true,
+      "verdict": "better (IMPROVED)"
+    },
+    "cycle mean (ms)": {
+      "key": "cyclesMean",
+      "lowerIsBetter": true,
+      "baselineMedian": 11.886230466666667,
+      "candidateMedian": 12.155673700000001,
+      "deltaPct": 2.2668518340524453,
+      "medianPairedDiff": 0.22961746666666638,
+      "ci95": [
+        -0.12210880000000124,
+        0.8322100333333315
+      ],
+      "candidateBetterIn": 13,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.584664711728692,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "heap growth (MB)": {
+      "key": "heapGrowthMB",
+      "lowerIsBetter": true,
+      "baselineMedian": 4.871849060058594,
+      "candidateMedian": 4.688270568847656,
+      "deltaPct": -3.7681481701883763,
+      "medianPairedDiff": -0.16855621337890625,
+      "ci95": [
+        -0.335540771484375,
+        0.148345947265625
+      ],
+      "candidateBetterIn": 17,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.584664711728692,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    }
+  }
+}

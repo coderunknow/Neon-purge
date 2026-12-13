@@ -1,0 +1,145 @@
+{
+  "provenanceSchema": 2,
+  "file": "benchmarks/run-ab2-6f4095e-v1.2.0-daily-contracts-20261213.json",
+  "pairs": 30,
+  "seed": 20261213,
+  "baselineCommit": "6f4095e2d5e35adaa5ecee2599f26e0f02862632",
+  "candidateCommit": "4405db64f3681e3ac1fb67859d9833c4891c8edf",
+  "baselineSha256": "7391c6644ed63c2d8ea381ade24be6fae16d76215eae1bc348892d5884f3b6fb",
+  "candidateSha256": "85daf9402b53b728a3fcaa3705c5f59f11914ca0677e8eb104dda3da3fd7b545",
+  "metrics": {
+    "boot (ms)": {
+      "key": "bootMs",
+      "lowerIsBetter": true,
+      "baselineMedian": 394.3025755,
+      "candidateMedian": 415.597866,
+      "deltaPct": 5.400748517302044,
+      "medianPairedDiff": 13.199227499999978,
+      "ci95": [
+        8.264555000000001,
+        28.00822500000001
+      ],
+      "candidateBetterIn": 8,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.016124801710247993,
+      "significant": true,
+      "ciExcludesZero": true,
+      "verdict": "worse (REGRESSED)"
+    },
+    "menu mean (ms)": {
+      "key": "menuMean",
+      "lowerIsBetter": true,
+      "baselineMedian": 0.08500265666666668,
+      "candidateMedian": 0.08382139,
+      "deltaPct": -1.3896820558196832,
+      "medianPairedDiff": -0.0018136449999999818,
+      "ci95": [
+        -0.007825993333333378,
+        0.0035296049999999843
+      ],
+      "candidateBetterIn": 18,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.361594608053565,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "combat mean (ms)": {
+      "key": "combatMean",
+      "lowerIsBetter": true,
+      "baselineMedian": 0.21118840666666655,
+      "candidateMedian": 0.21941399750000004,
+      "deltaPct": 3.89490643125904,
+      "medianPairedDiff": 0.00571575750000021,
+      "ci95": [
+        -0.00854792666666665,
+        0.009329384166666788
+      ],
+      "candidateBetterIn": 12,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.361594608053565,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "combat p95 (ms)": {
+      "key": "combatP95",
+      "lowerIsBetter": true,
+      "baselineMedian": 0.373254,
+      "candidateMedian": 0.3807035,
+      "deltaPct": 1.9958258987177628,
+      "medianPairedDiff": 0.0077544999999999975,
+      "ci95": [
+        -0.01826300000000003,
+        0.01670149999999998
+      ],
+      "candidateBetterIn": 13,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.584664711728692,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "combat p99 (ms)": {
+      "key": "combatP99",
+      "lowerIsBetter": true,
+      "baselineMedian": 1.0551490000000001,
+      "candidateMedian": 1.0423870000000002,
+      "deltaPct": -1.209497426429816,
+      "medianPairedDiff": -0.05506349999999999,
+      "ci95": [
+        -0.1585605,
+        0.10539750000000003
+      ],
+      "candidateBetterIn": 17,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.584664711728692,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "cycle mean (ms)": {
+      "key": "cyclesMean",
+      "lowerIsBetter": true,
+      "baselineMedian": 11.865755733333334,
+      "candidateMedian": 11.716740266666665,
+      "deltaPct": -1.2558447183271557,
+      "medianPairedDiff": 0.04466533333333178,
+      "ci95": [
+        -0.6629864999999988,
+        0.5940662999999997
+      ],
+      "candidateBetterIn": 15,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 1,
+      "significant": false,
+      "ciExcludesZero": false,
+      "verdict": "within noise"
+    },
+    "heap growth (MB)": {
+      "key": "heapGrowthMB",
+      "lowerIsBetter": true,
+      "baselineMedian": 4.576358795166016,
+      "candidateMedian": 5.087642669677734,
+      "deltaPct": 11.17228559639566,
+      "medianPairedDiff": 0.5680999755859375,
+      "ci95": [
+        0.2024993896484375,
+        1.0820808410644531
+      ],
+      "candidateBetterIn": 8,
+      "nNonTied": 30,
+      "ties": 0,
+      "pValue": 0.016124801710247993,
+      "significant": true,
+      "ciExcludesZero": true,
+      "verdict": "worse (REGRESSED)"
+    }
+  }
+}
