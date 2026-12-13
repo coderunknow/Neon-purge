@@ -5371,8 +5371,16 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     assert(qa.getSettingsForTest().autoTargetMode==='elite', 'key repeat does not cycle the setting again');
     press('v','KeyV');
     assert(qa.getSettingsForTest().autoTargetMode==='boss', 'V cycles elite to boss');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='nearest', 'V wraps boss priority back to nearest');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='elite', 'V continues cycling after wraparound');
+    press('v','KeyV');
+    assert(qa.getSettingsForTest().autoTargetMode==='boss', 'V cycles back to boss for persistence');
     press('o','KeyO');
     assert(qa.getSettingsForTest().autoFire===true, 'O toggles auto-fire on');
+    press('o','KeyO',true);
+    assert(qa.getSettingsForTest().autoFire===true, 'O key repeat does not toggle auto-fire off');
     const saved=JSON.parse(win.localStorage.getItem('np_settings_v3'));
     assert(saved.autoTargetMode==='boss'&&saved.autoFire===true, 'hotkey settings persist');
     const targetToggle=doc.getElementById('autoTargetToggle');
