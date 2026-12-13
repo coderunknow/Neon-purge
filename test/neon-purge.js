@@ -5309,6 +5309,12 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     assert(qa.getAutoFireTargetForTest().x===fallback.x, 'boss priority falls back to nearest when no boss is alive');
     assert(qa.setAutoTargetModeForTest('elite'), 'elite mode remains selectable without eligible elites');
     assert(qa.getAutoFireTargetForTest().x===fallback.x, 'elite priority falls back to nearest when no elite or miniboss is alive');
+    const {ast:collisionAst}=parseModule('11-collision-update.js');
+    let targetSelector=null,gridQueryCalls=0;
+    walkAst(collisionAst,node=>{if(node.type==='FunctionDeclaration'&&node.id.name==='autoFireTarget')targetSelector=node;});
+    assert(!!targetSelector, 'the priority-aware selector is defined in the collision module');
+    walkAst(targetSelector,node=>{if(node.type==='CallExpression'&&node.callee.type==='Identifier'&&node.callee.name==='gridQuery')gridQueryCalls++;});
+    assert(gridQueryCalls===1, 'preferred-target search and nearest fallback share one grid query');
     assert(qa.setAutoTargetModeForTest('nearest'), 'mode resets for keyboard cycle');
     const press=(key,code,repeat=false)=>win.dispatchEvent(new win.KeyboardEvent('keydown',{key,code,repeat,bubbles:true,cancelable:true}));
     press('v','KeyV');

@@ -804,9 +804,10 @@ fixed in the current working changes:
 Regression coverage now checks option parsing (including a negative numeric
 seed and clean CLI failure), matching/mismatching commit-to-bundle provenance,
 no inferred HEAD for external paths, and legacy/transitional stats records. The
-auto-target regression also covers miniboss eligibility and nearest fallback
-when no elite/miniboss is alive. A one-repetition smoke benchmark confirmed
-generated schema 2 metadata and paired stats. After these edits, `npm run ci`, `npm run audit` (0 vulnerabilities),
+auto-target regression also covers miniboss eligibility, nearest fallback when
+no preferred target is alive, and pins the priority selector to exactly one
+`gridQuery` call via its AST. A one-repetition smoke benchmark confirmed generated
+schema 2 metadata and paired stats. After these edits, `npm run ci`, `npm run audit` (0 vulnerabilities),
 and `git diff --check` passed locally. On the latest pushed tip `a389636`,
 remote lint/unit and Vercel checks passed; six Playwright jobs were pending at
 05:20 UTC. A follow-up CodeRabbit request was made but the service check was
