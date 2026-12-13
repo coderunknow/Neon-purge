@@ -55,17 +55,51 @@ fs.mkdirSync(DIST, { recursive: true });
 // ---------------------------------------------------------------------------
 // 3. Copy runtime + assets
 // ---------------------------------------------------------------------------
-fs.copyFileSync(path.join(ROOT, 'index.html'), path.join(DIST, 'index.html'));
+const distIndex = path.join(DIST, 'index.html');
+fs.copyFileSync(path.join(ROOT, 'index.html'), distIndex);
 const assetsDir = path.join(ROOT, 'Assets');
 if (!fs.existsSync(assetsDir)) { fail('Assets/ directory missing'); process.exit(1); }
 cpRecursive(assetsDir, path.join(DIST, 'Assets'));
 ok('copied index.html + Assets/ to dist/');
 
 // ---------------------------------------------------------------------------
-// 4. Validate: every Assets/ reference in dist/index.html exists on disk
+// 4. Minify only the production game-script body. Keep the wrapper byte-exact:
+//    loaders and the shared test harness use it to identify the runtime block.
+//    Source modules and root index.html remain readable and assemble byte-for-byte.
 // ---------------------------------------------------------------------------
-const distHtml = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
-const assetRefs = [...new Set([...distHtml.matchAll(/['"`](Assets\/[^'`\n]+)['"`]/g)].map(m => m[1]))];
+try {
+  const htmlBefore = fs.readFileSync(distIndex, 'utf8');
+  const gameOpen = '<script>(() => {';
+  const gameClose = '})();</script>';
+  const openAt = htmlBefore.indexOf(gameOpen);
+  const closeAt = htmlBefore.lastIndexOf(gameClose);
+  if (openAt < 0 || closeAt <= openAt) throw new Error('game-script wrapper markers are missing or out of order');
+  const bodyStart = openAt + gameOpen.length;
+  const body = htmlBefore.slice(bodyStart, closeAt);
+  const { minify_sync: minifySync } = require('terser');
+  const minified = minifySync(body, {
+    ecma: 2022,
+    compress: { passes: 2 },
+    mangle: false,
+    format: { comments: false },
+  });
+  if (!minified || typeof minified.code !== 'string' || !minified.code) throw new Error('Terser returned no game code');
+  const htmlAfter = htmlBefore.slice(0, bodyStart) + minified.code + htmlBefore.slice(closeAt);
+  const beforeBytes = Buffer.byteLength(htmlBefore);
+  const afterBytes = Buffer.byteLength(htmlAfter);
+  if (afterBytes >= beforeBytes) throw new Error(`minifier did not reduce production bundle (${beforeBytes} → ${afterBytes} bytes)`);
+  fs.writeFileSync(distIndex, htmlAfter);
+  const pct = ((beforeBytes - afterBytes) / beforeBytes * 100).toFixed(1);
+  ok(`minified production game bundle: ${beforeBytes} → ${afterBytes} bytes (−${pct}%)`);
+} catch (e) {
+  fail(`minify production game bundle: ${e.message}`);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Validate: every Assets/ reference in dist/index.html exists on disk
+// ---------------------------------------------------------------------------
+const distHtml = fs.readFileSync(distIndex, 'utf8');
+const assetRefs = [...new Set([...distHtml.matchAll(/(["'`])(Assets\/[^"'`\r\n]+)\1/g)].map((m) => m[2]))];
 let missing = 0;
 for (const ref of assetRefs) {
   if (!fs.existsSync(path.join(DIST, ref))) { fail(`missing asset: ${ref}`); missing++; }
@@ -73,7 +107,7 @@ for (const ref of assetRefs) {
 if (missing === 0) ok(`${assetRefs.length} asset reference(s) validated`);
 
 // ---------------------------------------------------------------------------
-// 5. Validate: no banned leftovers in the production build
+// 6. Validate: no banned leftovers in the production build
 // ---------------------------------------------------------------------------
 const banned = [
   [/cdn-cgi/, 'Cloudflare /cdn-cgi beacon'],
@@ -86,13 +120,13 @@ for (const [re, name] of banned) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. GitHub Pages helper
+// 7. GitHub Pages helper
 // ---------------------------------------------------------------------------
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
 ok('wrote dist/.nojekyll');
 
 // ---------------------------------------------------------------------------
-// 7. Lint-ish: inline scripts must compile
+// 8. Lint-ish: inline scripts must compile
 // ---------------------------------------------------------------------------
 const { Script } = require('node:vm');
 const scripts = [...distHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]);

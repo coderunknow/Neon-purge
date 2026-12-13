@@ -157,11 +157,89 @@ test.describe('menu + boot', () => {
     expect(errors).toEqual([]);
   });
 
+  test('daily contract and achievement gallery render accessibly and localize', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+    await expect(page.locator('#dailyContractPanel')).toBeVisible();
+    await expect(page.locator('#dailyContractDate')).toHaveText(`UTC · ${new Date().toISOString().slice(0, 10)}`);
+    await expect(page.getByRole('progressbar', { name: 'Daily contract progress' })).toHaveAttribute('aria-valuemax', /^\d+$/);
+    const panel = page.locator('#achievementPanel');
+    const toggle = page.locator('#achievementToggle');
+    await expect(panel).toHaveClass(/collapsed/);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#achievementBody .achievementRow')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#achievementBody')).toHaveAttribute('aria-hidden', 'false');
+    await expect(page.locator('#achievementBody .achievementRow')).toHaveCount(19);
+    await expect(page.locator('#achievementBody .achievementStatus').first()).toHaveText(/LOCKED|UNLOCKED/);
+
+    await page.locator('#menuSettingsBtn').click();
+    await expect(page.locator('#settings')).toHaveClass(/show/);
+    await page.locator('#langToggle').click();
+    await expect(page.locator('#achievementTitle')).toContainText('THÀNH TỰU');
+    await expect(page.locator('#achievementBody [data-achievement-id="first_strike"] .achievementCopy span')).toHaveText('Hạ gục mục tiêu đầu tiên');
+    expect(errors).toEqual([]);
+  });
+
   test('starts a Classic run and reaches the playing state', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/');
     await startClassicRun(page);
     await expect(page.locator('#hud')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('ship-class choice applies to a fresh run and Continue restores the saved class', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+    const scout=page.locator('.shipClassCard[data-ship-class="scout"]');
+    await expect(page.locator('.shipClassCard')).toHaveCount(4);
+    await expect(scout).toBeVisible();
+    await scout.click();
+    await expect(scout).toHaveAttribute('aria-pressed','true');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('np_settings_v3')).shipClass)).toBe('scout');
+
+    await startClassicRun(page);
+    await expect.poll(() => page.evaluate(() => window.__npQA.getPlayer().shipClass)).toBe('scout');
+    const scoutStats=await page.evaluate(() => {
+      const p=window.__npQA.getPlayer();return {maxHp:p.maxHp,speed:p.speed,magnet:p.magnetRange};
+    });
+    expect(scoutStats.maxHp).toBe(88);
+    expect(scoutStats.speed).toBeCloseTo(4.012,10);
+    expect(scoutStats.magnet).toBeCloseTo(195.5,10);
+
+    const isTouch=await page.evaluate(() => matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window));
+    if(isTouch)await tapMobileMenu(page);else await page.keyboard.press('Escape');
+    await expect(page.locator('#pause')).toHaveClass(/show/);
+    await page.locator('#menuBtn').click();
+    await page.waitForFunction(() => document.body.dataset.state==='menu');
+    await expect(page.locator('#continueBtn')).toBeVisible();
+    await page.locator('#continueBtn').click();
+    await waitForPlaying(page);
+    await expect.poll(() => page.evaluate(() => window.__npQA.getPlayer().shipClass)).toBe('scout');
+    expect(errors).toEqual([]);
+  });
+
+  test('best-run sharing falls back to selectable, localized summary text', async ({ page }) => {
+    const errors=collectErrors(page);
+    await page.addInitScript(() => {
+      try{Object.defineProperty(navigator,'share',{configurable:true,value:undefined});}catch(_){try{navigator.share=undefined;}catch(__){}}
+      try{Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined});}catch(_){try{navigator.clipboard=undefined;}catch(__){}}
+      try{document.execCommand=()=>false;}catch(_){}
+    });
+    await page.goto('/');
+    await page.evaluate(() => window.__npQA.recordRunForTest({score:27182,wave:4,kills:19,time:95,mode:'classic',map:'mutated',difficulty:1,victory:false,shipClass:'engineer',cause:'laser'}));
+    await page.locator('#menuSettingsBtn').click();
+    await expect(page.locator('#settings')).toHaveClass(/show/);
+    await page.locator('#langToggle').click();
+    await page.locator('#settingsMenuBtn').click();
+    await expect(page.locator('#settings')).not.toHaveClass(/show/);
+    await page.locator('#runShareBtn').click();
+    await expect(page.locator('#runShareFallback')).toBeVisible();
+    await expect(page.locator('#runShareFallback')).toHaveValue(/LƯỢT CHƠI TỐT NHẤT/);
+    await expect(page.locator('#runShareStatus')).toHaveText('CHỌN VĂN BẢN ĐỂ SAO CHÉP');
+    await expect(page.locator('#runShareFallback')).toHaveAttribute('aria-label','Tóm tắt lượt chơi để sao chép');
     expect(errors).toEqual([]);
   });
 

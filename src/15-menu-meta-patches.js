@@ -600,6 +600,8 @@ if(__npContinueBtn){
     }
     const m=savedSettings&&savedSettings.gameMode;
     if(m==='adventure'||m==='classic'){gameMode=m;applyGameModeStyles(m);}
+    if(__npHasShipClass(savedSettings&&savedSettings.shipClass))shipClass=savedSettings.shipClass;
+    updateShipClassButtons();
   }catch(_){}
 })();
 showContinueFromSave();

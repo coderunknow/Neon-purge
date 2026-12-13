@@ -24,7 +24,7 @@ let player,cam,camShake,hitStop,spawnTimer,gameTime,waveTime,waveNum,bgPulse;
 let bossActive,bossRef,upgradeChoices,bossReward,stats,runId=0;
 // Single authoritative version — kept in sync with package.json "version"
 // and validated by CI on every build (scripts/build.js).
-const GAME_VERSION='1.0.0';
+const GAME_VERSION='1.2.0';
 window.GAME_VERSION=GAME_VERSION;
 let streakCount,streakTimer,firstStrike,aceWindow,aceKills;
 let cutscene,slowmo=1,zoom=1,isNight=true;
@@ -218,7 +218,6 @@ let weather='clear',weatherTimer=0,lightningFlash=0;
 let eliteChance=0,pendingLevelUpCount=0;
 
 // Achievements
-const achievements={};
 const ACHIEVE_LIST=[
   {id:'first_strike',name:'FIRST STRIKE',desc:'Complete your first takedown'},
   {id:'wave5',name:'SURVIVOR',desc:'Reach wave 5'},
@@ -236,15 +235,60 @@ const ACHIEVE_LIST=[
   {id:'score10000',name:'LEGENDARY',desc:'Score 10000 points'},
   {id:'all_weapons',name:'ARSENAL',desc:'Use every unlocked weapon in one run'},
   {id:'combo20',name:'UNSTOPPABLE',desc:'Get a 20x combo'},
+  {id:'daily_contract',name:'DAILY DRIVER',desc:'Complete a daily contract'},
+  {id:'daily_streak7',name:'DEDICATED',desc:'Complete daily contracts on 7 consecutive UTC days'},
+  {id:'daily_streak30',name:'DAILY LEGEND',desc:'Complete daily contracts on 30 consecutive UTC days'},
 ];
-function unlockAchievement(id){if(achievements[id])return;achievements[id]=true;
-  const a=ACHIEVE_LIST.find(x=>x.id===id);if(!a)return;
-  SFX.achieve();
+// Storage is untrusted: copy only own, literal-true flags from the catalog. This
+// prevents inherited __proto__ data from pre-unlocking achievements or hiding them.
+function __npSanitizeAchievementFlags(raw){
+  const safe=Object.create(null);
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return safe;
+  for(const {id} of ACHIEVE_LIST){
+    try{if(Object.getOwnPropertyDescriptor(raw,id)?.value===true)safe[id]=true;}catch(_){}
+  }
+  return safe;
+}
+const achievements=__npSanitizeAchievementFlags(loadJSON(STORE.achieve,{}));
+function renderAchievementGallery(){
+  const panel=document.getElementById('achievementPanel'),body=document.getElementById('achievementBody');
+  const title=document.getElementById('achievementTitle'),toggle=document.getElementById('achievementToggle');
+  if(!panel||!body||!title||!toggle)return;
+  const collapsed=panel.classList.contains('collapsed');
+  const unlocked=ACHIEVE_LIST.reduce((count,a)=>count+(achievements[a.id]===true?1:0),0);
+  title.textContent=TT('ACHIEVEMENTS')+' · '+unlocked+'/'+ACHIEVE_LIST.length;
+  toggle.textContent=TT(collapsed?'VIEW':'HIDE');
+  toggle.setAttribute('aria-expanded',collapsed?'false':'true');
+  body.setAttribute('aria-hidden',collapsed?'true':'false');
+  toggle.onclick=()=>{panel.classList.toggle('collapsed');renderAchievementGallery();};
+  if(collapsed)return;
+  const renderKey=currentLang+':'+ACHIEVE_LIST.map(a=>achievements[a.id]===true?'1':'0').join('');
+  if(body.dataset.renderKey===renderKey&&body.children.length===ACHIEVE_LIST.length)return;
+  body.textContent='';
+  for(const a of ACHIEVE_LIST){
+    const earned=achievements[a.id]===true,row=document.createElement('div');
+    row.className='achievementRow'+(earned?' earned':'');row.dataset.achievementId=a.id;
+    const copy=document.createElement('div'),name=document.createElement('strong'),desc=document.createElement('span');
+    copy.className='achievementCopy';name.textContent=TT(a.name);desc.textContent=TT(a.desc);
+    copy.appendChild(name);copy.appendChild(desc);
+    const status=document.createElement('span');status.className='achievementStatus';status.textContent=TT(earned?'UNLOCKED':'LOCKED');
+    row.appendChild(copy);row.appendChild(status);body.appendChild(row);
+  }
+  body.dataset.renderKey=renderKey;
+}
+function unlockAchievement(id){
+  const a=ACHIEVE_LIST.find(x=>x.id===id);
+  if(!a||achievements[id]===true)return false;
+  achievements[id]=true;
+  try{SFX.achieve();}catch(_){}
   const el=document.getElementById('achieveToast');
-  el.textContent=a.name+' — '+a.desc;
-  el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
-  saveJSON(STORE.achieve,achievements);}
-Object.assign(achievements,loadJSON(STORE.achieve,{}));
+  if(el){el.textContent=TT(a.name)+' — '+TT(a.desc);el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  saveJSON(STORE.achieve,achievements);
+  renderAchievementGallery();
+  return true;
+}
+window.__npRenderAchievementGallery=renderAchievementGallery;
+renderAchievementGallery();
 function updateHighscoreDisplay(extra){
   const el=document.getElementById('highscoreDisplay');if(!el)return;
   if(highScore>0){el.classList.remove('hidden');el.textContent=TT('BEST SCORE')+': '+highScore+(extra||'');}

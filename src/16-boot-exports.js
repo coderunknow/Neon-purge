@@ -814,8 +814,9 @@ try {
       // never goes stale relative to the element's real class list.
       getVignetteState(){return {red:__npVignetteRed,green:__npVignetteGreen,slow:__npSlowVignetteOn,cls:__npLowHpVignette?__npLowHpVignette.className:null};},
       getBossLasersLen(){return bossLasers?bossLasers.length:0;},
-      getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
-      getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},
+      getDpsWindowLen(){return dpsWindowCount;},
+      getDpsWindowEntry(i){return dpsWindowAt(i);},
+      calcDpsForTest(){return calcDPS();},
       getBossActive(){return bossActive;},
       // True once the entry transition has released gameplay input. startFreshRun()
       // flips data-state to 'playing' at frame 0 of a 1200 ms wipe, so waiting on
@@ -884,7 +885,20 @@ try {
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
-      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang};},
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang,shipClass};},
+      getAchievementCatalogForTest(){return ACHIEVE_LIST.map(a=>({id:a.id,name:a.name,desc:a.desc,unlocked:achievements[a.id]===true}));},
+      getAchievementsForTest(){return Object.assign({},achievements);},
+      unlockAchievementForTest(id){return unlockAchievement(id);},
+      dailyContractForDateForTest(date){if(!__npIsUTCDateKey(date))return null;const c=__npDailyContractForDate(date);return{id:c.id,title:c.title,description:c.description,target:c.target,metric:c.metric};},
+      getDailyContractForTest(){return{date:dailyContract.date,id:dailyContract.contract.id,title:dailyContract.contract.title,description:dailyContract.contract.description,target:dailyContract.contract.target,metric:dailyContract.contract.metric,progress:dailyContract.progress,complete:dailyContract.complete,completedDates:dailyContract.completedDates.slice(),streak:__npDailyStreakCount(dailyContract.completedDates,dailyContract.date)};},
+      trackDailyContractForTest(metric,value){return __npTrackDailyContract(metric,value);},
+      dailyStreakForTest(dates,today){return __npDailyStreakCount(__npSanitizeCompletedDates(dates),today);},
+      setDailyContractForTest(progress,completedDates=[]){if(!Number.isFinite(progress)||progress<0||!Array.isArray(completedDates))return false;dailyContract.progress=Math.min(dailyContract.contract.target,Math.floor(progress));dailyContract.complete=dailyContract.progress>=dailyContract.contract.target;dailyContract.completedDates=__npSanitizeCompletedDates(completedDates);if(dailyContract.complete&&!dailyContract.completedDates.includes(dailyContract.date))dailyContract.completedDates=__npSanitizeCompletedDates(dailyContract.completedDates.concat(dailyContract.date));__npPersistDailyContract();renderDailyContract();return true;},
+      resetDailyContractForTest(){dailyContract=__npReadDailyContract();dailyContract.progress=0;dailyContract.complete=false;dailyContract.completedDates=[];__npPersistDailyContract();renderDailyContract();return true;},
+      sanitizeAchievementsForTest(raw){return Object.assign({},__npSanitizeAchievementFlags(raw));},
+      renderAchievementGalleryForTest(){renderAchievementGallery();return document.querySelectorAll('#achievementBody .achievementRow').length;},
+      renderDailyContractForTest(){renderDailyContract();return document.getElementById('dailyContractProgress')?.textContent||'';},
+
       setAutoTargetModeForTest(mode){if(!['nearest','elite','boss'].includes(mode))return false;autoTargetMode=mode;return true;},
       getAutoFireTargetForTest(){const e=player?autoFireTarget(player.x,player.y):null;return e?{type:e.type,elite:!!e.elite,x:e.x,y:e.y}:null;},
       cycleAutoTargetModeForTest(){return cycleAutoTargetMode();},

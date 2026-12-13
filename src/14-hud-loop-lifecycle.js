@@ -517,7 +517,29 @@ function openAdventureMapSelect(){
   __npSetAdventureMapDetailOpen(false);
 }
 
+function updateShipClassButtons(){
+  const title=document.getElementById('shipClassTitle');if(title)title.textContent=L('SELECT_SHIP_CLASS');
+  const note=document.getElementById('shipClassNote');if(note)note.textContent=L('SHIP_CLASS_NOTE');
+  document.querySelectorAll('.shipClassCard').forEach(btn=>{
+    const id=btn.dataset.shipClass;
+    if(!__npHasShipClass(id)){btn.disabled=true;btn.setAttribute('aria-pressed','false');return;}
+    const nameKey='SHIP_CLASS_'+id.toUpperCase(),name=L(nameKey),description=L(nameKey+'_DESC');
+    const nameEl=btn.querySelector('.shipClassName'),descEl=btn.querySelector('.shipClassDesc');
+    if(nameEl)nameEl.textContent=name;if(descEl)descEl.textContent=description;
+    const selected=id===shipClass;
+    btn.classList.toggle('sel',selected);btn.setAttribute('aria-pressed',selected?'true':'false');
+    btn.setAttribute('aria-label',name+'. '+description);
+  });
+}
+window.selectShipClass=function(id){
+  if(state!=='menu'||!__npHasShipClass(id))return false;
+  shipClass=id;updateShipClassButtons();
+  if(typeof window.saveSettings==='function')window.saveSettings();
+  return true;
+};
+
 window.closeAdventureMapDetail = function(){
+
   __npSetAdventureMapDetailOpen(false);
 };
 
@@ -629,7 +651,7 @@ function winAdventureMode() {
   saveProfile(); clearRunSave();
   // Victory is the other run-ending path; archive it too (ranked like a death,
   // flagged as a win) so the leaderboard is not limited to failed runs.
-  __npRecordCompletedRun({score,wave:waveNum,kills:stats.kills,time:Math.floor(gameTime/1000),mode:gameMode,map:selectedAdventureMap,difficulty,victory:true,cause:''});
+  __npRecordCompletedRun({score,wave:waveNum,kills:stats.kills,time:Math.floor(gameTime/1000),mode:gameMode,map:selectedAdventureMap,difficulty,victory:true,shipClass:player&&player.shipClass||'balanced',cause:''});
 
   const badgeName = isMutated ? L('BADGE_MUTATED') : L('BADGE_SAHARA');
   const badgeEffect = isMutated ? L('BADGE_MUTATED_EFF') : L('BADGE_SAHARA_EFF');
@@ -808,7 +830,7 @@ function serializePlayerForSave(p){
     shield:Math.max(0,Math.round(__npToFinite(p.shield,0))),maxShield:Math.max(0,Math.round(__npToFinite(p.maxShield,0))),
     mana:Math.max(0,Math.round(__npToFinite(p.mana,0))),maxMana:Math.max(1,Math.round(__npToFinite(p.maxMana,100))),
     level:Math.max(1,Math.round(__npToFinite(p.level,1))),xp:Math.max(0,Math.round(__npToFinite(p.xp,0))),xpNext:Math.max(1,Math.round(__npToFinite(p.xpNext,10))),
-    dmg:__npToFinite(p.dmg,1),speed:__npToFinite(p.speed,1),weapon:p.weapon||'gun',
+    dmg:__npToFinite(p.dmg,1),speed:__npToFinite(p.speed,1),weapon:p.weapon||'gun',shipClass:__npHasShipClass(p.shipClass)?p.shipClass:'balanced',
     rocketUnlocked:!!p.rocketUnlocked,railUnlocked:!!p.railUnlocked,
     skills:Array.isArray(p.skills)?p.skills.slice(0,5).map(s=>({t:Math.max(0,__npToFinite(s&&s.t,0)),active:Math.max(0,__npToFinite(s&&s.active,0))})):[],
     passives:clonePlainSmall(p.passives,{}),ultimates:clonePlainSmall(p.ultimates,{}),materials,
@@ -992,7 +1014,8 @@ function restoreRunSnapshot(snap){
   if(snap.selectedAdventureMap===null)selectedAdventureMap=null;
   else if(typeof snap.selectedAdventureMap==='string')selectedAdventureMap=snap.selectedAdventureMap;
   else selectedAdventureMap=(gameMode==='classic'?null:selectedAdventureMap);
-  window.newGame();
+  const sp=snap.player||{};
+  window.newGame({shipClass:__npHasShipClass(sp.shipClass)?sp.shipClass:'balanced'});
   difficulty=Number.isFinite(Number(snap.difficulty))?Number(snap.difficulty):difficulty;
   document.querySelectorAll('.dbtn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===difficulty));
   __cgHasRevivedThisRun=!!snap.hasRevivedThisRun;
@@ -1027,7 +1050,7 @@ function restoreRunSnapshot(snap){
   // card upgrade effects.
   stats={...stats,...serializeStatsForSave(snap.stats)};
   try{reapplyUpgradesFromCounter();}catch(_){}
-  const sp=snap.player||{};
+  player.shipClass=__npHasShipClass(sp.shipClass)?sp.shipClass:'balanced';
   player.x=clamp(__npToFinite(sp.x,WORLD/2),80,WORLD-80);player.y=clamp(__npToFinite(sp.y,WORLD/2),80,WORLD-80);
   player.maxHp=Math.max(1,__npToFinite(sp.maxHp,player.maxHp));player.hp=clamp(__npToFinite(sp.hp,player.maxHp),1,player.maxHp);
   player.maxShield=Math.max(0,__npToFinite(sp.maxShield,player.maxShield||0));player.shield=clamp(__npToFinite(sp.shield,0),0,player.maxShield);
@@ -1137,7 +1160,8 @@ function reloadProfileFromCrazyGamesData(){
     gold=loadNumber(STORE.gold,gold||0);
     highScore=loadNumber(STORE.highscore,highScore||0);
     if(typeof advBadges!=='undefined')advBadges=loadJSON('np_adv_badges',advBadges||{mutated:0,sahara:0});
-    const ach=loadJSON(STORE.achieve,achievements||{});if(ach&&typeof ach==='object'){Object.assign(achievements,ach);}
+    const ach=__npSanitizeAchievementFlags(loadJSON(STORE.achieve,achievements||{}));Object.assign(achievements,ach);renderAchievementGallery();
+    dailyContract=__npReadDailyContract();renderDailyContract();
     const savedRun=loadSavedRunSnapshot();__npSavedSnapshotCache=savedRun?__npCompactSaveMeta(savedRun):null;
     __npRunArchiveCache=null;renderRunArchive();
     updateHighscoreDisplay();updateContinueButton();if(player){updateHUD&&updateHUD();}
@@ -1207,7 +1231,7 @@ function clearAllGameData(){
   __doActualClearData();
   function __doActualClearData(){
   __npSuppressAutoSave=true; // chống pagehide/beforeunload ghi đè lại dữ liệu vừa xóa
-  clearTimeout(_profileSaveTimer);
+  clearTimeout(_profileSaveTimer);clearTimeout(__npDailySaveTimer);__npDailySaveTimer=0;
   try{
     for(const key of Object.values(STORE)) __cgRemoveUserData(key);
     __cgRemoveUserData(__npRunSaveKey);
@@ -1217,6 +1241,7 @@ function clearAllGameData(){
       const k=localStorage.key(i);
       if(k && /^np_/i.test(k)) localStorage.removeItem(k);
     }
+    dailyContract=__npReadDailyContract();renderDailyContract();
   }catch(e){}
   try{ // làm sạch cache runtime để giao diện đổi ngay cả trước khi reload
     __npClearRunArchive();
@@ -1224,9 +1249,10 @@ function clearAllGameData(){
     shopOwned={};
     gold=0;
     highScore=0;
-    Object.keys(achievements).forEach(k=>delete achievements[k]);
+    shipClass='balanced';updateShipClassButtons();
+    Object.keys(achievements).forEach(k=>delete achievements[k]);renderAchievementGallery();
     clearRunSave();
-    window.newGame();
+    window.newGame({shipClass:'balanced'});
     gold=0;
     highScore=0;
     score=0;

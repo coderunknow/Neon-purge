@@ -169,6 +169,7 @@ function update(dt){
       if(player.passives&&player.passives.grind_hp){player.maxHp+=2;player.hp=Math.min(player.maxHp,player.hp+2);floatText(player.x,player.y-48,'+2 MAX HP','#16c98a',false);}
       waveTime=0;
       waveNum++;
+      __npTrackDailyContract('wave',waveNum);
       setPhase();
       trackQuestEvent('survive',{wave:true});
       if(waveNum>=5)unlockAchievement('wave5');

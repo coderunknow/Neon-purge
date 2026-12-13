@@ -576,12 +576,12 @@ test('newGame creates a fresh player without leftover state', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 14. Rapid start/stop cycles do not leave transition locks.
+// 14. Stress 25 rapid start/stop cycles without leaking transition locks.
 //     Regression: a stale transitionTimer or __npTransitionGameplayHold
 //     could block pause/shop panels on subsequent runs.
 // ---------------------------------------------------------------------------
 test('rapid start/stop cycles do not lock gameplay', () => {
-  for (let cycle = 0; cycle < 3; cycle++) {
+  for (let cycle = 0; cycle < 25; cycle++) {
     win.backToMenu(); advance(200, 50);
     assert(doc.body.dataset.state === 'menu', 'cycle ' + cycle + ': at menu');
     click($('#startBtn'));
@@ -962,7 +962,7 @@ test('newGame clears __npQuestTimers to prevent cross-run leak', () => {
   const fs = require('fs');
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const ngMatch = html.match(/function newGame\(\)\{[\s\S]*?__npClearQuestTimers\(\);/);
+  const ngMatch = html.match(/function newGame\([^)]*\)\{[\s\S]*?__npClearQuestTimers\(\);/);
   assert(ngMatch, 'newGame function found in source');
   assert(/__npClearQuestTimers\(\);/.test(ngMatch[0]), 'newGame calls __npClearQuestTimers()');
 });
@@ -1003,7 +1003,7 @@ test('newGame clears __npChromaTimer to prevent cross-run leak', () => {
   const fs = require('fs');
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-  const newGameStart = html.indexOf('function newGame()');
+  const newGameStart = html.indexOf('function newGame(');
   const newGameBody = html.substring(newGameStart);
   assert(newGameStart >= 0, 'newGame function found in source');
   assert(newGameBody.includes('__npChromaTimer=null'), 'newGame nulls __npChromaTimer');
@@ -1017,7 +1017,7 @@ test('newGame clears __orientTimers to prevent cross-run leak', () => {
   const fs = require('fs');
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-  const newGameStart = html.indexOf('function newGame()');
+  const newGameStart = html.indexOf('function newGame(');
   const newGameBody = html.substring(newGameStart);
   assert(newGameStart >= 0, 'newGame function found in source');
   assert(newGameBody.includes('__orientTimers.length=0;'), 'newGame clears __orientTimers');
@@ -1032,7 +1032,7 @@ test('newGame clears _profileSaveTimer to prevent cross-run leak', () => {
   const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   // Verify _profileSaveTimer cleanup is inside newGame() function body
-  const newGameStart = html.indexOf('function newGame()');
+  const newGameStart = html.indexOf('function newGame(');
   const newGameBody = html.substring(newGameStart);
   assert(newGameStart >= 0, 'newGame function found in source');
   assert(newGameBody.includes('_profileSaveTimer=0;'), 'newGame clears _profileSaveTimer');
@@ -2851,7 +2851,7 @@ test('weather, minimap and menu stay inside their batched draw-call budgets', ()
 
 test('Sahara dune waves are computed once per layer and preserve the exact paths', () => {
   const start = HTML.indexOf('const __npSaharaDuneXs');
-  const end = HTML.indexOf('// Constant lookup tables', start);
+  const end = HTML.indexOf('const PICKUP_COLORS', start);
   assert(start >= 0 && end > start, 'Sahara dune renderer source is present');
   const source = HTML.slice(start, end);
   const paths = [];
@@ -3216,7 +3216,13 @@ test('the paired A/B statistics are exact, and the published record is consisten
 
   // bench.js pct(): a negative baseline must not flip the verdict. Heap growth going
   // from -2.95 MB to -3.91 MB is LESS net allocation, i.e. better.
-  const { pct } = require('../scripts/bench');
+  const { pct, interleavedOrder } = require('../scripts/bench');
+  assert(JSON.stringify(interleavedOrder(2, 0)) === '[0,1]' && JSON.stringify(interleavedOrder(2, 1)) === '[1,0]',
+    'paired runs alternate AB then BA to counterbalance arm position');
+  const firstArmCounts = Array(2).fill(0);
+  for (let i = 0; i < 30; i++) firstArmCounts[interleavedOrder(2, i)[0]]++;
+  assert(firstArmCounts[0] === 15 && firstArmCounts[1] === 15, '30-pair trials give each arm 15 first positions');
+  assert(JSON.stringify(interleavedOrder(1, 3)) === '[0]', 'single-target runs keep their order');
   assert(/better\)$/.test(pct(-2.95, -3.91, true)), 'negative-baseline improvement labelled better: ' + pct(-2.95, -3.91, true));
   assert(/worse\)$/.test(pct(-2.95, -1.0, true)), 'negative-baseline regression labelled worse: ' + pct(-2.95, -1.0, true));
   assert(/better\)$/.test(pct(1186.8, 817.4, true)), 'positive case still works');
@@ -5430,6 +5436,287 @@ test('auto-fire targeting priorities and combat hotkeys work and persist', () =>
     assert(qa.getSettingsForTest().autoTargetMode==='nearest'&&targetToggle.textContent==='TARGET: NEAREST', 'the settings control cycles and redraws the priority');
     assert(JSON.parse(win.localStorage.getItem('np_settings_v3')).autoTargetMode==='nearest', 'the Settings control persists its selection');
   } finally { win.close(); }
+});
+
+// ---------------------------------------------------------------------------
+// 157. The DPS ring preserves oldest-to-newest order across wraparound, reuses
+//      the evicted record, and expires entries at the same three-second bound.
+// ---------------------------------------------------------------------------
+test('DPS ring buffer preserves order, reuses records and expires stale hits', () => {
+  const {win}=bootDesktop();
+  try{
+    const qa=win.__npQA;
+    win.newGame();
+    for(let i=1;i<=1005;i++)qa.trackDPS(i);
+    assert(qa.getDpsWindowLen()===1000,'ring stays at capacity after wraparound');
+    assert(qa.getDpsWindowEntry(0).d===6&&qa.getDpsWindowEntry(999).d===1005,'logical order is oldest to newest');
+    const recycled=qa.getDpsWindowEntry(0);
+    qa.trackDPS(1006);
+    assert(qa.getDpsWindowEntry(0).d===7&&qa.getDpsWindowEntry(999).d===1006,'the oldest entry is evicted and newest appended');
+    assert(qa.getDpsWindowEntry(999)===recycled,'the evicted record is reused without allocating');
+    const originalNow=win.performance.now.bind(win.performance);let fakeNow=1000;
+    Object.defineProperty(win.performance,'now',{configurable:true,value:()=>fakeNow});
+    try{
+      win.newGame();qa.trackDPS(10);qa.trackDPS(20);
+      assert(qa.calcDpsForTest()===10,'DPS remains sum of the live three-second window divided by three');
+      fakeNow=4500;
+      assert(qa.calcDpsForTest()===0&&qa.getDpsWindowLen()===0,'expired entries are removed from the head');
+    }finally{Object.defineProperty(win.performance,'now',{configurable:true,value:originalNow});}
+    assert(!/dpsWindow\.shift\(/.test(fs.readFileSync(path.join(REPO,'src','02-math-grid-effects.js'),'utf8')),'the hot path no longer shifts the backing array');
+  }finally{win.close();}
+});
+
+// ---------------------------------------------------------------------------
+// 158. Ship archetypes are allowlisted, selectable, persisted, applied to new
+//      runs, and loaded from a saved run rather than the current menu choice.
+// ---------------------------------------------------------------------------
+test('ship classes apply distinct stats and Continue restores its saved class', () => {
+  const {win,doc}=bootDesktop();
+  try{
+    const qa=win.__npQA;
+    assert(doc.querySelectorAll('.shipClassCard').length===4,'four keyboard-accessible class cards render');
+    assert(!win.selectShipClass('not-a-class'),'unknown class is rejected');
+    const scout=doc.querySelector('.shipClassCard[data-ship-class="scout"]');
+    scout.click();
+    assert(qa.getSettingsForTest().shipClass==='scout','menu choice updates the live preference');
+    assert(JSON.parse(win.localStorage.getItem('np_settings_v3')).shipClass==='scout','class preference persists');
+    assert(scout.getAttribute('aria-pressed')==='true','selected class is announced to assistive technology');
+    const fc=desktopStartRun(win,doc);fc.run(win,100,16);
+    let p=qa.getPlayer();
+    assert(p.shipClass==='scout'&&p.maxHp===88,'Scout starts with 12% less hull');
+    assert(Math.abs(p.speed-4.012)<1e-9&&Math.abs(p.magnetRange-195.5)<1e-9,'Scout speed and pickup bonuses are applied');
+    const snapshot=qa.snapshot();
+    assert(snapshot.player.shipClass==='scout','the exact player class is serialized with the run');
+    assert(qa.forceSave(),'the class-bearing run checkpoint is saved');
+    win.backToMenu();fc.run(win,100,16);
+    assert(doc.body.dataset.state==='menu','saved run returns to the menu');
+    doc.querySelector('.shipClassCard[data-ship-class="vanguard"]').click();
+    assert(qa.getSettingsForTest().shipClass==='vanguard','menu can select a different class for the next run');
+    assert(doc.getElementById('continueBtn').style.display!=='none','Continue is available for the saved run');
+    doc.getElementById('continueBtn').click();
+    p=qa.getPlayer();
+    assert(p.shipClass==='scout'&&p.maxHp===snapshot.player.maxHp&&p.speed===snapshot.player.speed,'Continue restores the saved class and stats, not the new menu choice');
+    assert(qa.getSettingsForTest().shipClass==='vanguard','resuming does not overwrite the next-run preference');
+    // Each class has a distinct, documented baseline trade-off.
+    for(const [id,hp,speed,magnet,engineer] of [
+      ['balanced',100,3.4,170,1],['scout',88,4.012,195.5,1],
+      ['vanguard',125,3.06,170,1],['engineer',90,3.06,221,1.25]
+    ]){
+      win.newGame({shipClass:id});p=qa.getPlayer();
+      assert(p.shipClass===id&&p.maxHp===hp,`${id} hull profile`);
+      assert(Math.abs(p.speed-speed)<1e-9&&Math.abs(p.magnetRange-magnet)<1e-9&&Math.abs(p.engineer-engineer)<1e-9,`${id} speed, pickup and engineering profile`);
+    }
+    win.backToMenu();fc.run(win,100,16);
+    qa.setDailyContractForTest(0,[]);
+    win.clearAllGameData();
+    assert(doc.getElementById('npConfirmOverlay').classList.contains('show'),'clear-data action requires confirmation');
+    doc.getElementById('npConfirmYes').click();
+    assert(qa.getSettingsForTest().shipClass==='balanced'&&qa.getPlayer().shipClass==='balanced','clearing profile resets the next-run preference and fresh player');
+    assert(doc.querySelector('.shipClassCard[data-ship-class="balanced"]').getAttribute('aria-pressed')==='true','clear-data redraws the Balanced selection');
+    assert(win.localStorage.getItem('np_daily_contract_v1')===null,'clear-data also removes the daily contract and streak state');
+    assert(qa.getDailyContractForTest().progress===0&&qa.getDailyContractForTest().completedDates.length===0,'clear-data resets the live daily-contract and streak view too');
+    const {win:badWin}=HARNESS.createWindow(BUNDLE,{desktop:true,settings:{shipClass:'<img>'}});
+    try{
+      const boot=HARNESS.bootGame(badWin,BUNDLE,{desktop:true});
+      assert(!boot.thrown&&badWin.__npQA.getSettingsForTest().shipClass==='balanced','a hostile saved class safely defaults to Balanced');
+    }finally{badWin.close();}
+  }finally{win.close();}
+});
+
+// ---------------------------------------------------------------------------
+// 159. Run sharing degrades gracefully across Web Share, clipboard, cancel,
+//      and a manual-copy fallback; summaries follow the selected language.
+// ---------------------------------------------------------------------------
+test('share-best-run supports native share, clipboard and manual copy', () => {
+  const {win,doc}=bootDesktop();
+  try{
+    const qa=win.__npQA;
+    qa.clearRunArchiveForTest();
+    qa.recordRunForTest({score:31415,wave:8,kills:37,time:125,mode:'classic',map:'mutated',difficulty:2,victory:false,shipClass:'scout',cause:'laser'});
+    const button=doc.getElementById('runShareBtn');
+    assert(!button.disabled&&button.textContent==='SHARE BEST RUN','share action is enabled and labelled when a run exists');
+    assert(doc.querySelector('#runArchiveBody .archRow').textContent.includes('SCOUT'),'archive row shows the recorded ship class');
+    let shared=null;
+    Object.defineProperty(win.navigator,'share',{configurable:true,value:payload=>{shared=payload;return new Promise(()=>{});}});
+    button.click();
+    assert(shared&&shared.title.includes('BEST RUN'),'the visible button opens the platform share sheet');
+    assert(shared.text.includes('SCORE: 31415')&&shared.text.includes('CLASSIC · WAVE 8'),'share text includes the archived score and mode');
+    assert(shared.text.includes('DIFFICULTY: HARD')&&shared.text.includes('SHIP CLASS: SCOUT')&&shared.text.includes('TIME: 02:05'),'share text includes difficulty, ship and duration');
+
+    Object.defineProperty(win.navigator,'share',{configurable:true,value:()=>{const e=new Error('dismissed');e.name='AbortError';throw e;}});
+    win.shareBestRun();
+    assert(doc.getElementById('runShareStatus').textContent==='SHARE CANCELLED','share cancellation is announced');
+
+    doc.getElementById('langToggle').click();
+    assert(doc.querySelector('.shipClassCard[data-ship-class="scout"] .shipClassName').textContent==='TRINH SÁT','class cards localize to Vietnamese');
+    let copied='';
+    Object.defineProperty(win.navigator,'share',{configurable:true,value:undefined});
+    Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:{writeText:text=>{copied=text;return new Promise(()=>{});}}});
+    win.shareBestRun();
+    assert(copied.includes('ĐIỂM: 31415')&&copied.includes('CỔ ĐIỂN · LÀN SÓNG 8')&&copied.includes('LỚP TÀU: TRINH SÁT'),'clipboard receives a localized Vietnamese summary');
+    assert(doc.getElementById('runShareFallback').getAttribute('aria-label')==='Tóm tắt lượt chơi để sao chép','manual-copy control has a localized accessible name');
+
+    Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:undefined});
+    win.shareBestRun();
+    const fallback=doc.getElementById('runShareFallback');
+    assert(!fallback.hidden&&fallback.value.includes('LƯỢT CHƠI TỐT NHẤT'),'manual-copy text remains visible and selectable');
+    assert(doc.getElementById('runShareStatus').textContent==='CHỌN VĂN BẢN ĐỂ SAO CHÉP','manual-copy guidance is localized');
+    qa.clearRunArchiveForTest();
+    assert(button.disabled,'share is disabled again when the archive is empty');
+  }finally{win.close();}
+});
+
+test('weather pin harness appends safely and respects QA setters', () => {
+  const legacyBundle = Object.assign({}, BUNDLE, {
+    gameScript: [
+      '"use strict";',
+      'let weather="clear",_prevWeather=weather,weatherTimer=0;',
+      '(function(){const rect={height:1},stick={homeY:0};stick.homeY=rect.height;window.__npNestedWeatherSentinel=stick.homeY})();',
+      'window.__npReadWeatherPin=()=>({weather,_prevWeather,weatherTimer});',
+    ].join('\n'),
+  });
+  const legacy = HARNESS.createWindow(BUNDLE);
+  try {
+    const result = HARNESS.bootGame(legacy.win, legacyBundle);
+    assert(!result.thrown, 'legacy bundle boots with a nested IIFE: ' + String(result.thrown));
+    assert(legacy.win.__npNestedWeatherSentinel, 'nested IIFE executed');
+    assert(typeof legacy.win.__npPinWeather === 'function', 'legacy bundle gets a weather pin');
+    legacy.win.__npPinWeather('rain');
+    const state = legacy.win.__npReadWeatherPin();
+    assert(state.weather === 'rain' && state._prevWeather === 'rain' && state.weatherTimer === Infinity,
+      'legacy weather hook updates the live script bindings');
+  } finally {
+    legacy.dom.window.close();
+  }
+
+  const modernBundle = Object.assign({}, BUNDLE, {
+    gameScript: 'window.__npQA={setWeather:w=>window.__npObservedWeather=w};',
+  });
+  const modern = HARNESS.createWindow(BUNDLE);
+  try {
+    const result = HARNESS.bootGame(modern.win, modernBundle);
+    assert(!result.thrown, 'bundle with the QA weather setter boots');
+    assert(typeof modern.win.__npPinWeather === 'undefined', 'modern hook is not patched with the legacy shim');
+    modern.win.__npQA.setWeather('snow');
+    assert(modern.win.__npObservedWeather === 'snow', 'the existing QA setter remains usable');
+  } finally {
+    modern.dom.window.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 160. Daily contracts are deterministic per UTC date, survive reloads, and
+//      award consecutive-day milestones from sanitized persisted dates.
+// ---------------------------------------------------------------------------
+test('daily contracts persist UTC progress, completion and consecutive-day milestones', () => {
+  const {win,doc}=bootDesktop();
+  try{
+    const qa=win.__npQA,contract=qa.getDailyContractForTest();
+    assert(/^\d{4}-\d{2}-\d{2}$/.test(contract.date),'contract uses an ISO UTC date');
+    assert(contract.date===new Date().toISOString().slice(0,10),'contract resets on UTC rather than local midnight');
+    assert(contract.target>0&&['kills','gold','score','wave','combo','bosses'].includes(contract.metric),'daily contract has a supported objective and positive target');
+    const sameDate=qa.dailyContractForDateForTest(contract.date);
+    assert(sameDate&&sameDate.id===contract.id,'the objective is deterministic for every load on the same UTC day');
+    assert(doc.getElementById('dailyContractPanel')&&doc.getElementById('dailyContractTitle').textContent===contract.title,'daily objective is visible on the menu');
+    assert(doc.getElementById('dailyContractProgressWrap').getAttribute('aria-valuemax')===String(contract.target),'progress bar exposes the current target accessibly');
+    assert(!qa.trackDailyContractForTest('not-a-metric',99)&&!qa.trackDailyContractForTest(contract.metric,0),'unsupported and zero events do not advance progress');
+
+    qa.resetDailyContractForTest();
+    const fresh=qa.getDailyContractForTest();
+    assert(fresh.progress===0&&!fresh.complete,'reset clears only the current contract progress');
+    qa.trackDailyContractForTest(contract.metric,1);
+    let progress=qa.getDailyContractForTest();
+    assert(progress.progress===Math.min(1,contract.target),'objective event advances the tracked metric');
+    if(!progress.complete)qa.trackDailyContractForTest(contract.metric,contract.target);
+    progress=qa.getDailyContractForTest();
+    assert(progress.complete&&progress.progress===contract.target,'reaching the goal completes and caps progress');
+    assert(qa.getAchievementsForTest().daily_contract===true,'completion unlocks the daily-contract achievement');
+    assert(doc.getElementById('dailyContractPanel').classList.contains('complete'),'completed state is reflected in the menu');
+    const raw=win.localStorage.getItem('np_daily_contract_v1');
+    const saved=JSON.parse(raw);
+    assert(saved.date===contract.date&&saved.id===contract.id&&saved.progress===contract.target&&saved.completed===true,'complete state is stored under a versioned daily key');
+
+    const reloaded=HARNESS.createWindow(BUNDLE,{desktop:true});
+    try{
+      reloaded.win.localStorage.setItem('np_daily_contract_v1',raw);
+      const result=HARNESS.bootGame(reloaded.win,BUNDLE,{desktop:true});
+      assert(!result.thrown,'a stored contract reloads without a boot error');
+      const restored=reloaded.win.__npQA.getDailyContractForTest();
+      assert(restored.date===contract.date&&restored.id===contract.id&&restored.complete&&restored.progress===contract.target,'completed progress survives a reload unchanged');
+    }finally{reloaded.dom.window.close();}
+
+    const inconsistent=HARNESS.createWindow(BUNDLE,{desktop:true});
+    try{
+      inconsistent.win.localStorage.setItem('np_daily_contract_v1',JSON.stringify({version:1,date:contract.date,id:contract.id,progress:1,completed:false,completedDates:[contract.date]}));
+      const result=HARNESS.bootGame(inconsistent.win,BUNDLE,{desktop:true});
+      assert(!result.thrown,'a conflicting completed-date record boots safely');
+      const restored=inconsistent.win.__npQA.getDailyContractForTest();
+      assert(restored.complete&&restored.progress===contract.target,'a completed date normalizes visible progress to the target');
+    }finally{inconsistent.dom.window.close();}
+
+    const priorDays=count=>{const cursor=new Date(contract.date+'T00:00:00.000Z'),out=[];for(let i=0;i<count;i++){cursor.setUTCDate(cursor.getUTCDate()-1);out.push(cursor.toISOString().slice(0,10));}return out;};
+    assert(qa.dailyStreakForTest(priorDays(3),contract.date)===3,'a not-yet-completed day shows the preceding UTC streak');
+    qa.setDailyContractForTest(0,priorDays(6));
+    qa.trackDailyContractForTest(contract.metric,contract.target);
+    assert(qa.getDailyContractForTest().streak===7&&qa.getAchievementsForTest().daily_streak7===true,'seven consecutive completed UTC dates award the streak milestone');
+    qa.setDailyContractForTest(0,priorDays(29));
+    qa.trackDailyContractForTest(contract.metric,contract.target);
+    assert(qa.getDailyContractForTest().streak===30&&qa.getAchievementsForTest().daily_streak30===true,'thirty consecutive completed UTC dates award the long streak milestone');
+    const savedHistory=priorDays(410).sort();
+    qa.setDailyContractForTest(0,savedHistory);
+    const sanitized=qa.getDailyContractForTest().completedDates;
+    assert(sanitized.length===400&&sanitized[0]===savedHistory[10]&&sanitized[sanitized.length-1]===savedHistory[409],'completed-date history is sorted, bounded to 400 and retains the most recent dates');
+  }finally{win.close();}
+});
+
+// ---------------------------------------------------------------------------
+// 161. Achievement persistence is allowlisted, and the gallery is accessible,
+//      localized and rebuilt from text-only nodes.
+// ---------------------------------------------------------------------------
+test('achievement gallery sanitizes stored flags and exposes earned/locked states', () => {
+  const {win,doc}=bootDesktop();
+  try{
+    const qa=win.__npQA;
+    const hostile=JSON.parse('{"__proto__":{"first_strike":true},"constructor":true,"first_strike":true,"wave5":1,"unknown":true}');
+    const safe=qa.sanitizeAchievementsForTest(hostile);
+    assert(Object.keys(safe).join(',')==='first_strike','only catalog flags explicitly set to true are copied');
+    assert(!Object.prototype.hasOwnProperty.call(safe,'__proto__')&&!Object.prototype.hasOwnProperty.call(safe,'constructor'),'prototype-related storage keys are ignored');
+    assert(qa.unlockAchievementForTest('unknown')===false,'unknown achievement IDs are rejected');
+    assert(qa.unlockAchievementForTest('first_strike')===true,'a valid achievement unlocks once');
+    assert(qa.unlockAchievementForTest('first_strike')===false,'duplicate unlocks are idempotent');
+    const earned=qa.getAchievementsForTest();
+    assert(earned.first_strike===true&&Object.keys(earned).length===1,'only the intended achievement enters runtime state');
+    const saved=JSON.parse(win.localStorage.getItem('np_achieve'));
+    assert(saved.first_strike===true&&Object.keys(saved).length===1,'the allowlisted state is safely persisted');
+    assert(qa.renderAchievementGalleryForTest()===0&&doc.getElementById('achievementBody').children.length===0,'collapsed gallery defers row creation');
+    const panel=doc.getElementById('achievementPanel'),toggle=doc.getElementById('achievementToggle');
+    assert(panel.classList.contains('collapsed')&&toggle.getAttribute('aria-expanded')==='false','gallery starts collapsed and announces that state');
+    toggle.click();
+    assert(!panel.classList.contains('collapsed')&&toggle.getAttribute('aria-expanded')==='true'&&doc.getElementById('achievementBody').getAttribute('aria-hidden')==='false','button opens the gallery and updates its accessible state');
+    assert(qa.renderAchievementGalleryForTest()===19,'expanding the gallery renders every catalog entry');
+    assert(doc.querySelector('#achievementBody [data-achievement-id="first_strike"]').classList.contains('earned'),'earned entries are visually distinguished');
+    assert(doc.querySelector('#achievementBody [data-achievement-id="wave5"] .achievementStatus').textContent==='LOCKED','locked entries have an explicit status');
+    win.document.getElementById('langToggle').click();
+    assert(doc.getElementById('achievementTitle').textContent.startsWith('THÀNH TỰU'),'gallery labels localize with the game language');
+    assert(doc.querySelector('#achievementBody [data-achievement-id="first_strike"] .achievementCopy span').textContent==='Hạ gục mục tiêu đầu tiên','achievement descriptions are translated and inserted as text');
+    assert(!/<img|onerror|<script/i.test(doc.getElementById('achievementBody').innerHTML),'gallery content cannot inject stored markup');
+    toggle.click();
+    assert(panel.classList.contains('collapsed')&&toggle.getAttribute('aria-expanded')==='false','gallery can be collapsed again');
+  }finally{win.close();}
+});
+
+test('corrupt daily data and hostile achievement saves do not break boot or unlock unknown IDs', () => {
+  const harness=HARNESS.createWindow(BUNDLE,{desktop:true});
+  try{
+    harness.win.localStorage.setItem('np_daily_contract_v1','{broken json');
+    harness.win.localStorage.setItem('np_achieve','{"__proto__":{"daily_contract":true},"made_up":true,"wave5":1}');
+    const result=HARNESS.bootGame(harness.win,BUNDLE,{desktop:true});
+    assert(!result.thrown&&result.errs.length===0,'corrupt or hostile saves do not raise boot errors');
+    const qa=harness.win.__npQA;
+    const daily=qa.getDailyContractForTest(),achievements=qa.getAchievementsForTest();
+    assert(daily.date===new Date().toISOString().slice(0,10)&&daily.progress===0&&!daily.complete,'corrupt daily data safely initializes a fresh UTC contract');
+    assert(Object.keys(achievements).length===0,'prototype and unknown achievement keys cannot pre-unlock progress');
+  }finally{harness.dom.window.close();}
 });
 
 // ---------------------------------------------------------------------------

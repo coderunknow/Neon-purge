@@ -378,7 +378,7 @@ function updateCutscene(dt){cutscene.t-=dt*16.67/max(slowmo,0.01);slowmo=lerp(sl
   if(cutscene.t<=0){const cx=cutscene.x,cy=cutscene.y;cutscene=null;slowmo=1;
     burst(cx,cy,'#fff',60,16,50);for(let i=0;i<30&&orbs.length<CAP_ORBS;i++){const o=getOrb();o.x=cx+rand(-50,50);o.y=cy+rand(-50,50);o.val=4;orbs.push(o);}
     const runCutsceneWaveTransition = () => {
-      if(player.passives&&player.passives.grind_hp){player.maxHp+=2;player.hp=Math.min(player.maxHp,player.hp+2);floatText(player.x,player.y-48,'+2 MAX HP','#16c98a',false);}waveTime=0;waveNum++;setPhase();if(waveNum>=5)unlockAchievement('wave5');if(waveNum>=10)unlockAchievement('wave10');if(waveNum>=20)unlockAchievement('wave20');
+      if(player.passives&&player.passives.grind_hp){player.maxHp+=2;player.hp=Math.min(player.maxHp,player.hp+2);floatText(player.x,player.y-48,'+2 MAX HP','#16c98a',false);}waveTime=0;waveNum++;__npTrackDailyContract('wave',waveNum);setPhase();if(waveNum>=5)unlockAchievement('wave5');if(waveNum>=10)unlockAchievement('wave10');if(waveNum>=20)unlockAchievement('wave20');
       // BUG #002 FIX: happyTime on wave clear
       if(typeof window.__cgHappyTime==='function')window.__cgHappyTime();
       const wt=document.getElementById('waveTransition');
@@ -410,7 +410,7 @@ function killEnemy(eOrIdx){
   if(!e||e.dead)return;
   if(byIdx){if(enemies[eOrIdx]!==e)return;}
   else if(e._elistV!==enemyListVersion)return;
-  e.dead=true;e.hp=0;stats.kills++;SFX.kill();if(!player)return; // defensive null guard — skip player-dependent effects
+  e.dead=true;e.hp=0;stats.kills++;__npTrackDailyContract('kills',1);SFX.kill();if(!player)return; // defensive null guard — skip player-dependent effects
   // registerComboKill() runs only with a live player: its reward branches
   // dereference player (xp/mana/dmgBuff), so counting a kill for a missing
   // player would throw before any guard could help.
@@ -445,7 +445,7 @@ function killEnemy(eOrIdx){
   if(player.luckyCharm&&goldDrop>0&&Math.random()<0.08){goldDrop=Math.round(goldDrop*1.25);goldDrop=Math.min(goldDrop,200);floatText(e.x,e.y-e.r-20,'LUCKY!','#16c98a',true);}
   if(e.type==='boss'){addGold(goldDrop);if(goldDrop>0)floatText(e.x,e.y-e.r-10,'GOLD +'+goldDrop,'#ffd000',false);}
 
-  if(e.type==='boss'){stats.bossKills++;score+=500;SFX.bossdie();unlockAchievement('boss1');
+  if(e.type==='boss'){stats.bossKills++;score+=500;__npTrackDailyContract('score',500);__npTrackDailyContract('bosses',1);SFX.bossdie();unlockAchievement('boss1');
     // BUG #002 FIX: happyTime on boss kill
     if(typeof window.__cgHappyTime==='function')window.__cgHappyTime();
     const cx=e.x,cy=e.y;for(let k=0;k<8;k++)ring(cx,cy,k%2?'#ffd000':'#ff7b00',10,180+k*70,40+k*4);
@@ -475,7 +475,7 @@ function killEnemy(eOrIdx){
     cutscene={t:4000,x:cx,y:cy};
     for(let i=0;i<24&&orbs.length<CAP_ORBS;i++)spawnXPOrb(cx,cy,5);
     return;}
-  if(e.type==='miniboss'){score+=200;
+  if(e.type==='miniboss'){score+=200;__npTrackDailyContract('score',200);
     burst(e.x,e.y,'#ff5500',50,12,70);burst(e.x,e.y,'#fff',20,8,40);ring(e.x,e.y,'#ff5500',e.r,e.r+40,20);shake(15);
     // Drop pickup on miniboss death
     spawnPickup(e.x,e.y);
@@ -483,7 +483,7 @@ function killEnemy(eOrIdx){
     for(let i=0;i<10&&orbs.length<CAP_ORBS;i++)spawnXPOrb(e.x,e.y,4);
     e.dead=true;e.hp=0;return;}
   const diffMul=__npScoreDiffMul[difficulty]||1; // hoisted table: was a fresh 4-element literal per kill
-  score+=Math.round(e.xp*3*(e.elite?2:1)*diffMul);burst(e.x,e.y,e.col,16,9,50);burst(e.x,e.y,'#fff',6,6,26);ring(e.x,e.y,e.col,e.r,e.r+22,14);shake(4);
+  const scoreEarned=Math.round(e.xp*3*(e.elite?2:1)*diffMul);score+=scoreEarned;__npTrackDailyContract('score',scoreEarned);burst(e.x,e.y,e.col,16,9,50);burst(e.x,e.y,'#fff',6,6,26);ring(e.x,e.y,e.col,e.r,e.r+22,14);shake(4);
   if(e.elite){burst(e.x,e.y,'#ffd000',30,10,60);ring(e.x,e.y,'#ffd000',e.r,e.r+40,20);
     // Elite drops pickup
     if(Math.random()<0.5)spawnPickup(e.x,e.y);}
@@ -606,7 +606,7 @@ __npClearVignette();__npSetSlowVignette(false);burst(player.x,player.y,'#e0418a'
   // The death screen is the single "run over" owner, so it also archives the
   // run. __npRecordCompletedRun reduces the live state to a bounded, validated
   // record and returns its rank in the top-5 (0 when it did not place).
-  __npRecordCompletedRun({score,wave:waveNum,kills:stats.kills,time:Math.floor(gameTime/1000),mode:gameMode,map:selectedAdventureMap,difficulty,victory:false,cause:(__npTopDamageCause()||{}).cause||'unknown'});
+  __npRecordCompletedRun({score,wave:waveNum,kills:stats.kills,time:Math.floor(gameTime/1000),mode:gameMode,map:selectedAdventureMap,difficulty,victory:false,shipClass:player&&player.shipClass||'balanced',cause:(__npTopDamageCause()||{}).cause||'unknown'});
   clearRunSave();
   (document.getElementById('bossBar')||__npNullEl).classList.remove('show');
   flashScreen('#ff0000',0.4,0.01);

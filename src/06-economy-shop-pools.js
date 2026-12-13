@@ -93,7 +93,7 @@ let _profileSaveTimer=0;
 let __npSuppressAutoSave=false; // block unload/pagehide re-saving during hard reset
 function saveProfile(){if(__npSuppressAutoSave) return;saveJSON(STORE.shop,shopOwned);__cgSetUserData(STORE.gold,String(Math.max(0,Math.floor(gold))));__cgSetUserData(STORE.highscore,String(highScore));saveJSON(STORE.achieve,achievements);}
 function saveProfileSoon(){clearTimeout(_profileSaveTimer);if(__npSuppressAutoSave) return;_profileSaveTimer=setTimeout(saveProfile,220);}
-function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats)stats.goldEarned+=granted;saveProfileSoon();}
+function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats){stats.goldEarned+=granted;if(granted>0)__npTrackDailyContract('gold',granted);}saveProfileSoon();}
 function spendGold(amount){amount=Math.max(0,Math.round(amount||0));if(gold<amount)return false;gold-=amount;saveProfileSoon();return true;}
 // L-HIGH-5 FIX: clamp lvl by item.maxLvl so a tampered save (e.g. {hp_boost:99})
 // can't inflate stats beyond the intended ceiling. Also guard against NaN/negative lvl.

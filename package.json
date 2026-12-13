@@ -1,10 +1,12 @@
 {
   "name": "neon-purge",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
-  "description": "NEON PURGE \u2014 fast-paced neon arena shooter (single-file HTML5 runtime)",
+  "description": "NEON PURGE — fast-paced neon arena shooter (single-file HTML5 runtime)",
   "scripts": {
     "test": "node test/neon-purge.js",
+    "test:dist": "node test/neon-purge.js dist/index.html",
+    "test:stress": "node scripts/stress.js",
     "smoke": "node tests/smoke.mjs",
     "test:perf": "node tests/dom-churn.js",
     "bench": "node scripts/bench.js",
@@ -17,7 +19,7 @@
     "lint": "node scripts/lint.js",
     "check:version": "node scripts/check-version.js",
     "audit": "npm audit --audit-level=moderate",
-    "ci": "npm run lint && npm run check:browser-bench && npm run check:sync && npm run check:benchmarks && npm run smoke && npm test && npm run test:perf && npm run test:canvas && npm run bench:check && npm run build && npm run check:version",
+    "ci": "npm run lint && npm run check:browser-bench && npm run check:sync && npm run check:benchmarks && npm run smoke && npm test && npm run test:stress && npm run test:perf && npm run test:canvas && npm run bench:check && npm run build && npm run test:dist && npm run check:version",
     "test:canvas": "node scripts/canvas-ops.js",
     "bench:stats": "node scripts/ab-stats.js",
     "check:benchmarks": "node scripts/check-benchmarks.js",
@@ -37,6 +39,7 @@
     "acorn": "^8.19.0",
     "js-yaml": "5.5.1",
     "jsdom": "^25.0.0",
-    "playwright": "1.65.2"
+    "playwright": "1.65.2",
+    "terser": "5.51.4"
   }
 }

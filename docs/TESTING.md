@@ -5,7 +5,9 @@
 | Suite | Command | What it covers | Environment |
 |-------|---------|----------------|-------------|
 | Structural smoke checks | `npm run smoke` | index.html shell, script compilation, asset references, DOM id wiring, inline handlers, banned leftovers | Node 20+ (no browser) |
-| Unit/integration suite | `npm test` | Boot, classic/adventure runs, pause/resume, run save + continue, corrupt/quota storage, HUD panel dedup, keyboard + mobile joystick, honest FPS | jsdom + Node (headless DOM) |
+| Production build | `npm run build` | Reassembles source, minifies only the game-script body in `dist/`, validates assets, version and scripts | Node 20+ (no browser) |
+| Unit/integration suite | `npm test` | 164 checks against readable `index.html`: boot, classic/adventure runs, daily-contract UTC persistence/streaks, achievement sanitization/gallery, input, sharing, rendering and runtime regressions | jsdom + Node (headless DOM) |
+| Production-artifact suite | `npm run test:dist` | The same 164 checks against minified `dist/index.html` | jsdom + Node (headless DOM) |
 | Benchmark artifact consistency | `npm run check:benchmarks` | Recompute schema-2 paired stats and verify report paths, commits, bundle hashes, and metric results | Node 20+ (no browser) |
 | Playwright E2E | `npm run e2e` | Real-browser rendering: menu, run start, pause/resume, panels, persistence, joystick input, viewports, console errors | Chromium/Firefox/WebKit (desktop), Chrome/Safari mobile, iPad tablet |
 
@@ -23,26 +25,26 @@ npm run ci && npm run audit && npm run e2e
 On a fresh checkout it fails with "Executable doesn't exist" until the browser
 step above has run.
 
-## Browser / device matrix (v1.0.0)
+## Browser / device matrix (v1.2.0 candidate)
 
-All matrix entries below were executed with **browser emulation via Playwright** unless marked **physical**.
+The Playwright project matrix is configured for all six targets below. For this v1.2.0 candidate, the full 30-test suite passed in the sandbox's Chromium desktop and Mobile Chrome emulation projects (Chromium 158 via a temporary Sparticuz binary, `CI=true`). The other browser engines are configured in GitHub Actions but were not rerun in this sandbox.
 
-| Configuration | Engine | Viewport | Input | Status |
-|---------------|--------|----------|-------|--------|
-| Desktop Chrome | Chromium | 1280×720 | keyboard/mouse | E2E (CI) |
-| Desktop Firefox | Firefox | 1280×720 | keyboard/mouse | E2E (CI) |
-| Desktop Safari | WebKit | 1280×720 | keyboard/mouse | E2E (CI) |
-| Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E (CI) |
-| Mobile Safari | WebKit | 390×844 | touch (emulated) | E2E (CI) |
-| Tablet (iPad, gen 11) | WebKit | 656×944 | touch (emulated) | E2E (CI) |
+| Configuration | Engine | Viewport | Input | v1.2.0 candidate verification |
+|---------------|--------|----------|-------|-------------------------------|
+| Desktop Chrome | Chromium | 1280×720 | keyboard/mouse | E2E passed (sandbox) |
+| Desktop Firefox | Firefox | 1280×720 | keyboard/mouse | NOT RUN in sandbox |
+| Desktop Safari | WebKit | 1280×720 | keyboard/mouse | NOT RUN in sandbox |
+| Mobile Chrome | Chromium | 390×844 | touch (emulated) | E2E passed (sandbox) |
+| Mobile Safari | WebKit | 390×844 | touch (emulated) | NOT RUN in sandbox |
+| Tablet (iPad, gen 11) | WebKit | 656×944 | touch (emulated) | NOT RUN in sandbox |
 | Physical phone | — | — | touch | NOT RUN — no physical device available |
 | Physical tablet | — | — | touch | NOT RUN — no physical device available |
 
-"NOT RUN" entries are browser-emulation placeholders; they are **not** physical-device results and must not be cited as physical testing.
+Browser-emulation results are **not** physical-device results and must not be cited as physical testing.
 
 ## Physical devices
 
-No physical iOS/Android devices are available in this environment, so physical-device testing was not performed for v1.0.0. Mobile behavior was verified through Playwright device emulation (touch pointer events, viewport-based CSS, joystick input) and through the jsdom mobile test (logic only — no paint/layout).
+No physical iOS/Android devices are available in this environment, so physical-device testing was not performed for the v1.2.0 candidate. Mobile behavior was verified through Playwright device emulation (touch pointer events, viewport-based CSS, joystick input) and through the jsdom mobile test (logic only — no paint/layout).
 
 When physical devices become available, verify:
 - Joystick move/aim/release and multitouch cancellation on real touch screens
@@ -52,7 +54,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the static lint, browser-benchmark syntax check, benchmark-artifact consistency check, smoke checks (9), the jsdom suite (157 checks), the DOM-churn budget, the canvas draw-call budget, the behavioural benchmark gate, the production build, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR. Each E2E matrix runner installs only its required browser engine.
+`.github/workflows/ci.yml` is configured to run the static lint, browser-benchmark syntax check, benchmark-artifact consistency check, smoke checks (9), the 164-check source suite, the 50-cycle lifecycle stress test, DOM/canvas budgets, behavioural benchmark gate, minified production build, the same 164-check suite against `dist/index.html`, version consistency, `npm audit`, and Playwright E2E across all 6 projects (Chromium, Firefox, WebKit desktop; Chrome, Safari mobile; iPad tablet) on every push/PR. Each E2E matrix runner installs only its required browser engine. This sandbox run passed `npm run ci` and `npm run audit`; its separate Playwright replay covered Chromium desktop and Mobile Chrome only.
 
 `.github/workflows/pages.yml` deploys to GitHub Pages only when Pages is enabled and the matching CI run succeeded. While Pages is disabled by owner decision, the workflow emits a notice and skips the deploy job; it does not fail. The pre-deploy quality gates and post-deployment smoke test run only on an enabled Pages deployment. Production hosting is through Vercel; Vercel deployment and rollback are outside this workflow.
 

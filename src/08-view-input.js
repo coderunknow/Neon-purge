@@ -1,4 +1,4 @@
-function newGame(){
+function newGame(opts){
   runId++;
   window.__advTwisters = undefined;
   // L-HIGH-8 + M-HIGH-3 FIX: clear transition / pending-save / adv-spawn state
@@ -40,7 +40,7 @@ function newGame(){
   pendingBossPool=[];lastOfferFromPool=[];rerollCount=0;
   // Clear any active form wipe.
   formWipe=null;
-  comboState.count=0;comboState.timer=0;comboState.flash=0;comboState.display=0;comboState.shownBanners.clear();dpsWindow.length=0;screenFlash.alpha=0;resetInput&&resetInput();updateComboUI();
+  comboState.count=0;comboState.timer=0;comboState.flash=0;comboState.display=0;comboState.shownBanners.clear();resetDpsWindow();screenFlash.alpha=0;resetInput&&resetInput();updateComboUI();
   buildWalls();
   gold=loadNumber(STORE.gold,gold);shopOwned=loadJSON(STORE.shop,shopOwned);eliteChance=0;weather='clear';weatherTimer=5000;eventType='none';eventTimer=0;eventCooldown=rand(22000,38000);waveDmgTaken=0;
   if (selectedAdventureMap === 'sahara') { weather = 'sandstorm'; weatherTimer = Infinity; }
@@ -55,6 +55,8 @@ function newGame(){
     materials:{bolt:0,screw:0,feather:0,crystal:0,chip:0},passives:{},dashCount:0,engineer:1,revivesUsed:0,
     dodge:0,chill:0,execute:0,adrenaline:0,plasmaDmgMul:1,plasmaAreaMul:1,
     skills:[{name:'TIME FRACTURE',cd:24000,t:0,active:0,cost:MANA_COST.sk0},{name:'NOVA BURST',cd:30000,t:0,cost:MANA_COST.sk1},{name:'PHANTOM RUSH',cd:20000,t:0,active:0,cost:MANA_COST.sk2},{name:'ORBITAL SHIELD',cd:28000,t:0,active:0,cost:MANA_COST.sk3},{name:'PLASMA STORM',cd:35000,t:0,active:0,cost:MANA_COST.sk4}],ultimates:{},ult:null};
+  const runClass=opts&&typeof opts==='object'&&__npHasShipClass(opts.shipClass)?opts.shipClass:shipClass;
+  __npApplyShipClass(player,runClass);
   cam={x:WORLD/2,y:WORLD/2};camShake=0;hitStop=0;bgPulse=0;spawnTimer=0;gameTime=0;waveTime=0;score=0;waveNum=1;
   bossActive=false;bossRef=null;upgradeChoices=[];bossReward=false;cutscene=null;slowmo=1;zoom=1;
   // zoom and the camera were just reset; if this newGame() ran in the middle of a frame
@@ -224,6 +226,7 @@ function syncSplashVisibility(){
   splash.setAttribute('aria-hidden', active ? 'false' : 'true');
   splash.style.pointerEvents = active ? '' : 'none';
   if(!active) splash.classList.remove('behind');
+  else{renderDailyContract();renderAchievementGallery();}
 }
 
 function openLeaderboardSafe(){
@@ -351,7 +354,7 @@ function cycleAutoTargetMode(){
 }
 function saveSettings(){
   if(__npSuppressAutoSave) return;
-  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity};
+  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity,shipClass};
   // FEATURE: remember the last-chosen difficulty and game mode across sessions.
   // The difficulty CHOICE is tracked separately from the active run difficulty:
   // startFreshRun() forces NORMAL for Adventure, and saving the run value would
@@ -425,6 +428,7 @@ function updateComboUI(){
 function registerComboKill(){if(comboState.timer>0){comboState.count++;}else{comboState.count=1;comboState.shownBanners.clear();}
   comboState.timer=5000;comboState.flash=900;comboState.display=1000;
   if(comboState.count>stats.maxCombo)stats.maxCombo=comboState.count;
+  __npTrackDailyContract('combo',comboState.count);
   if(comboState.count>=10)unlockAchievement('combo10');
   // Combo mana/XP bonus (gold removed to prevent inflation; boss kills are main income).
   if(comboState.count>0&&comboState.count%10===0){const cxp=Math.ceil(comboState.count*1.5);player.xp+=cxp*(player.xpMul||1);floatText(player.x,player.y-40,'✦ +' + cxp + ' XP','#16c98a',true);SFX.coin();}

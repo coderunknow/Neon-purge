@@ -158,18 +158,28 @@ function runChild(htmlPath, opts) {
 }
 
 /**
- * Measure several targets with INTERLEAVED repetitions (A,B,A,B,...). Running
- * all of A then all of B lets thermal/background drift land on one side only;
- * interleaving makes both sides see the same machine conditions.
+ * Measure several targets with alternating AB/BA pair order. Running all of
+ * A then all of B lets thermal/background drift land on one side only; balanced
+ * interleaving makes each arm occupy first position equally often.
  * Each repetition is a fresh child process (no JIT/GC/rAF carry-over).
  */
+function interleavedOrder(targetCount, repetitionIndex) {
+  const order = Array.from({ length: targetCount }, (_, i) => i);
+  if (targetCount === 2 && repetitionIndex % 2 === 1) order.reverse();
+  return order;
+}
+
 function runInterleaved(paths, opts, repeat) {
   const perTarget = paths.map(() => []);
   for (let i = 0; i < repeat; i++) {
-    paths.forEach((p, t) => {
+    // Balance first/second position effects: AB, BA, AB, BA… rather than always
+    // running the baseline first. Preserve per-arm arrays in canonical order so
+    // paired statistics still match repetition i across both targets.
+    for (const t of interleavedOrder(paths.length, i)) {
+      const p = paths[t];
       process.stdout.write(`  rep ${i + 1}/${repeat} ${path.basename(path.dirname(p)) || p}\n`);
       perTarget[t].push(runChild(p, opts));
-    });
+    }
   }
   return perTarget.map(reduceRuns);
 }
@@ -323,7 +333,7 @@ async function main() {
     if (!fs.existsSync(p)) throw new Error('target not found: ' + p);
     return p;
   });
-  const config = { repeat: args.repeat, menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null, domChurnSeed: args.domChurn ? DETERMINISTIC_PROBE_SEED : null };
+  const config = { repeat: args.repeat, armOrder: args.ab ? 'AB/BA alternating' : 'single target', menuFrames: args.menuFrames, combatFrames: args.combatFrames, cycles: args.cycles, stepMs: 16, warmupFrames: 60, mode: 'classic', difficulty: 'hard', seed: Number.isFinite(args.seed) ? args.seed : null, domChurnSeed: args.domChurn ? DETERMINISTIC_PROBE_SEED : null };
   const candidateCommit = sourceCommit(args.commit, abs[args.ab ? 1 : 0]);
   const baselineCommit = args.ab ? sourceCommit(args.baselineCommit, abs[0], '--baseline-commit') : null;
   const report = {
@@ -365,7 +375,7 @@ async function main() {
   if (args.ab) {
     const a = report.results.baseline;
     const b = report.results.candidate;
-    console.log(`\n== A/B comparison (interleaved, ${args.repeat} reps; median | best-of-run) ==`);
+    console.log(`\n== A/B comparison (balanced AB/BA, ${args.repeat} pairs; median | best-of-run) ==`);
     console.log(`  baseline commit ${report.baselineCommit || 'UNSPECIFIED (use --baseline-commit)'} sha256 ${a.sha256}   candidate commit ${report.candidateCommit || 'UNSPECIFIED (use --commit for external files)'} sha256 ${b.sha256}`);
     const rows = makeComparisonRows(a, b);
     const w = 28;
@@ -388,4 +398,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('BENCH FAILED:', e.stack || e); process.exit(1); });
 }
 
-module.exports = { pct, median, reduceRuns, makeComparisonRows, parseArgs, sourceCommit };
+module.exports = { pct, median, reduceRuns, makeComparisonRows, parseArgs, sourceCommit, interleavedOrder };

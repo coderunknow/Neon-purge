@@ -1,7 +1,8 @@
 ## Product
 
 - [x] v1.0.0 release: single-file HTML5 runtime, Vercel production hosting; optional GitHub Pages workflow is disabled by owner decision
-- [x] Automated test suite: 157/157 passing (jsdom+Node, `npm test`) + structural smoke checks + DOM-churn budget
+- [x] v1.2.0 candidate features: six UTC-rotated daily contracts with persistent progress/streaks, three milestone achievements, and the localized accessible 19-entry gallery
+- [x] Automated test suite: 164/164 passing (jsdom+Node, `npm test`) + minified production-artifact suite + structural smoke and DOM-churn budgets
 - [x] Playwright E2E against the production build (desktop + mobile/tablet viewports)
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
 - [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled
