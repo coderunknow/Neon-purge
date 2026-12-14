@@ -597,7 +597,7 @@ if(__npContinueBtn){
       difficulty=d;
       if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(d);
     }
-    document.querySelectorAll('.dbtn').forEach(b=>{const selected=+b.dataset.d===difficulty;b.classList.toggle('sel',selected);b.setAttribute('aria-pressed',selected?'true':'false');});
+    document.querySelectorAll('.dbtn').forEach(b=>{const selected=+b.dataset.d===difficulty;b.classList.toggle('sel',selected);__npSetPressedState(b,selected);});
     const m=savedSettings&&savedSettings.gameMode;
     if(m==='adventure'||m==='classic'){gameMode=m;applyGameModeStyles(m);}
     if(__npHasShipClass(savedSettings&&savedSettings.shipClass))shipClass=savedSettings.shipClass;

@@ -1718,6 +1718,12 @@ test('settings toggles expose their current state to assistive technology', () =
     assert(lowPerf.getAttribute('aria-pressed')==='false','low-performance mode starts with an announced OFF state');
     lowPerf.click();
     assert(lowPerf.getAttribute('aria-pressed')==='true','low-performance mode exposes its ON state after a change');
+
+    const elementPrototype=testWin.Element.prototype,originalSetAttribute=elementPrototype.setAttribute;
+    let repeatedStateWrites=0;
+    elementPrototype.setAttribute=function(name,value){if(name==='aria-pressed'&&!this.classList.contains('musicTrackBtn'))repeatedStateWrites++;return originalSetAttribute.call(this,name,value);};
+    try{testWin.updateSettingsButtons();}finally{elementPrototype.setAttribute=originalSetAttribute;}
+    assert(repeatedStateWrites===0,'steady settings sync does not rewrite unchanged pressed states');
   } finally {
     testDom.window.close();
   }

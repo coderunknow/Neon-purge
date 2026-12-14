@@ -4230,7 +4230,7 @@ function applyLang(){
   const stp=document.querySelector('#statPanel .panelTitle');if(stp)stp.textContent=L('STATS');
   const pt=document.querySelector('#pause .panelTitle');if(pt)pt.textContent=L('PAUSED');
   const setT=document.querySelector('#settings .panelTitle');if(setT)setT.textContent=L('SETTINGS');
-  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent=currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');langBtn.setAttribute('aria-pressed',currentLang==='vi'?'true':'false');}
+  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent=currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');__npSetPressedState(langBtn,currentLang==='vi');}
   const mcraft=document.getElementById('mCraft');if(mcraft)mcraft.textContent=currentLang==='vi'?'CHẾ':'CRAFT';
   const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.textContent=TT('INITIATE');
   const contBtn=document.getElementById('continueBtn');
@@ -4696,7 +4696,7 @@ function renderMusicControls(){
       const b=document.createElement('button');
       b.className='musicTrackBtn';
       b.classList.toggle('sel',i===currentMusicIndex);
-      b.setAttribute('aria-pressed',i===currentMusicIndex?'true':'false');
+      __npSetPressedState(b,i===currentMusicIndex);
       b.classList.toggle('loading',t.status==='loading');
       b.classList.toggle('error',t.status==='fallback');
       const suffix=t.status==='loading'?' …':(t.status==='fallback'?' ERROR':'');
@@ -4711,7 +4711,7 @@ function renderMusicControls(){
     const lab=MUSIC_MODE_LABELS[mode]||{en:mode,vi:mode};
     b.textContent=currentLang==='vi'?lab.vi:lab.en;
     b.classList.toggle('on',musicMode===mode);
-    b.setAttribute('aria-pressed',musicMode===mode?'true':'false');
+    __npSetPressedState(b,musicMode===mode);
   });
   const title=document.getElementById('musicPanelTitle');if(title)title.textContent=musicLang('BACKGROUND MUSIC PLAYLIST','DANH SÁCH NHẠC NỀN');
   const st=document.getElementById('musicStatus');
@@ -4786,7 +4786,7 @@ const SFX={
   achieve:()=>{blip(660,0.12,'square',0.14,1.4);setTimeout(()=>blip(880,0.14,'triangle',0.14,1.2),100);setTimeout(()=>blip(1100,0.15,'sine',0.12,1.1),200);}
 };
 function toggleMusic(){musicWanted=!musicWanted;window.initAudio();if(musicWanted){tryStartMusic();}else{if(musicEl)musicEl.pause();musicOn=false;updMusicBtn();renderMusicControls();}if(typeof window.saveSettings==='function')window.saveSettings();}
-function updMusicBtn(){const b=document.getElementById('musicToggle');if(!b)return;b.textContent=TT(musicWanted?(musicOn?'MUSIC ON':'MUSIC READY'):'MUSIC OFF');b.classList.toggle('on',musicWanted);b.setAttribute('aria-pressed',musicWanted?'true':'false');b.title=musicWanted&&!musicOn?'Music will start after browser/network allows playback.':'';}
+function updMusicBtn(){const b=document.getElementById('musicToggle');if(!b)return;b.textContent=TT(musicWanted?(musicOn?'MUSIC ON':'MUSIC READY'):'MUSIC OFF');b.classList.toggle('on',musicWanted);__npSetPressedState(b,musicWanted);b.title=musicWanted&&!musicOn?'Music will start after browser/network allows playback.':'';}
 updMusicBtn();
 renderMusicControls();
 
@@ -5974,7 +5974,7 @@ let currentHowtoMode='';
 
 function refreshHowto(){const el=document.getElementById('howto');if(!el)return;
   const next=mobileMode?L('HINT_MOBILE'):L('HINT_PC');if(next!==currentHowtoMode){el.innerHTML=next;currentHowtoMode=next;}}
-function __npSetPressedState(el,pressed){if(el)el.setAttribute('aria-pressed',pressed?'true':'false');}
+function __npSetPressedState(el,pressed){if(!el)return;const value=pressed?'true':'false';if(el.getAttribute('aria-pressed')!==value)el.setAttribute('aria-pressed',value);}
 function updateMobileLabel(){const b=document.getElementById('mobileToggle');if(b){b.textContent=TT(mobileMode?'MOBILE ON':'MOBILE OFF');b.classList.toggle('on',mobileMode);__npSetPressedState(b,mobileMode);}}
 function syncElementDisplays() {
   const ui=document.getElementById('mobileUI');
@@ -6612,7 +6612,7 @@ document.getElementById('slotGun').onclick=()=>window.setWeapon('gun');
 document.getElementById('slotSword').onclick=()=>window.setWeapon('sword');
 document.getElementById('slotRocket').onclick=()=>{if(player&&player.rocketUnlocked)window.setWeapon('rocket');};
 const slotRailEl=document.getElementById('slotRail');if(slotRailEl)slotRailEl.onclick=()=>{if(player&&player.railUnlocked)window.setWeapon('rail');};
-document.querySelectorAll('.dbtn').forEach(b=>b.onclick=()=>{document.querySelectorAll('.dbtn').forEach(x=>{const selected=x===b;x.classList.toggle('sel',selected);x.setAttribute('aria-pressed',selected?'true':'false');});difficulty=+b.dataset.d;// FEATURE: persist the chosen difficulty across sessions (see saveSettings).
+document.querySelectorAll('.dbtn').forEach(b=>b.onclick=()=>{document.querySelectorAll('.dbtn').forEach(x=>{const selected=x===b;x.classList.toggle('sel',selected);__npSetPressedState(x,selected);});difficulty=+b.dataset.d;// FEATURE: persist the chosen difficulty across sessions (see saveSettings).
 if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(difficulty);window.saveSettings();});
 const diffCloseBtn=document.getElementById('diffCloseBtn');if(diffCloseBtn)diffCloseBtn.onclick=()=>{closeDifficultyPanel();};
 const diffOkBtn=document.getElementById('diffOkBtn');if(diffOkBtn)diffOkBtn.onclick=()=>{confirmDifficultySelection();};
@@ -11693,7 +11693,7 @@ if(__npContinueBtn){
       difficulty=d;
       if(window.__npSetDifficultyPref)window.__npSetDifficultyPref(d);
     }
-    document.querySelectorAll('.dbtn').forEach(b=>{const selected=+b.dataset.d===difficulty;b.classList.toggle('sel',selected);b.setAttribute('aria-pressed',selected?'true':'false');});
+    document.querySelectorAll('.dbtn').forEach(b=>{const selected=+b.dataset.d===difficulty;b.classList.toggle('sel',selected);__npSetPressedState(b,selected);});
     const m=savedSettings&&savedSettings.gameMode;
     if(m==='adventure'||m==='classic'){gameMode=m;applyGameModeStyles(m);}
     if(__npHasShipClass(savedSettings&&savedSettings.shipClass))shipClass=savedSettings.shipClass;

@@ -336,7 +336,7 @@ function applyLang(){
   const stp=document.querySelector('#statPanel .panelTitle');if(stp)stp.textContent=L('STATS');
   const pt=document.querySelector('#pause .panelTitle');if(pt)pt.textContent=L('PAUSED');
   const setT=document.querySelector('#settings .panelTitle');if(setT)setT.textContent=L('SETTINGS');
-  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent=currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');langBtn.setAttribute('aria-pressed',currentLang==='vi'?'true':'false');}
+  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent=currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');__npSetPressedState(langBtn,currentLang==='vi');}
   const mcraft=document.getElementById('mCraft');if(mcraft)mcraft.textContent=currentLang==='vi'?'CHẾ':'CRAFT';
   const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.textContent=TT('INITIATE');
   const contBtn=document.getElementById('continueBtn');

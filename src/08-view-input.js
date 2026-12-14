@@ -160,7 +160,7 @@ let currentHowtoMode='';
 
 function refreshHowto(){const el=document.getElementById('howto');if(!el)return;
   const next=mobileMode?L('HINT_MOBILE'):L('HINT_PC');if(next!==currentHowtoMode){el.innerHTML=next;currentHowtoMode=next;}}
-function __npSetPressedState(el,pressed){if(el)el.setAttribute('aria-pressed',pressed?'true':'false');}
+function __npSetPressedState(el,pressed){if(!el)return;const value=pressed?'true':'false';if(el.getAttribute('aria-pressed')!==value)el.setAttribute('aria-pressed',value);}
 function updateMobileLabel(){const b=document.getElementById('mobileToggle');if(b){b.textContent=TT(mobileMode?'MOBILE ON':'MOBILE OFF');b.classList.toggle('on',mobileMode);__npSetPressedState(b,mobileMode);}}
 function syncElementDisplays() {
   const ui=document.getElementById('mobileUI');
