@@ -6622,6 +6622,60 @@ test('every pooled gridQuery call site is a known short-lived consumer', () => {
     Object.keys(found).sort().join(', ') + ')');
 });
 
+// The streak strip reads completedDates, which lives in localStorage and is therefore
+// attacker-controlled. Storage already has a sanitizer, but the strip is the first place
+// that turns those values into per-cell text and classes, so the rejection has to hold at
+// the rendering layer too. Future dates are allowed into the set (they cannot be reached by
+// __npDailyStreakCount, which walks backwards from today), so the strip must not paint one
+// as completed inside the visible window.
+test('the streak strip renders tampered completion history safely', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const cases = [
+    ['a non-array is rejected outright', 'not-an-array', 0, 0],
+    // 2026-13-45 is rejected by Date parsing alone; 2026-02-30, 2025-02-29 and 2026-04-31
+    // parse successfully and roll over to a real day, so only the toISOString round-trip
+    // check rejects them. Without these three the round-trip branch is uncovered.
+    ['scalars, objects and malformed dates are dropped', [null, 42, {}, '../../etc/passwd', 'not-a-date', '2026-13-45'], 0, 0],
+    ['impossible-but-parseable calendar dates are dropped', ['2026-02-30', '2025-02-29', '2026-04-31'], 0, 0],
+    ['markup cannot become a date', ['<img src=x onerror=alert(1)>', today], 1, 1],
+    ['duplicates collapse to one day', Array(50).fill(today), 1, 1],
+    ['a full week shows seven completed days', ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', today], 7, 7],
+    // Future dates are deliberately kept in the set (they cannot reach the streak, which
+    // walks backwards from today) but must never mark a visible day.
+    ['future dates never mark a visible day', ['2999-01-01', '2027-06-15'], 0, 2],
+  ];
+  for (const [label, dates, expectedDone, expectedDays] of cases) {
+    const { dom, win: w, doc: d } = bootDesktop();
+    try {
+      const cur = w.__npQA.getDailyContractForTest();
+      w.localStorage.setItem('np_daily_contract_v1', JSON.stringify({
+        version: 1, date: cur.date, id: cur.id, progress: cur.target, completed: true,
+        completedDates: dates,
+      }));
+      const reloaded = w.__npQA.reloadDailyContract();
+      w.__npQA.renderDailyContract();
+      // Load-bearing: every rejected value lands OUTSIDE the visible seven-day window,
+      // so the cell counts stay 0 whether or not the sanitizer accepted it. Only the
+      // sanitized set size can observe the calendar round-trip check.
+      assert(reloaded && reloaded.days === expectedDays,
+        label + ': sanitizer kept ' + (reloaded && reloaded.days) + ' dates, expected ' + expectedDays);
+      const cells = w.__npQA.streakStripForTest();
+      assert(cells && cells.length === 7, label + ': always renders seven cells');
+      assert(cells.filter((c) => c.today).length === 1, label + ': exactly one cell is today');
+      assert(cells.filter((c) => c.done).length === expectedDone,
+        label + ': expected ' + expectedDone + ' completed cells, got ' + cells.filter((c) => c.done).length);
+      // Every cell must stay inside the visible 7-day window and carry a real date.
+      const window7 = new Set(cells.map((c) => c.date));
+      assert(window7.size === 7, label + ': the seven cells are seven distinct days');
+      assert(!window7.has('2999-01-01'), label + ': a future date is not painted into the week');
+      assert(cells.every((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.date || '')), label + ': cell dates are valid');
+      // No injected node may appear anywhere in the panel.
+      assert(!d.getElementById('npStreakXss') && !d.querySelector('#dailyContractStreakStrip img'),
+        label + ': tampered history cannot inject markup');
+    } finally { dom.window.close(); }
+  }
+});
+
 // A polite live region announces a *change*. If a repeated event writes the identical
 // string, most screen readers stay silent, so the second boss of a run announces nothing.
 // The dedupe window must suppress only rapid echoes, never a genuine repeat.
