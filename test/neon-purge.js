@@ -1613,6 +1613,116 @@ test('prefers-reduced-motion is the default but saved settings remain authoritat
   }
 });
 
+test('live reduced-motion follows system changes until the player chooses a setting', () => {
+  const bootWithMedia = (settings, initiallyReduced, legacyListener = false) => {
+    const {dom: testDom, win: testWin} = HARNESS.createWindow(BUNDLE, {desktop: true, settings});
+    const listeners = new Set();
+    const media = {
+      matches: initiallyReduced,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener(type, listener) { if(type==='change') listeners.add(listener); },
+      removeEventListener(type, listener) { if(type==='change') listeners.delete(listener); },
+      addListener(listener) { listeners.add(listener); },
+      removeListener(listener) { listeners.delete(listener); },
+    };
+    if(legacyListener){delete media.addEventListener;delete media.removeEventListener;}
+    testWin.matchMedia = query => query===media.media?media:{matches:false,addEventListener(){},removeEventListener(){}};
+    const result = HARNESS.bootGame(testWin, BUNDLE, {desktop: true});
+    if(result.thrown){testDom.window.close();throw result.thrown;}
+    return {
+      dom:testDom,
+      win:testWin,
+      setPreference(matches){media.matches=matches;for(const listener of [...listeners])listener({matches,media});},
+    };
+  };
+
+  const followsSystem=bootWithMedia({},false);
+  const followsLegacySystem=bootWithMedia({},false,true);
+  const playerChoice=bootWithMedia({},false);
+  try {
+    followsSystem.setPreference(true);
+    assert(followsSystem.win.document.body.classList.contains('reduced-motion'),'a live OS change enables reduced motion before the player chooses');
+    assert(followsSystem.win.document.getElementById('motionToggle').textContent==='MOTION REDUCED','the motion control updates with the live system preference');
+    assert(followsSystem.win.document.getElementById('motionToggle').getAttribute('aria-pressed')==='true','the live reduced-motion state is exposed accessibly');
+    followsSystem.win.saveSettings();
+    const implicitSave=JSON.parse(followsSystem.win.localStorage.getItem('np_settings_v3'));
+    assert(!Object.prototype.hasOwnProperty.call(implicitSave,'reduceMotion'),'following the OS does not persist its preference as an explicit player choice');
+    followsSystem.setPreference(false);
+    assert(!followsSystem.win.document.body.classList.contains('reduced-motion'),'a later live OS change disables reduced motion while it remains implicit');
+
+    followsLegacySystem.setPreference(true);
+    assert(followsLegacySystem.win.document.body.classList.contains('reduced-motion'),'legacy MediaQueryList listeners receive system preference changes');
+
+    const motion=playerChoice.win.document.getElementById('motionToggle');
+    motion.click();
+    assert(playerChoice.win.document.body.classList.contains('reduced-motion'),'the player can explicitly enable reduced motion');
+    playerChoice.setPreference(false);
+    assert(playerChoice.win.document.body.classList.contains('reduced-motion'),'a later OS change cannot override the explicit ON choice');
+    assert(motion.getAttribute('aria-pressed')==='true','the explicit ON choice stays exposed to assistive technology');
+    motion.click();
+    playerChoice.setPreference(true);
+    assert(!playerChoice.win.document.body.classList.contains('reduced-motion'),'an explicit OFF choice also remains authoritative');
+    assert(motion.getAttribute('aria-pressed')==='false','the explicit OFF state is exposed to assistive technology');
+  } finally {
+    followsSystem.dom.window.close();
+    followsLegacySystem.dom.window.close();
+    playerChoice.dom.window.close();
+  }
+});
+
+test('settings toggles expose their current state to assistive technology', () => {
+  const {dom: testDom, win: testWin, doc: testDoc} = bootDesktop();
+  const pressed=id=>testDoc.getElementById(id).getAttribute('aria-pressed');
+  const press=id=>testDoc.getElementById(id).click();
+  try {
+    assert(pressed('autoToggle')==='false','auto-fire starts with an announced OFF state');
+    press('autoToggle');assert(pressed('autoToggle')==='true','auto-fire exposes its ON state after a change');
+    assert(pressed('screenShakeToggle')==='true','screen shake starts with an announced ON state');
+    press('screenShakeToggle');assert(pressed('screenShakeToggle')==='false','screen shake exposes its OFF state after a change');
+    assert(pressed('motionToggle')==='false','the system default OFF state is announced');
+    press('motionToggle');assert(pressed('motionToggle')==='true','reduced motion is announced as enabled');
+    assert(pressed('langToggle')==='false','English is announced as the selected language');
+    press('langToggle');assert(pressed('langToggle')==='true','Vietnamese is announced as the selected language');
+    press('langToggle');assert(pressed('langToggle')==='false','English state is restored when switching back');
+
+    assert(pressed('fpsCap60')==='true'&&pressed('fpsCap30')==='false','the active frame-rate option is announced');
+    press('fpsCap30');
+    assert(pressed('fpsCap60')==='false'&&pressed('fpsCap30')==='true','frame-rate selection state updates on change');
+    const high=testDoc.querySelector('.gfxBtn[data-g="2"]'),medium=testDoc.querySelector('.gfxBtn[data-g="1"]');
+    assert(high.getAttribute('aria-pressed')==='true'&&medium.getAttribute('aria-pressed')==='false','graphics quality selection is announced');
+    medium.click();
+    assert(high.getAttribute('aria-pressed')==='false'&&medium.getAttribute('aria-pressed')==='true','graphics selection state updates on change');
+
+    const target=testDoc.getElementById('autoTargetToggle');
+    assert(target.getAttribute('aria-pressed')===null,'the three-way target-priority control is not misrepresented as a binary toggle');
+    const musicMode=testDoc.querySelector('.musicModeBtn[data-mode="playlist"]');
+    assert(musicMode.getAttribute('aria-pressed')==='true','the selected music mode is announced');
+    const repeatOne=testDoc.querySelector('.musicModeBtn[data-mode="repeat-one"]');
+    repeatOne.click();
+    assert(musicMode.getAttribute('aria-pressed')==='false'&&repeatOne.getAttribute('aria-pressed')==='true','music-mode selection state updates');
+    const normal=testDoc.querySelector('.dbtn[data-d="1"]'),hard=testDoc.querySelector('.dbtn[data-d="2"]');
+    assert(normal.getAttribute('aria-pressed')==='true'&&hard.getAttribute('aria-pressed')==='false','the default difficulty selection is announced at boot');
+    hard.click();
+    assert(normal.getAttribute('aria-pressed')==='false'&&hard.getAttribute('aria-pressed')==='true','difficulty selection state updates');
+    const music=testDoc.getElementById('musicToggle');
+    assert(music.getAttribute('aria-pressed')==='true','music starts with an announced ON state');
+    music.click();assert(music.getAttribute('aria-pressed')==='false','music exposes its OFF state after a change');
+    const mobile=testDoc.getElementById('mobileToggle');
+    assert(mobile.getAttribute('aria-pressed')==='false','mobile mode starts with an announced OFF state');
+    mobile.click();
+    assert(mobile.getAttribute('aria-pressed')==='true','mobile mode exposes its ON state after a change');
+    const leftHand=testDoc.getElementById('mLeftHandToggle');
+    assert(leftHand.getAttribute('aria-pressed')==='false','left-handed controls start with an announced OFF state');
+    leftHand.click();assert(leftHand.getAttribute('aria-pressed')==='true','left-handed controls expose their ON state after a change');
+    const lowPerf=testDoc.getElementById('mobileLowPerfToggle');
+    assert(lowPerf.getAttribute('aria-pressed')==='false','low-performance mode starts with an announced OFF state');
+    lowPerf.click();
+    assert(lowPerf.getAttribute('aria-pressed')==='true','low-performance mode exposes its ON state after a change');
+  } finally {
+    testDom.window.close();
+  }
+});
+
 test('reduced-motion CSS clamp follows the effective JavaScript setting', () => {
   const start = HTML.indexOf('/* The effective setting is resolved in JS');
   const end = HTML.indexOf('/* U-HIGH-2', start);
@@ -4806,7 +4916,9 @@ test('difficulty and game mode persist across reloads', () => {
   try {
     assert(b.win.__npQA.getDifficulty() === 3, 'difficulty survives the reload');
     assert(b.doc.querySelector('.dbtn[data-d="3"]').classList.contains('sel'), 'the HELL button is marked selected');
+    assert(b.doc.querySelector('.dbtn[data-d="3"]').getAttribute('aria-pressed')==='true', 'the restored HELL selection is announced to assistive technology');
     assert(!b.doc.querySelector('.dbtn[data-d="0"]').classList.contains('sel'), 'no other difficulty button is selected');
+    assert(b.doc.querySelector('.dbtn[data-d="0"]').getAttribute('aria-pressed')==='false', 'unselected difficulties expose their inactive state');
     assert(b.win.__npQA.getMode() === 'adventure', 'game mode survives the reload');
     assert(b.doc.body.getAttribute('data-adv-map-open') === '0', 'restoring the mode does NOT pop the map panel open');
     // Adventure runs force NORMAL as the run difficulty — that override must

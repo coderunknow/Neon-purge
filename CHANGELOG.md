@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- The game now follows live operating-system reduced-motion changes until the player explicitly chooses a motion setting; an explicit ON or OFF choice remains authoritative.
+- Settings and selection controls expose their current state with `aria-pressed`, including audio, graphics, FPS, difficulty, language and mobile controls; three-way target priority remains a descriptive state rather than a false binary toggle.
+
 ## [v1.2.1] — 2026-12-13
 
 ### Added

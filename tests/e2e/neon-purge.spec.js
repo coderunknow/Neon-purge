@@ -128,6 +128,12 @@ test.describe('menu + boot', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await expect(page.locator('body')).toHaveClass(/reduced-motion/);
+    await expect(page.locator('#motionToggle')).toHaveAttribute('aria-pressed', 'true');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
+    await expect(page.locator('#motionToggle')).toHaveAttribute('aria-pressed', 'false');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(page.locator('body')).toHaveClass(/reduced-motion/);
     const reducedTransitionSeconds = await page.locator('#startBtn').evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration));
     expect(reducedTransitionSeconds).toBeLessThan(0.001);
 
@@ -138,10 +144,15 @@ test.describe('menu + boot', () => {
     await expect(page.locator('#settings')).toHaveClass(/show/);
     await page.locator('#motionToggle').click();
     await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
+    await expect(page.locator('#motionToggle')).toHaveAttribute('aria-pressed', 'false');
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('np_settings_v3')).reduceMotion)).toBe(false);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
+    await expect(page.locator('#motionToggle')).toHaveAttribute('aria-pressed', 'false');
 
     await page.reload();
     await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
+    await expect(page.locator('#motionToggle')).toHaveAttribute('aria-pressed', 'false');
     const normalTransitionSeconds = await page.locator('#startBtn').evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration));
     expect(normalTransitionSeconds).toBeGreaterThan(0.001);
     expect(errors).toEqual([]);

@@ -203,6 +203,7 @@ const STUBS = `(function installTestStubs(){
   if(typeof HTMLMediaElement!=='undefined'){
     Object.defineProperty(HTMLMediaElement.prototype,'load',{value:noop,configurable:true,writable:true});
     Object.defineProperty(HTMLMediaElement.prototype,'play',{value:()=>Promise.resolve(),configurable:true,writable:true});
+    Object.defineProperty(HTMLMediaElement.prototype,'pause',{value:noop,configurable:true,writable:true});
   }
   // fetch stub (music preloading).
   if(typeof window.fetch==='undefined')window.fetch=()=>Promise.resolve({ok:true,status:200,type:'opaque'});

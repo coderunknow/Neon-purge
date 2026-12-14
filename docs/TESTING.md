@@ -6,8 +6,8 @@
 |-------|---------|----------------|-------------|
 | Structural smoke checks | `npm run smoke` | index.html shell, script compilation, asset references, DOM id wiring, inline handlers, banned leftovers | Node 20+ (no browser) |
 | Production build | `npm run build` | Reassembles source, minifies only the game-script body in `dist/`, validates assets, version and scripts | Node 20+ (no browser) |
-| Unit/integration suite | `npm test` | 169 checks against readable `index.html`: malformed-save recovery, failed daily-write retry, dirty UTC rollover and concurrent-tab 400-date history merge, ship-class profile/snapshot isolation, ARSENAL gate, accessible achievement filtering/progress/localization, run sharing, gameplay, input and rendering regressions | jsdom + Node (headless DOM) |
-| Production-artifact suite | `npm run test:dist` | The same 169 checks against minified `dist/index.html` | jsdom + Node (headless DOM) |
+| Unit/integration suite | `npm test` | 171 checks against readable `index.html`: malformed-save recovery, failed daily-write retry, dirty UTC rollover and concurrent-tab 400-date history merge, live OS reduced-motion changes with explicit-choice protection, accessible setting states and achievement filtering/progress/localization, ship-class profile/snapshot isolation, ARSENAL gate, run sharing, gameplay, input and rendering regressions | jsdom + Node (headless DOM) |
+| Production-artifact suite | `npm run test:dist` | The same 171 checks against minified `dist/index.html` | jsdom + Node (headless DOM) |
 | Benchmark artifact consistency | `npm run check:benchmarks` | Recompute schema-2 paired stats and verify report paths, commits, bundle hashes, and metric results | Node 20+ (no browser) |
 | Playwright E2E | `npm run e2e` | Real-browser rendering: menu, run start, pause/resume, panels, persistence, joystick input, viewports, console errors | Chromium/Firefox/WebKit (desktop), Chrome/Safari mobile, iPad tablet |
 
@@ -27,7 +27,7 @@ step above has run.
 
 ## Browser / device matrix (v1.2.1 audit candidate)
 
-The Playwright project matrix has six targets (15 specs × 6 projects = 90 executions). The current review source at `a93a9c4` passed 90/90 in PR GitHub Actions run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486), covering Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari, and iPad. The local `CI=true npm run e2e` attempt did not reach test assertions because Playwright's managed Chromium executable was absent; the current-source matrix was instead completed successfully by GitHub Actions.
+The Playwright project matrix has six targets (15 specs × 6 projects = 90 executions). Runtime commit `a93a9c4` (also present in the documentation-only head `74924bc`) passed 90/90 in PR GitHub Actions run [49131729759](https://github.com/coderunknow/Neon-purge/actions/runs/49131729759), covering Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari, and iPad. The local `CI=true npm run e2e` attempt did not reach test assertions because Playwright's managed Chromium executable was absent; the current-source matrix was instead completed successfully by GitHub Actions.
 
 | Configuration | Engine | Viewport | Input | v1.2.1 candidate verification |
 |---------------|--------|----------|-------|-------------------------------|
@@ -54,7 +54,7 @@ When physical devices become available, verify:
 
 ## CI
 
-`.github/workflows/ci.yml` runs static lint, browser-benchmark syntax and artifact consistency checks, smoke checks (9), the 169-check source suite, 50-cycle lifecycle stress, DOM/canvas budgets, the behavioral benchmark gate, minified production build, the same 169 checks against `dist/index.html`, version consistency, `npm audit`, and Playwright E2E across all six projects on every push/PR. Each E2E matrix runner installs only its required browser engine. Current-source local `npm run ci` and `npm run audit` passed (zero vulnerabilities). The current review candidate's PR Actions run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486) passed the full CI job and all six E2E projects (90/90). These are browser-emulation results, not physical-device testing.
+`.github/workflows/ci.yml` runs static lint, browser-benchmark syntax and artifact consistency checks, smoke checks (9), the 171-check source suite, 50-cycle lifecycle stress, DOM/canvas budgets, the behavioral benchmark gate, minified production build, the same 171 checks against `dist/index.html`, version consistency, `npm audit`, and Playwright E2E across all six projects on every push/PR. Each E2E matrix runner installs only its required browser engine. Current-source local `npm run ci` and `npm run audit` passed (zero vulnerabilities). The latest PR Actions run [49131729759](https://github.com/coderunknow/Neon-purge/actions/runs/49131729759) passed the full CI job and all six E2E projects (90/90), including benchmark consistency with all 31 committed report/stat pairs. These are browser-emulation results, not physical-device testing.
 
 `.github/workflows/pages.yml` deploys to GitHub Pages only when Pages is enabled and the matching CI run succeeded. While Pages is disabled by owner decision, the workflow emits a notice and skips the deploy job; it does not fail. The pre-deploy quality gates and post-deployment smoke test run only on an enabled Pages deployment. Production hosting is through Vercel; Vercel deployment and rollback are outside this workflow.
 

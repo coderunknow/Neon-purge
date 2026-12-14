@@ -336,7 +336,7 @@ function applyLang(){
   const stp=document.querySelector('#statPanel .panelTitle');if(stp)stp.textContent=L('STATS');
   const pt=document.querySelector('#pause .panelTitle');if(pt)pt.textContent=L('PAUSED');
   const setT=document.querySelector('#settings .panelTitle');if(setT)setT.textContent=L('SETTINGS');
-  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent=currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');}
+  const langBtn=document.getElementById('langToggle');if(langBtn){langBtn.textContent=currentLang.toUpperCase();langBtn.classList.toggle('on',currentLang==='vi');langBtn.setAttribute('aria-pressed',currentLang==='vi'?'true':'false');}
   const mcraft=document.getElementById('mCraft');if(mcraft)mcraft.textContent=currentLang==='vi'?'CHẾ':'CRAFT';
   const startBtn=document.getElementById('startBtn');if(startBtn)startBtn.textContent=TT('INITIATE');
   const contBtn=document.getElementById('continueBtn');
@@ -554,10 +554,26 @@ window.shareBestRun=shareBestRun;
 const WORLD=3200;
 let GFX=Number.isFinite(savedSettings.gfx)?savedSettings.gfx:2;
 let screenShakeEnabled=savedSettings.shake!==false;
-function prefersReducedMotion(){try{return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(_){return false;}}
+let __npReducedMotionMedia=null;
+try{__npReducedMotionMedia=window.matchMedia('(prefers-reduced-motion: reduce)');}catch(_){}
+function prefersReducedMotion(){return !!(__npReducedMotionMedia&&__npReducedMotionMedia.matches);}
 // Keep the OS-derived default implicit; unrelated saves must not turn it into a user choice.
 let __npReduceMotionExplicit=typeof savedSettings.reduceMotion==='boolean';
 let reduceMotion=__npReduceMotionExplicit?savedSettings.reduceMotion:prefersReducedMotion();
+function __npApplySystemReducedMotion(event){
+  if(__npReduceMotionExplicit)return;
+  const next=event&&typeof event.matches==='boolean'?event.matches:prefersReducedMotion();
+  if(next===reduceMotion)return;
+  reduceMotion=next;
+  if(typeof window.applySettingsVisuals==='function')window.applySettingsVisuals();
+  if(typeof window.updateSettingsButtons==='function')window.updateSettingsButtons();
+}
+if(__npReducedMotionMedia){
+  try{
+    if(typeof __npReducedMotionMedia.addEventListener==='function')__npReducedMotionMedia.addEventListener('change',__npApplySystemReducedMotion);
+    else if(typeof __npReducedMotionMedia.addListener==='function')__npReducedMotionMedia.addListener(__npApplySystemReducedMotion);
+  }catch(_){}
+}
 let colorIntensity=Number.isFinite(savedSettings.colorIntensity)?savedSettings.colorIntensity:1;
 let textScale=Number.isFinite(savedSettings.textScale)?savedSettings.textScale:1;
 const glowOn=()=>GFX>=1;
