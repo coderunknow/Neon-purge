@@ -203,6 +203,7 @@ const STUBS = `(function installTestStubs(){
   if(typeof HTMLMediaElement!=='undefined'){
     Object.defineProperty(HTMLMediaElement.prototype,'load',{value:noop,configurable:true,writable:true});
     Object.defineProperty(HTMLMediaElement.prototype,'play',{value:()=>Promise.resolve(),configurable:true,writable:true});
+    Object.defineProperty(HTMLMediaElement.prototype,'pause',{value:noop,configurable:true,writable:true});
   }
   // fetch stub (music preloading).
   if(typeof window.fetch==='undefined')window.fetch=()=>Promise.resolve({ok:true,status:200,type:'opaque'});
@@ -329,19 +330,19 @@ function bootGame(win, bundle, opts) {
     win.eval(bundle.platformScript);
     win.eval(CG_ADS);
     if (typeof opts.beforeGameEval === 'function') opts.beforeGameEval(win);
-    // opts.gameScript lets a measurement inject a test-only epilogue INSIDE the
-    // bundle's IIFE (e.g. the weather pin used to compare against a commit that
-    // predates the __npQA.setWeather hook). Never used by the shipped game.
-    // The marker is only ever prepended once, so a caller may mutate the window
-    // between two boots of the same bundle (test/neon-purge.js pins a probe
-    // window this way) without stacking copies of the shim.
-    let script = opts.gameScript || bundle.gameScript;
+    // loadBundle strips the HTML wrapper before eval, so gameScript is already
+    // the IIFE body. Appending to a last "})();" is unsafe: that token may close
+    // a nested expression (or occur inside an arrow callback after minification),
+    // corrupting syntax or placing the hook in the wrong scope. Modern bundles
+    // expose __npQA.setWeather; older frozen benchmark bundles get a legacy pin
+    // hook at the end of the body. Never patch shipped HTML.
+    const script = opts.gameScript || bundle.gameScript;
+    const hasWeatherQaHook = /\bsetWeather\s*(?:\(|:)/.test(script);
     const SHIM = 'window.__npPinWeather=';
-    const close = script.lastIndexOf('})();');
-    if (script.indexOf(SHIM) === -1 && close >= 0) {
-      script = script.slice(0, close) + SHIM + 'function(w){weather=w;_prevWeather=w;weatherTimer=Infinity;};' + script.slice(close);
-    }
-    win.eval(script);
+    const gameScript = script.indexOf(SHIM) >= 0 || hasWeatherQaHook
+      ? script
+      : script + '\n' + SHIM + 'function(w){weather=w;_prevWeather=w;weatherTimer=Infinity;};';
+    win.eval(gameScript);
   } catch (e) {
     thrown = e;
   }

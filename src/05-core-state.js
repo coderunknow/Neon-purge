@@ -24,7 +24,7 @@ let player,cam,camShake,hitStop,spawnTimer,gameTime,waveTime,waveNum,bgPulse;
 let bossActive,bossRef,upgradeChoices,bossReward,stats,runId=0;
 // Single authoritative version — kept in sync with package.json "version"
 // and validated by CI on every build (scripts/build.js).
-const GAME_VERSION='1.0.0';
+const GAME_VERSION='1.1.0';
 window.GAME_VERSION=GAME_VERSION;
 let streakCount,streakTimer,firstStrike,aceWindow,aceKills;
 let cutscene,slowmo=1,zoom=1,isNight=true;
@@ -217,34 +217,132 @@ let _phantomWasActive=false; // tracks Phantom Rush active state for wall push-o
 let weather='clear',weatherTimer=0,lightningFlash=0;
 let eliteChance=0,pendingLevelUpCount=0;
 
+// The ARSENAL achievement deliberately requires an expanded weapon set, not only the starter pair.
+const __NP_ARSENAL_ACHIEVEMENT_MIN_WEAPONS=3;
 // Achievements
-const achievements={};
 const ACHIEVE_LIST=[
-  {id:'first_strike',name:'FIRST STRIKE',desc:'Complete your first takedown'},
-  {id:'wave5',name:'SURVIVOR',desc:'Reach wave 5'},
-  {id:'wave10',name:'VETERAN',desc:'Reach wave 10'},
-  {id:'boss1',name:'BOSS BREAKER',desc:'Defeat your first boss'},
-  {id:'combo10',name:'COMBO MASTER',desc:'Get a 10x combo'},
-  {id:'gold100',name:'WEALTHY',desc:'Earn 100 gold total'},
-  {id:'level10',name:'ASCENDED',desc:'Reach level 10'},
-  {id:'score5000',name:'HIGH SCORER',desc:'Score 5000 points'},
+  {id:'first_strike',name:'FIRST STRIKE',desc:'Complete your first takedown',progressSource:'kills',progressTarget:1},
+  {id:'wave5',name:'SURVIVOR',desc:'Reach wave 5',progressSource:'wave',progressTarget:5},
+  {id:'wave10',name:'VETERAN',desc:'Reach wave 10',progressSource:'wave',progressTarget:10},
+  {id:'boss1',name:'BOSS BREAKER',desc:'Defeat your first boss',progressSource:'bossKills',progressTarget:1},
+  {id:'combo10',name:'COMBO MASTER',desc:'Get a 10x combo',progressSource:'maxCombo',progressTarget:10},
+  {id:'gold100',name:'WEALTHY',desc:'Earn 100 gold total',progressSource:'goldEarned',progressTarget:100},
+  {id:'level10',name:'ASCENDED',desc:'Reach level 10',progressSource:'level',progressTarget:10},
+  {id:'score5000',name:'HIGH SCORER',desc:'Score 5000 points',progressSource:'score',progressTarget:5000},
   {id:'rocket_unlock',name:'HEAVY ARMS',desc:'Unlock the Rocket Launcher'},
   {id:'rail_unlock',name:'LIGHTNING ROD',desc:'Unlock the Railgun'},
   {id:'no_hit_wave',name:'UNTOUCHABLE',desc:'Complete a wave without taking damage'},
-  {id:'wave20',name:'IMMORTAL',desc:'Reach wave 20'},
-  {id:'kills500',name:'OVERRUN',desc:'Defeat 500 enemies in one run'},
-  {id:'score10000',name:'LEGENDARY',desc:'Score 10000 points'},
-  {id:'all_weapons',name:'ARSENAL',desc:'Use every unlocked weapon in one run'},
-  {id:'combo20',name:'UNSTOPPABLE',desc:'Get a 20x combo'},
+  {id:'wave20',name:'IMMORTAL',desc:'Reach wave 20',progressSource:'wave',progressTarget:20},
+  {id:'kills500',name:'OVERRUN',desc:'Defeat 500 enemies in one run',progressSource:'kills',progressTarget:500},
+  {id:'score10000',name:'LEGENDARY',desc:'Score 10000 points',progressSource:'score',progressTarget:10000},
+  {id:'all_weapons',name:'ARSENAL',desc:'Use every unlocked weapon (minimum 3) in one run',progressSource:'weapons'},
+  {id:'combo20',name:'UNSTOPPABLE',desc:'Get a 20x combo',progressSource:'maxCombo',progressTarget:20},
+  {id:'daily_contract',name:'DAILY DRIVER',desc:'Complete a daily contract',progressSource:'dailyContract'},
+  {id:'daily_streak7',name:'DEDICATED',desc:'Complete daily contracts on 7 consecutive UTC days',progressSource:'dailyStreak',progressTarget:7},
+  {id:'daily_streak30',name:'DAILY LEGEND',desc:'Complete daily contracts on 30 consecutive UTC days',progressSource:'dailyStreak',progressTarget:30},
 ];
-function unlockAchievement(id){if(achievements[id])return;achievements[id]=true;
-  const a=ACHIEVE_LIST.find(x=>x.id===id);if(!a)return;
-  SFX.achieve();
+// Storage is untrusted: copy only own, literal-true flags from the catalog. This
+// prevents inherited __proto__ data from pre-unlocking achievements or hiding them.
+function __npSanitizeAchievementFlags(raw){
+  const safe=Object.create(null);
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return safe;
+  for(const {id} of ACHIEVE_LIST){
+    try{if(Object.getOwnPropertyDescriptor(raw,id)?.value===true)safe[id]=true;}catch(_){}
+  }
+  return safe;
+}
+const achievements=__npSanitizeAchievementFlags(loadJSON(STORE.achieve,{}));
+function __npAchievementProgress(a){
+  if(!a||!a.progressSource)return null;
+  let value=0,target=a.progressTarget;
+  try{
+    switch(a.progressSource){
+      case'kills':value=stats&&stats.kills;break;
+      case'bossKills':value=stats&&stats.bossKills;break;
+      case'maxCombo':value=stats&&stats.maxCombo;break;
+      case'goldEarned':value=stats&&stats.goldEarned;break;
+      case'wave':value=waveNum;break;
+      case'level':value=player&&player.level;break;
+      case'score':value=score;break;
+      case'weapons':
+        if(player){
+          const available=__npAvailableWeapons(player),used=__npSanitizeWeaponsUsed(player.weaponsUsed,player);
+          target=Math.max(__NP_ARSENAL_ACHIEVEMENT_MIN_WEAPONS,available.length);
+          value=available.reduce((count,id)=>count+(used.has(id)?1:0),0);
+        }else return null;
+        break;
+      case'dailyContract':
+        if(dailyContract&&dailyContract.contract){target=dailyContract.contract.target;value=dailyContract.progress;}
+        break;
+      case'dailyStreak':
+        if(dailyContract)value=__npDailyStreakCount(dailyContract.completedDates,dailyContract.date);
+        break;
+      default:return null;
+    }
+  }catch(_){return null;}
+  if(!Number.isSafeInteger(target)||target<=0)return null;
+  const current=Number.isFinite(value)?Math.floor(value):0;
+  return{current:Math.max(0,Math.min(target,current)),target};
+}
+let __npAchievementLockedOnly=false;
+function __npToggleAchievementGallery(){const panel=document.getElementById('achievementPanel');if(panel)panel.classList.toggle('collapsed');renderAchievementGallery();}
+function __npToggleAchievementLockedOnly(){__npAchievementLockedOnly=!__npAchievementLockedOnly;renderAchievementGallery();}
+function renderAchievementGallery(){
+  const panel=document.getElementById('achievementPanel'),body=document.getElementById('achievementBody');
+  const title=document.getElementById('achievementTitle'),toggle=document.getElementById('achievementToggle');
+  const filter=document.getElementById('achievementFilterToggle');
+  if(!panel||!body||!title||!toggle||!filter)return;
+  const collapsed=panel.classList.contains('collapsed');
+  const unlocked=ACHIEVE_LIST.reduce((count,a)=>count+(achievements[a.id]===true?1:0),0);
+  title.textContent=TT('ACHIEVEMENTS')+' · '+unlocked+'/'+ACHIEVE_LIST.length;
+  toggle.textContent=TT(collapsed?'VIEW':'HIDE');
+  toggle.setAttribute('aria-expanded',collapsed?'false':'true');
+  body.setAttribute('aria-hidden',collapsed?'true':'false');
+  filter.textContent=TT(__npAchievementLockedOnly?'SHOW ALL':'LOCKED ONLY');
+  filter.setAttribute('aria-label',TT(__npAchievementLockedOnly?'Show all achievements':'Show locked achievements only'));
+  filter.setAttribute('aria-pressed',__npAchievementLockedOnly?'true':'false');
+  toggle.onclick=__npToggleAchievementGallery;
+  filter.onclick=__npToggleAchievementLockedOnly;
+  if(collapsed)return;
+  const visible=__npAchievementLockedOnly?ACHIEVE_LIST.filter(a=>achievements[a.id]!==true):ACHIEVE_LIST;
+  const progressValues=visible.map(__npAchievementProgress);
+  const renderKey=currentLang+':'+(__npAchievementLockedOnly?'locked':'all')+':'+ACHIEVE_LIST.map(a=>achievements[a.id]===true?'1':'0').join('')+':'+progressValues.map(p=>p?p.current+'/'+p.target:'-').join(',');
+  if(body.dataset.renderKey===renderKey&&body.children.length===visible.length)return;
+  body.textContent='';
+  for(let i=0;i<visible.length;i++){
+    const a=visible[i],earned=achievements[a.id]===true,row=document.createElement('div');
+    row.className='achievementRow'+(earned?' earned':'');row.dataset.achievementId=a.id;
+    const copy=document.createElement('div'),name=document.createElement('strong'),desc=document.createElement('span');
+    copy.className='achievementCopy';name.textContent=TT(a.name);desc.textContent=TT(a.desc);
+    copy.appendChild(name);copy.appendChild(desc);
+    const progress=progressValues[i];
+    if(progress){
+      const value=earned?progress.target:progress.current,track=document.createElement('div'),fill=document.createElement('span'),label=document.createElement('span');
+      track.className='achievementProgress';track.setAttribute('role','progressbar');
+      track.setAttribute('aria-label',TT(a.name)+' '+TT('PROGRESS'));track.setAttribute('aria-valuemin','0');
+      track.setAttribute('aria-valuemax',String(progress.target));track.setAttribute('aria-valuenow',String(value));
+      fill.style.width=(value/progress.target*100)+'%';track.appendChild(fill);
+      label.className='achievementProgressValue';label.textContent=TT('PROGRESS')+' · '+value+'/'+progress.target;
+      copy.appendChild(track);copy.appendChild(label);
+    }
+    const status=document.createElement('span');status.className='achievementStatus';status.textContent=TT(earned?'UNLOCKED':'LOCKED');
+    row.appendChild(copy);row.appendChild(status);body.appendChild(row);
+  }
+  body.dataset.renderKey=renderKey;
+}
+function unlockAchievement(id){
+  const a=ACHIEVE_LIST.find(x=>x.id===id);
+  if(!a||achievements[id]===true)return false;
+  achievements[id]=true;
+  try{SFX.achieve();}catch(_){}
   const el=document.getElementById('achieveToast');
-  el.textContent=a.name+' — '+a.desc;
-  el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
-  saveJSON(STORE.achieve,achievements);}
-Object.assign(achievements,loadJSON(STORE.achieve,{}));
+  if(el){el.textContent=TT(a.name)+' — '+TT(a.desc);el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  saveJSON(STORE.achieve,achievements);
+  renderAchievementGallery();
+  return true;
+}
+window.__npRenderAchievementGallery=renderAchievementGallery;
+renderAchievementGallery();
 function updateHighscoreDisplay(extra){
   const el=document.getElementById('highscoreDisplay');if(!el)return;
   if(highScore>0){el.classList.remove('hidden');el.textContent=TT('BEST SCORE')+': '+highScore+(extra||'');}

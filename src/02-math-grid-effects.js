@@ -201,15 +201,45 @@ let screenFlash={color:'',alpha:0,decay:0};
 function flashScreen(color,alpha,decay){screenFlash={color,alpha,decay};}
 
 /* ===== DPS TRACKER ===== */
-const dpsWindow=[];let currentDPS=0, _lastDpsCalcTs=0;
-// Window records are recycled: once the 1000-entry cap is reached the record
-// shifted off the front is refilled and re-pushed, so a sustained damage stream
-// stops allocating one {t,d} object per hit.
-function trackDPS(dmg){const now=performance.now();if(dmg==null||typeof dmg!=='number')return;const d=Number(dmg);if(Number.isFinite(now)&&Number.isFinite(d)){const rec=dpsWindow.length>=1000?dpsWindow.shift():{t:0,d:0};rec.t=now;rec.d=d;dpsWindow.push(rec);}} // reject null/undefined/NaN/Infinity/strings; cap to prevent unbounded growth
-function calcDPS(){let now=performance.now();if(!Number.isFinite(now))now=Date.now();if(!Number.isFinite(_lastDpsCalcTs))_lastDpsCalcTs=now;if(now-_lastDpsCalcTs<250)return currentDPS;_lastDpsCalcTs=now;while(dpsWindow.length&&(!dpsWindow[0]||!Number.isFinite(dpsWindow[0].t)||now-dpsWindow[0].t>3000))dpsWindow.shift();
-  // Plain loop instead of reduce with a closure: one fewer allocation per call.
-  let sum=0;for(let i=0;i<dpsWindow.length;i++){const rec=dpsWindow[i];if(rec&&Number.isFinite(rec.d))sum+=rec.d;}
-  currentDPS=sum/3;return currentDPS;}
+const DPS_WINDOW_CAPACITY=1000;
+const dpsWindow=[];let dpsWindowHead=0,dpsWindowCount=0,currentDPS=0,_lastDpsCalcTs=0;
+// Keep the active records in a bounded ring. Array.shift() moved up to 999
+// references for every hit after saturation; head/count make append and expiry O(1).
+function resetDpsWindow(){
+  dpsWindowHead=0;dpsWindowCount=0;currentDPS=0;_lastDpsCalcTs=0;
+  // Preserve the small record pool across retries; these records contain numbers only.
+  for(let i=0;i<dpsWindow.length;i++){const rec=dpsWindow[i];if(rec){rec.t=0;rec.d=0;}}
+}
+function dpsWindowAt(i){return Number.isInteger(i)&&i>=0&&i<dpsWindowCount?dpsWindow[(dpsWindowHead+i)%DPS_WINDOW_CAPACITY]||null:null;}
+function trackDPS(dmg){
+  const now=performance.now();
+  if(typeof dmg!=='number'||!Number.isFinite(dmg)||!Number.isFinite(now))return;
+  let slot,rec;
+  if(dpsWindowCount===DPS_WINDOW_CAPACITY){
+    slot=dpsWindowHead;rec=dpsWindow[slot];
+    dpsWindowHead=(dpsWindowHead+1)%DPS_WINDOW_CAPACITY;
+  }else{
+    slot=(dpsWindowHead+dpsWindowCount)%DPS_WINDOW_CAPACITY;
+    rec=dpsWindow[slot];if(!rec)rec={t:0,d:0};
+    dpsWindowCount++;
+  }
+  rec.t=now;rec.d=dmg;dpsWindow[slot]=rec;
+}
+function calcDPS(){
+  let now=performance.now();if(!Number.isFinite(now))now=Date.now();
+  if(!Number.isFinite(_lastDpsCalcTs))_lastDpsCalcTs=now;
+  if(now-_lastDpsCalcTs<250)return currentDPS;
+  _lastDpsCalcTs=now;
+  while(dpsWindowCount){
+    const rec=dpsWindow[dpsWindowHead];
+    if(rec&&Number.isFinite(rec.t)&&now-rec.t<=3000)break;
+    dpsWindowHead=(dpsWindowHead+1)%DPS_WINDOW_CAPACITY;dpsWindowCount--;
+  }
+  if(!dpsWindowCount)dpsWindowHead=0;
+  // Traverse oldest-to-newest, matching the previous summation order exactly.
+  let sum=0;for(let i=0;i<dpsWindowCount;i++){const rec=dpsWindow[(dpsWindowHead+i)%DPS_WINDOW_CAPACITY];if(rec&&Number.isFinite(rec.d))sum+=rec.d;}
+  currentDPS=sum/3;return currentDPS;
+}
 
 /* ===== OFFSCREEN ENEMY INDICATORS ===== */
 const offscreenArrows=[];let __npOffscreenArrowCount=0;

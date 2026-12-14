@@ -3,9 +3,20 @@
 // cast fires the rail beam). The shared pool rotates per query and can wrap onto
 // a buffer such a loop is still iterating, so these sites pass their own array.
 const __npBlastNeighbors=[],__npSwordReachNeighbors=[],__npNovaNeighbors=[],__npSwordArcNeighbors=[],__npFreezeNeighbors=[];
-function setWeapon(w){if(!player)return;if(w==='rocket'&&!player.rocketUnlocked)return;if(w==='rail'&&!player.railUnlocked)return;player.weapon=w;
-  if(player.weaponsUsed){if(!(player.weaponsUsed instanceof Set))player.weaponsUsed=new Set(player.weaponsUsed||['gun']);player.weaponsUsed.add(w);}
-  if(player.weaponsUsed){const total=2+(player.rocketUnlocked?1:0)+(player.railUnlocked?1:0);if(total>=3&&player.weaponsUsed.size>=total)unlockAchievement('all_weapons');}
+const __NP_WEAPON_SETS=Object.freeze({
+  starter:Object.freeze(['gun','sword']),rocket:Object.freeze(['gun','sword','rocket']),
+  rail:Object.freeze(['gun','sword','rail']),all:Object.freeze(['gun','sword','rocket','rail']),
+});
+function __npAvailableWeapons(p){const rocket=!!(p&&p.rocketUnlocked),rail=!!(p&&p.railUnlocked);return rocket?(rail?__NP_WEAPON_SETS.all:__NP_WEAPON_SETS.rocket):(rail?__NP_WEAPON_SETS.rail:__NP_WEAPON_SETS.starter);}
+function __npSanitizeWeaponsUsed(raw,p){
+  const allowed=__npAvailableWeapons(p);
+  if(raw instanceof Set&&raw.has('gun')&&raw.size<=allowed.length){let valid=true;for(const id of raw)if(!allowed.includes(id)){valid=false;break;}if(valid)return raw;}
+  const entries=Array.isArray(raw)?raw:[],used=new Set(['gun']);
+  for(const id of entries)if(allowed.includes(id))used.add(id);
+  return used;
+}
+function setWeapon(w){if(!player)return;const available=__npAvailableWeapons(player);player.weaponsUsed=__npSanitizeWeaponsUsed(player.weaponsUsed,player);if(!available.includes(w))return;player.weapon=w;player.weaponsUsed.add(w);
+  if(available.length>=__NP_ARSENAL_ACHIEVEMENT_MIN_WEAPONS&&player.weaponsUsed.size>=available.length)unlockAchievement('all_weapons');
   try{const sg=document.getElementById('slotGun');if(sg)sg.classList.toggle('active',w==='gun');}catch(_){}
   try{const ss=document.getElementById('slotSword');if(ss)ss.classList.toggle('active',w==='sword');}catch(_){}
   try{const srk=document.getElementById('slotRocket');if(srk)srk.classList.toggle('active',w==='rocket');}catch(_){}

@@ -5,8 +5,9 @@
 // EACH ARM. With this machine's ±12 % noise floor, two arms of the SAME file can show a
 // +9 % median difference, so a median-of-medians delta cannot support a claim. The record
 // now stores every repetition (results.<arm>.perRun), which makes the paired question
-// answerable: rep i of the candidate ran immediately after rep i of the baseline, on the
-// same machine in the same state, so the PAIRED difference is the observation.
+// answerable. New reports alternate AB/BA to balance first/second-position effects; older
+// records ran AB only. Within each repetition the two arms are adjacent, and perRun arrays
+// retain canonical arm order, so the PAIRED difference remains the observation.
 //
 // Outputs, per metric: median paired difference, a bootstrap 95 % confidence interval of
 // that median, and an exact two-sided sign test (binomial, no normal approximation —
@@ -146,7 +147,8 @@ function main() {
   console.log('NEON PURGE paired A/B analysis — ' + out.file);
   console.log('  baseline ' + record.results.baseline.path + '  (commit ' + (out.baselineCommit || 'UNSPECIFIED') + ', sha256 ' + (out.baselineSha256 || 'UNSPECIFIED') + ')');
   console.log('  candidate ' + record.results.candidate.path + '  (commit ' + (out.candidateCommit || 'UNSPECIFIED') + ', sha256 ' + (out.candidateSha256 || 'UNSPECIFIED') + ')');
-  console.log('  ' + out.pairs + ' interleaved pairs, seed ' + out.seed + ' — significance level 0.05');
+  const orderDescription = (record.config || {}).armOrder || 'legacy AB order';
+  console.log('  ' + out.pairs + ' pairs (' + orderDescription + '), seed ' + out.seed + ' — significance level 0.05');
   console.log('  (paired diffs are candidate minus baseline; negative = candidate better)\n');
   console.log('  metric                 baseline   candidate      Δ%    median diff     95% CI          better in    p      verdict');
   for (const name of Object.keys(out.metrics)) {

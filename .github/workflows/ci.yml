@@ -44,6 +44,8 @@ jobs:
         run: npm run smoke
       - name: Automated test suite
         run: npm test
+      - name: Gameplay lifecycle stress test
+        run: npm run test:stress
       - name: DOM-churn budget
         run: npm run test:perf
       - name: Canvas draw-call budget
@@ -55,6 +57,8 @@ jobs:
         run: npm run bench:check
       - name: Production build + asset validation
         run: npm run build
+      - name: Behaviour suite against minified production build
+        run: npm run test:dist
       - name: Version consistency check
         run: npm run check:version
       - name: Dependency security audit

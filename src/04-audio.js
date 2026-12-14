@@ -184,6 +184,7 @@ function renderMusicControls(){
       const b=document.createElement('button');
       b.className='musicTrackBtn';
       b.classList.toggle('sel',i===currentMusicIndex);
+      __npSetPressedState(b,i===currentMusicIndex);
       b.classList.toggle('loading',t.status==='loading');
       b.classList.toggle('error',t.status==='fallback');
       const suffix=t.status==='loading'?' …':(t.status==='fallback'?' ERROR':'');
@@ -198,6 +199,7 @@ function renderMusicControls(){
     const lab=MUSIC_MODE_LABELS[mode]||{en:mode,vi:mode};
     b.textContent=currentLang==='vi'?lab.vi:lab.en;
     b.classList.toggle('on',musicMode===mode);
+    __npSetPressedState(b,musicMode===mode);
   });
   const title=document.getElementById('musicPanelTitle');if(title)title.textContent=musicLang('BACKGROUND MUSIC PLAYLIST','DANH SÁCH NHẠC NỀN');
   const st=document.getElementById('musicStatus');
@@ -272,7 +274,7 @@ const SFX={
   achieve:()=>{blip(660,0.12,'square',0.14,1.4);setTimeout(()=>blip(880,0.14,'triangle',0.14,1.2),100);setTimeout(()=>blip(1100,0.15,'sine',0.12,1.1),200);}
 };
 function toggleMusic(){musicWanted=!musicWanted;window.initAudio();if(musicWanted){tryStartMusic();}else{if(musicEl)musicEl.pause();musicOn=false;updMusicBtn();renderMusicControls();}if(typeof window.saveSettings==='function')window.saveSettings();}
-function updMusicBtn(){const b=document.getElementById('musicToggle');if(!b)return;b.textContent=TT(musicWanted?(musicOn?'MUSIC ON':'MUSIC READY'):'MUSIC OFF');b.classList.toggle('on',musicWanted);b.title=musicWanted&&!musicOn?'Music will start after browser/network allows playback.':'';}
+function updMusicBtn(){const b=document.getElementById('musicToggle');if(!b)return;b.textContent=TT(musicWanted?(musicOn?'MUSIC ON':'MUSIC READY'):'MUSIC OFF');b.classList.toggle('on',musicWanted);__npSetPressedState(b,musicWanted);b.title=musicWanted&&!musicOn?'Music will start after browser/network allows playback.':'';}
 updMusicBtn();
 renderMusicControls();
 

@@ -332,18 +332,9 @@ function measureCanvasOps(bundle, userOpts) {
   const KEYS = ['path', 'draw', 'text', 'state', 'transform', 'gradient', 'dash', 'imageData',
     'style', 'shadowOn', 'blit', 'other', 'total'];
 
-  const shimOpts = {};
-  if (opts.weather) {
-    // Works against commits that predate the __npQA.setWeather hook: the shim is
-    // appended inside the IIFE, so both arms get the same pinned workload.
-    const i = bundle.gameScript.lastIndexOf('})();');
-    if (i >= 0) {
-      shimOpts.gameScript = bundle.gameScript.slice(0, i) +
-        'window.__npPinWeather=function(w){weather=w;_prevWeather=w;weatherTimer=Infinity;};' +
-        bundle.gameScript.slice(i);
-    }
-  }
-  const res = bootGame(win, bundle, shimOpts);
+  // bootGame uses the real QA setter when available and appends a legacy-only
+  // shim at the end of the stripped script body for older frozen bundles.
+  const res = bootGame(win, bundle);
   if (res.thrown) throw new Error('BOOT THREW: ' + (res.thrown.stack || res.thrown));
   if (res.errs.length) throw new Error('BOOT ERRORS: ' + JSON.stringify(res.errs));
 

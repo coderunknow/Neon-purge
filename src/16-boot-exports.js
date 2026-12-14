@@ -513,7 +513,7 @@ function __npRetryFromDeath(){
 window.__npRetryFromDeath=__npRetryFromDeath;
 addEventListener('keydown',e=>{
   if(e.repeat||e.isComposing||e.key==='Process'||e.keyCode===229)return;
-  if(isEditableTarget(e.target)||state!=='dead'||keyId(e)!=='r')return;
+  if(isEditableTarget(e.target)||state!=='dead'||e.code!=='KeyR')return;
   if(__npRetryFromDeath())e.preventDefault();
 });
 
@@ -620,7 +620,7 @@ try {
   // Export core gameplay functions so later patch layers can safely reference them
   // across IIFE boundaries without causing ReferenceError.
   // Skill click/tap help tooltip (PC + mobile safe)
-(function installSkillTooltip(){const box=document.getElementById('npSkillTooltip');if(!box)return;const info=[['E · TIME FRACTURE','Freezes nearby enemies in place for 4 seconds.'],['R · NOVA BURST','Radial explosion / ultimate effect around your ship.'],['F · PHANTOM RUSH','Invulnerable rush. Now collides with walls and pushes out safely.'],['G · ORBITAL SHIELD','Summons orbiting shields that damage enemies and block bullets.'],['T · PLASMA STORM','Hold/aim a wide energy beam. More kills increase its resonance damage.']];let timer=0;function show(i){const it=info[i];if(!it)return;box.innerHTML='<b>'+it[0]+'</b><br>'+it[1];box.classList.add('show');box.setAttribute('aria-hidden','false');clearTimeout(timer);timer=setTimeout(()=>{box.classList.remove('show');box.setAttribute('aria-hidden','true');},4200);}for(let i=0;i<5;i++){const el=document.getElementById('sk'+i);if(!el)continue;el.addEventListener('click',e=>{if(state==='playing'||state==='paused'||state==='levelup'){show(i);e.preventDefault();}},true);el.addEventListener('pointerenter',()=>show(i));}})();
+(function installSkillTooltip(){const box=document.getElementById('npSkillTooltip');if(!box)return;const names=['TIME FRACTURE','NOVA BURST','PHANTOM RUSH','ORBITAL SHIELD','PLASMA STORM'],info=['Freezes nearby enemies in place for 4 seconds.','Radial explosion / ultimate effect around your ship.','Invulnerable rush. Now collides with walls and pushes out safely.','Summons orbiting shields that damage enemies and block bullets.','Hold/aim a wide energy beam. More kills increase its resonance damage.'];let timer=0;function show(i){const description=info[i];if(!description)return;const binding=__npKeyBindingLabel('skill'+(i+1));box.innerHTML='<b>'+binding+' · '+names[i]+'</b><br>'+description;box.classList.add('show');box.setAttribute('aria-hidden','false');clearTimeout(timer);timer=setTimeout(()=>{box.classList.remove('show');box.setAttribute('aria-hidden','true');},4200);}for(let i=0;i<5;i++){const el=document.getElementById('sk'+i);if(!el)continue;el.addEventListener('click',e=>{if(state==='playing'||state==='paused'||state==='levelup'){show(i);e.preventDefault();}},true);el.addEventListener('pointerenter',()=>show(i));}})();
 
   // S-HIGH-1 FIX: do NOT export __cgRevivePlayer to window scope. Previously a user
   // could open DevTools and call window.__cgRevivePlayer() to revive instantly —
@@ -814,8 +814,9 @@ try {
       // never goes stale relative to the element's real class list.
       getVignetteState(){return {red:__npVignetteRed,green:__npVignetteGreen,slow:__npSlowVignetteOn,cls:__npLowHpVignette?__npLowHpVignette.className:null};},
       getBossLasersLen(){return bossLasers?bossLasers.length:0;},
-      getDpsWindowLen(){return dpsWindow?dpsWindow.length:0;},
-      getDpsWindowEntry(i){return dpsWindow&&Number.isFinite(i)?dpsWindow[i]||null:null;},
+      getDpsWindowLen(){return dpsWindowCount;},
+      getDpsWindowEntry(i){return dpsWindowAt(i);},
+      calcDpsForTest(){return calcDPS();},
       getBossActive(){return bossActive;},
       // True once the entry transition has released gameplay input. startFreshRun()
       // flips data-state to 'playing' at frame 0 of a 1200 ms wipe, so waiting on
@@ -884,7 +885,24 @@ try {
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
-      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang};},
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,highContrast,keyBindings:Object.assign({},keyBindings),mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang,shipClass};},
+      getAchievementCatalogForTest(){return ACHIEVE_LIST.map(a=>({id:a.id,name:a.name,desc:a.desc,unlocked:achievements[a.id]===true}));},
+      getAchievementProgressForTest(id){const a=ACHIEVE_LIST.find(x=>x.id===id);return a?__npAchievementProgress(a):null;},
+      getAchievementsForTest(){return Object.assign({},achievements);},
+      unlockAchievementForTest(id){return unlockAchievement(id);},
+      dailyContractForDateForTest(date){if(!__npIsUTCDateKey(date))return null;const c=__npDailyContractForDate(date);return{id:c.id,title:c.title,description:c.description,target:c.target,metric:c.metric};},
+      getDailyContractForTest(){return{date:dailyContract.date,id:dailyContract.contract.id,title:dailyContract.contract.title,description:dailyContract.contract.description,target:dailyContract.contract.target,metric:dailyContract.contract.metric,progress:dailyContract.progress,complete:dailyContract.complete,completedDates:dailyContract.completedDates.slice(),streak:__npDailyStreakCount(dailyContract.completedDates,dailyContract.date)};},
+      trackDailyContractForTest(metric,value){return __npTrackDailyContract(metric,value);},
+      dailyStreakForTest(dates,today){return __npDailyStreakCount(__npSanitizeCompletedDates(dates),today);},
+      getDailySaveDirtyForTest(){return __npDailySaveDirty;},
+      refreshDailyContractDateForTest(now){return __npRefreshDailyContractDate(now);},
+      setDailyContractForTest(progress,completedDates=[]){if(!Number.isFinite(progress)||progress<0||!Array.isArray(completedDates))return false;dailyContract.progress=Math.min(dailyContract.contract.target,Math.floor(progress));dailyContract.complete=dailyContract.progress>=dailyContract.contract.target;dailyContract.completedDates=__npSanitizeCompletedDates(completedDates);if(dailyContract.complete&&!dailyContract.completedDates.includes(dailyContract.date))dailyContract.completedDates=__npSanitizeCompletedDates(dailyContract.completedDates.concat(dailyContract.date));__npDailySaveDirty=true;__npPersistDailyContract();renderDailyContract();return true;},
+      resetDailyContractForTest(){dailyContract=__npReadDailyContract();dailyContract.progress=0;dailyContract.complete=false;dailyContract.completedDates=[];__npDailySaveDirty=true;__npPersistDailyContract();renderDailyContract();return true;},
+      sanitizeAchievementsForTest(raw){return Object.assign({},__npSanitizeAchievementFlags(raw));},
+      renderAchievementGalleryForTest(){renderAchievementGallery();return document.querySelectorAll('#achievementBody .achievementRow').length;},
+      dailyResetCountdownForTest(now){return __npDailyResetCountdown(now);},
+      renderDailyContractForTest(){renderDailyContract();return document.getElementById('dailyContractProgress')?.textContent||'';},
+
       setAutoTargetModeForTest(mode){if(!['nearest','elite','boss'].includes(mode))return false;autoTargetMode=mode;return true;},
       getAutoFireTargetForTest(){const e=player?autoFireTarget(player.x,player.y):null;return e?{type:e.type,elite:!!e.elite,x:e.x,y:e.y}:null;},
       cycleAutoTargetModeForTest(){return cycleAutoTargetMode();},

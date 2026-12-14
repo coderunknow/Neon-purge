@@ -88,12 +88,26 @@ const SHOP_ITEMS=[
   {id:'plasma_power_buy',ico:'🌩',nm:'STORM CORE',ds:'Plasma Storm deals +35% damage',cost:60,cat:'ARSENAL',apply:p=>{p.plasmaDmgMul=(p.plasmaDmgMul||1)*1.35;}},
   {id:'plasma_area_buy',ico:'📡',nm:'STORM SPREAD',ds:'Plasma Storm wider & longer (+25%)',cost:45,cat:'ARSENAL',apply:p=>{p.plasmaAreaMul=(p.plasmaAreaMul||1)*1.25;}},
 ];
-let shopOwned=loadJSON(STORE.shop,{});
+function __npSanitizeShopOwned(raw){
+  const source=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+  const safe=Object.create(null);
+  for(const item of SHOP_ITEMS){
+    let value;
+    try{value=Object.getOwnPropertyDescriptor(source,item.id)?.value;}catch(_){continue;}
+    if(value===true){safe[item.id]=1;continue;}
+    const level=typeof value==='number'?value:(typeof value==='string'&&value.trim()!==''?Number(value):NaN);
+    if(!Number.isFinite(level))continue;
+    const bounded=Math.max(0,Math.min(item.maxLvl||5,Math.floor(level)));
+    if(bounded>0)safe[item.id]=bounded;
+  }
+  return safe;
+}
+let shopOwned=__npSanitizeShopOwned(loadJSON(STORE.shop,{}));
 let _profileSaveTimer=0;
 let __npSuppressAutoSave=false; // block unload/pagehide re-saving during hard reset
 function saveProfile(){if(__npSuppressAutoSave) return;saveJSON(STORE.shop,shopOwned);__cgSetUserData(STORE.gold,String(Math.max(0,Math.floor(gold))));__cgSetUserData(STORE.highscore,String(highScore));saveJSON(STORE.achieve,achievements);}
 function saveProfileSoon(){clearTimeout(_profileSaveTimer);if(__npSuppressAutoSave) return;_profileSaveTimer=setTimeout(saveProfile,220);}
-function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats)stats.goldEarned+=granted;saveProfileSoon();}
+function addGold(amount){amount=Math.max(0,Math.round(amount||0));if(!amount)return;const g0=gold;gold+=amount;const granted=Math.max(0,gold-g0);if(stats){stats.goldEarned+=granted;if(granted>0)__npTrackDailyContract('gold',granted);}saveProfileSoon();}
 function spendGold(amount){amount=Math.max(0,Math.round(amount||0));if(gold<amount)return false;gold-=amount;saveProfileSoon();return true;}
 // L-HIGH-5 FIX: clamp lvl by item.maxLvl so a tampered save (e.g. {hp_boost:99})
 // can't inflate stats beyond the intended ceiling. Also guard against NaN/negative lvl.

@@ -3,6 +3,38 @@
 ## [Unreleased]
 
 ### Added
+- The game now follows live operating-system reduced-motion changes until the player explicitly chooses a motion setting; an explicit ON or OFF choice remains authoritative.
+- Settings and selection controls expose their current state with `aria-pressed`, including audio, graphics, FPS, difficulty, language and mobile controls; three-way target priority remains a descriptive state rather than a false binary toggle.
+
+## [v1.2.1] — 2026-12-13
+
+### Added
+- The menu's daily contract panel now shows a localized countdown to the next UTC reset and refreshes on minute boundaries, UTC rollover, and tab return.
+- The achievement gallery shows bounded, accessible progress bars for active-run milestones and daily objectives; achievement titles and progress labels are localized in English and Vietnamese.
+
+### Fixed
+- Malformed `np_shopOwned_v3`, `np_adv_badges`, and `np_artifacts` values now recover without boot errors. Shop levels are allowlisted/clamped, artifact IDs are deduplicated/whitelisted, Adventure badge counters are normalized and capped at 100 per map, and speed/dodge plus current HP are normalized after persistent bonuses.
+- Failed daily-contract writes remain dirty for bounded retry/pagehide recovery. At UTC rollover, the newest validated completion dates from the in-memory and persisted histories are unioned before the 400-date cap, preserving streak history across concurrent-tab updates.
+
+## [v1.2.0] — 2026-12-13
+
+### Added
+- **UTC daily contracts:** six deterministically rotated objectives reset at UTC midnight; progress is bounded, debounced, persisted across reloads, and reloaded from CrazyGames cloud data when available. A visible progress/streak panel reports the UTC date, target, completion and consecutive-day count.
+- **Daily achievement milestones:** completing a contract unlocks DAILY DRIVER; 7- and 30-day consecutive UTC streaks unlock DEDICATED and DAILY LEGEND. Completed dates are validated, deduplicated, sorted and capped to 400 records.
+- **Achievement gallery:** the menu now shows all 19 achievements with locked/earned status, accessible expand/collapse state, live unlock counts, English/Vietnamese copy and safe text-node rendering.
+
+### Fixed
+- Achievement saves now copy only known catalog IDs explicitly set to `true`; hostile, unknown and prototype-related storage keys cannot pre-unlock achievements. Unlocks reject unknown IDs and remain idempotent.
+- Clear-data removes the daily contract key, cancels pending debounced writes, resets the in-memory streak/progress view, and refreshes the achievement gallery before reload; inconsistent stored completion markers normalize progress to the completed target.
+
+## [v1.1.0] — 2026-12-13
+
+### Added
+- **Minified production artifact:** the pinned Terser build compresses only the production game-script body into `dist/index.html`, leaving modular sources and root `index.html` readable. The audited artifact is 23.4% smaller raw, with 28.4% gzip and 28.2% Brotli savings; CI runs the full jsdom suite against both source and distribution output.
+- **Selectable ship classes:** four balanced/scout/vanguard/engineer profiles add explicit hull, speed, pickup-range and turret-efficiency trade-offs. The menu selection is localized and keyboard-accessible, persists for future runs, is recorded in the run archive, and travels with checkpoint saves so Continue restores the run's class without overwriting the next-run preference. Clear-data resets the choice to Balanced. Regression coverage exercises each profile, hostile settings, save/Continue, and clearing profile data.
+- **Best-run sharing:** the archive's SHARE BEST RUN action formats the top record with score, kills, mode/map, difficulty, ship class and duration. It uses the Web Share API when available, falls back to clipboard, then to a selectable localized text area; cancel/failure states and the manual-copy control are accessible and localized in English and Vietnamese.
+- **DPS window ring buffer:** replaces linear array shifts after the 1,000-hit cap with a bounded constant-time append/expiry ring that preserves oldest-to-newest summation, reuses its numeric records, and resets cleanly between runs. Regression coverage pins rollover order, object reuse and three-second expiry.
+- **Repeatable lifecycle stress test:** `npm run test:stress` drives 50 deterministic fresh-run/checkpoint/return cycles across all four ship classes, validates the saved class and archive cap, and runs in both local CI and GitHub Actions.
 - **Auto-fire target priority:** the Settings panel cycles auto-fire targeting through nearest, elite, and boss priorities. When the preferred class is absent, targeting falls back to the nearest live enemy in the same spatial-grid pass; the allowlisted mode is persisted. `O` toggles auto-fire and `V` cycles priority during combat, with key-repeat protection. English and Vietnamese controls/tutorial text are updated.
 - **Defensive Adventure map selection:** map IDs are allowlisted and resolved through fixed selectors; the card, art, and detail modal are validated before changing state. Invalid IDs or incomplete markup return `false` without partial state changes.
 - **Benchmark artifact integrity:** fresh benchmark reports retain per-run summaries and best-of-run values for every measured timing, memory, and frame-count metric. `npm run check:benchmarks` recomputes all schema-2 paired stats and rejects stale report paths, provenance, hashes, or metric results; the guard runs in local and GitHub CI.
@@ -17,6 +49,8 @@
 - **Personal-best delta on the death screen**: `die()` snapshots `highScore` before the record test, so the subtitle states the distance to the previous best (`+234 VS BEST`, `-1800 VS BEST`) instead of only the new number. Hidden on a first-ever run, where the previous best is 0 and a delta would be noise.
 
 ### Fixed
+- **Legacy weather-pin test shim:** append the test-only compatibility hook to the stripped game-script body instead of guessing at the last nested `})();`; modern `__npQA.setWeather` bundles skip it. This fixes minified-bundle test boot failures and keeps old frozen benchmark fixtures measurable. Regression tests cover both the semicolonless nested-IIFE failure shape and the modern setter.
+- **Build asset-path validation:** fix quoted-asset extraction to stop at either quote style. Minification had collapsed music paths onto one line, exposing a false match that treated several filenames as one missing asset.
 - **Submerged Mole auto-targeting:** Mole state uses `dive: true` with sibling `under: true`; the nearest and priority selectors incorrectly looked for `dive.under`. Both now use the actual runtime shape, with regression coverage for a submerged elite that remains in the test grid.
 - **CodeRabbit review round (PR #14) — eight findings, all verified against the code and all fixed.** 1) A gold/ad revive returned the same run to play after its death had already been archived, so one run could occupy two top-five slots; both revive paths now withdraw the provisional row and a fresh run drops the reference. 2) A failed `localStorage.setItem` (quota) still published a rank and mutated the in-memory top five, so the run vanished after reload; the next array is now committed only after a successful write. 3) The cooldown cache key (`Math.round(t/100)/10`) disagreed with the displayed one-decimal text at values like 1150 ms, leaving stale text; both now derive from the same integer tenths. 4) `R` accepted Adventure victory (`state='dead'` but no death overlay) and discarded the results; retry now requires `#deathOverlay.show`. 5) Mobile cooldown labels and clip-path strings were still composed every frame — cached and quantised, with the label counter extended to mobile. 6) `BENCHMARK.md` documented unsupported `--step`/`--warmup`/`--dom-churn-seed` flags; the real command and harness-constant config are recorded. 7) The claim that all A/B deltas sit inside the A/A bounds was wrong (run 2 boot, run 1 combat p95, run 2 combat mean exceed them) — corrected to keep those as unresolved adverse signals. 8) The candidate canvas record was attributed to the baseline commit; provenance now names the measured candidate commit. Five new guards (tests 150–154) plus extended static wiring checks; suite 155/155.
 - **A death during the 1200 ms entry wipe silently resurrected the run**: `die()` started its own wipe without discarding the pending `SceneManager.nextState='playing'` / `onCommit` from `startFreshRun()`, so `tickSceneTransition()` committed the stale transition ~1 s after the death screen appeared and set `state='playing'` with the player at 0 HP. `backToMenu()` already discarded those fields for exactly this reason; `die()` and `winAdventureMode()` now do the same (the victory path also cancels its pending wipe). Guards: tests "a death inside the entry transition stays dead through the wipe", "an Adventure victory discards a pending scene transition too", "R retries only from a settled death screen".
@@ -52,6 +86,7 @@
 - **`__npPoolSizes` reported every pool except orbs**, so orb reuse on the collect path was unobservable. That gap is why the canvas pass's 6.7 % orb-reuse figure stood unchallenged: that pass never collects the drops it grants (orbs are evicted only at the 280-orb cap), so there is nothing to reuse. An adversarial test through the real kill and collect paths shows the pool growing on collection and staying bounded across a second drop cycle.
 
 ### Tests
+- **Production artifact parity:** all 161 jsdom checks pass against both readable `index.html` and minified `dist/index.html`; the harness regression now includes a nested semicolonless IIFE that reproduces the prior minifier-shim syntax corruption.
 - **Four flaky guards root-caused and repaired** (each was a test defect, not a product defect; all four reproduced before the fix and none has failed in 20+ consecutive full-suite runs since):
   1. *Bullet-trail history* compared a recycled bullet against the position of the bullet it replaced — a pooled object legitimately has no previous-frame position. Skipped by identity (`everSeen && !prevLive`) and by the brand-new condition (`life >= maxLife - 0.01`, which is exactly when the update loop clears the trail).
   2. *Offscreen arrows* placed its target at a fixed offset, which `spawnAt` clamps into the arena and the following camera can drift back on screen; it now picks a candidate the view cache agrees is off screen, using the same 20 px test the arrow pass applies, and validates the spawn was not clamped.
