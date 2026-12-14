@@ -397,7 +397,20 @@ function firePlasmaStorm(){
 const STREAK_NAMES=['','','DOUBLE KILL','TRIPLE KILL','QUADRA KILL','PENTA KILL','MEGA KILL','ULTRA KILL','GODLIKE'];
 const STREAK_COLORS=['','','#1fb6c9','#16c98a','#ffd000','#ff7b00','#ff2b2b','#ff00ff','#fff'];
 function showStreak(){const idx=Math.min(streakCount,8);if(idx<3)return;const name=STREAK_NAMES[idx]||'GODLIKE',col=STREAK_COLORS[idx]||'#fff';const el=__npStreakEl;if(el){el.textContent=name;el.style.color=col;el.style.fontSize=(28+idx*9)+'px';el.style.textShadow=`0 0 ${8+idx*5}px ${col},0 0 ${20+idx*8}px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}SFX.streak(idx-2);shake(3+idx*2);if(idx>=8){burst(player.x,player.y,'#ff00ff',60,14,80);ring(player.x,player.y,'#ff00ff',10,400,35);streakCount=0;streakTimer=0;}}
-function showBanner(txt,col){const el=__npBannerEl;if(el){el.textContent=txt;el.style.color=col;el.style.textShadow=`0 0 12px ${col},0 0 28px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}SFX.banner();shake(6);}
+// showBanner() used to paint its argument verbatim, so unlike floatText() it
+// bypassed the Vietnamese table entirely: 11 hardcoded banners ('MINI-BOSS
+// APPEARED!', 'NANO REVIVE!', the combo reward trio, …) rendered in English in a
+// vi session. Call sites that already pass TT(x) are unaffected because VI_TEXT
+// is keyed on English source strings, so a second lookup is a miss.
+function showBanner(txt,col){
+  txt=trBannerText(txt);
+  const el=__npBannerEl;
+  if(el){el.textContent=txt;el.style.color=col;el.style.textShadow=`0 0 12px ${col},0 0 28px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  // The animated banner is not exposed to assistive tech; mirror it into the
+  // polite live region so a non-visual player still hears wave/boss/revive cues.
+  try{if(typeof announceGameplay==='function')announceGameplay(txt);}catch(_){}
+  SFX.banner();shake(6);
+}
 function addStreak(){streakCount++;streakTimer=1200;aceWindow=500;aceKills++;if(aceKills>10){showBanner('A C E  ·  S W E E P','#ff2b2b');aceKills=0;burst(player.x,player.y,'#ff2b2b',40,10,60);}showStreak();}
 
 function dim(s){return Math.pow(0.72,s);}

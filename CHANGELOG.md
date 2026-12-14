@@ -5,6 +5,22 @@
 ### Added
 - The game now follows live operating-system reduced-motion changes until the player explicitly chooses a motion setting; an explicit ON or OFF choice remains authoritative.
 - Settings and selection controls expose their current state with `aria-pressed`, including audio, graphics, FPS, difficulty, language and mobile controls; three-way target priority remains a descriptive state rather than a false binary toggle.
+- **7-day daily-contract history strip:** the daily panel now paints the last seven UTC days as a labelled group, marking completed days and today, instead of showing only a streak integer. Built from the `completedDates` set that was already persisted, diffed by signature so it does not repaint every frame.
+- **Localized artifact codex:** artifacts now render as DOM nodes with translated names and descriptions, an owned/locked state per card and an `X/N unlocked` progress line. Stored ids are allowlisted, deduplicated and cannot inject markup.
+- Gameplay banners and achievement unlocks are mirrored into a polite live region, so transient on-screen feedback is announced to assistive technology instead of being visual-only.
+- `npm run test:quest-dom` counts the DOM elements the quest renderer creates across 240 quest-state changes and fails above a budget of 12; `scripts/lint.js` rejects a static `aria-label` without a `data-aria-key` and a `data-aria-key` missing from either language table.
+- Two Playwright specs assert the rendered result of the above in a real browser: the live region's computed accessibility state, the seven-cell streak strip, and Vietnamese accessible names, artifact copy and streak labels.
+
+### Changed
+- Vietnamese now covers the surfaces that previously ignored the language toggle: banners, quest titles and the `MAIN`/`SIDE`/`COMPLETE!` widget chrome, gameplay float text beyond the original eight phrases, artifact names and descriptions, the daily countdown, and 24 static accessible names.
+
+### Fixed
+- `showBanner()` painted its argument verbatim, so 11 hardcoded banners stayed English in a Vietnamese session. Banner text is translated before it reaches the DOM; call sites that already translate are unaffected.
+- The quest widget rebuilt its entire subtree on every quest event (13 elements per call, measured 3121 element creations per 240 changes). It now diffs a per-card signature and writes only changed fields: 0 element creations for the same burst, with the DOM node count bounded by the card pool.
+- `newGame()` emptied the enemy list without clearing the spatial grid, so `gridQuery()` could still return entities from the previous run while the loop was inside an ad interstitial that skips the rebuild. The grid is now cleared on reset and on the Adventure evacuation path.
+- `newGame()` documented clearing the object pools but cleared three of five; `ebulletPool` and `ghostPool` carried objects across a run boundary. All five are now cleared.
+- The automated suite aborted with a heap OOM instead of printing a report: `bootDesktop()` created ~100 JSDOM windows that nothing released. Each case's windows are now closed in a `finally`, and the remaining jsdom `vm`-context retention is covered by an explicit, documented heap ceiling.
+- Fixed a latent test flake in which the random quest pool could occupy the same side slot as the combo-chain probe, duplicating its title and making the combo assertion ambiguous on roughly one run in five.
 
 ## [v1.2.1] — 2026-12-13
 

@@ -241,6 +241,7 @@ function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orb
 const ORB_POOL_LIMIT=512;
 function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o.__pooled=true;orbPool.push(o);}}
 
+
 // Ghost pool: during movement a ghost is spawned on up to 60% of frames plus
 // every dash/rush frame, and each one was a fresh object literal. Ghosts are
 // fully overwritten on spawn (x,y,r,life,maxLife,angle,col), so reuse is safe.

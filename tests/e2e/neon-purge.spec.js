@@ -370,6 +370,73 @@ test.describe('menu + boot', () => {
   });
 });
 
+// The accessible + localized surfaces added in this audit are static-markup
+// driven, but their RENDERED result (live-region text a screen reader would
+// speak, seven painted history cells, a localized accessible name) is only
+// observable in a real browser: jsdom never paints and the announcer depends on
+// the accessibility tree rather than on DOM shape alone.
+test.describe('accessibility + localization', () => {
+  test('announcer, streak history and localized accessible names render', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+
+    // A polite live region must exist and be painted-but-clipped: display:none or
+    // visibility:hidden would remove it from the accessibility tree entirely.
+    const announcer = page.locator('#npAnnouncer');
+    await expect(announcer).toHaveAttribute('role', 'status');
+    await expect(announcer).toHaveAttribute('aria-live', 'polite');
+    await expect(announcer).toHaveAttribute('aria-atomic', 'true');
+    const clipped = await announcer.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { clipPath: cs.clipPath, display: cs.display, visibility: cs.visibility };
+    });
+    expect(clipped.display).not.toBe('none');
+    expect(clipped.visibility).not.toBe('hidden');
+    // Engines serialize the shorthand differently (Blink/WebKit emit extra
+    // offsets), so assert the technique rather than its exact spelling.
+    expect(clipped.clipPath).toContain('inset');
+
+    // The daily panel previously showed only a streak integer; it must now paint
+    // the last seven UTC days, with exactly one cell marked as today.
+    const cells = page.locator('#dailyContractStreakStrip .npStreakDay');
+    await expect(cells).toHaveCount(7);
+    await expect(page.locator('#dailyContractStreakStrip .npStreakDay.today')).toHaveCount(1);
+    const dated = await cells.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label') || ''));
+    expect(dated.filter((label) => /^\d{4}-\d{2}-\d{2} · (completed|not completed)/.test(label))).toHaveLength(7);
+
+    // Static accessible names must resolve through the LANG tables. #minimap is
+    // display:none on the menu by design, so assert the computed accessible name
+    // rather than visibility.
+    await expect(page.locator('#minimap')).toHaveAttribute('aria-label', 'Minimap showing enemy and boss positions');
+    await expect(page.locator('#dailyContractProgressWrap')).toHaveAttribute('aria-label', 'Daily contract progress');
+    expect(errors).toEqual([]);
+  });
+
+  test('Vietnamese localizes accessible names, the artifact codex and the streak strip', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+    await page.locator('#menuSettingsBtn').click();
+    await expect(page.locator('#settings')).toHaveClass(/show/);
+    await page.locator('#langToggle').click();
+
+    // Accessible names, not just visible text.
+    await expect(page.locator('#dailyContractProgressWrap')).toHaveAttribute('aria-label', 'Tiến độ nhiệm vụ hằng ngày');
+    await expect(page.locator('#minimap')).toHaveAttribute('aria-label', 'Bản đồ nhỏ hiển thị vị trí kẻ địch và boss');
+    const streakLabels = await page.locator('#dailyContractStreakStrip .npStreakDay')
+      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label') || ''));
+    expect(streakLabels.filter((label) => /(đã hoàn thành|chưa hoàn thành)/.test(label))).toHaveLength(7);
+
+    // The artifact codex used to be fixed English innerHTML.
+    await page.locator('#settingsMenuBtn').click();
+    await page.locator('#menuArtifactBtn').click();
+    await expect(page.locator('#artifactPanelTitle')).toHaveText('THÁNH VẬT');
+    await expect(page.locator('#artifactGrid .artNm').first()).toHaveText('LÕI ĐỘT BIẾN');
+    await expect(page.locator('#artifactProgress')).toContainText('đã mở');
+    await expect(page.locator('#artifactGrid .artState').first()).toHaveText('CHƯA MỞ');
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('persistence', () => {
   test('saves a run on return to menu and restores it via CONTINUE', async ({ page }) => {
     const errors = collectErrors(page);

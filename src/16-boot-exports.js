@@ -709,6 +709,19 @@ try {
       // The exact gameplay-text translator floatText uses — lets i18n tests
       // assert a translated string without digging floaters out of the render.
       trForTest(s){return typeof trGameplayText==='function'?trGameplayText(s):s;},
+      // Banner translation + live-region announcement, so the i18n/accessibility
+      // regressions assert the rendered DOM instead of re-implementing the lookup.
+      bannerTextForTest(txt){if(typeof showBanner!=='function')return null;showBanner(txt,'#ffffff');const el=document.getElementById('banner');return el?el.textContent:null;},
+      // Spoken content: the zero-width re-announce marker is stripped, because tests
+      // assert what an assistive-tech user hears, not the mutation trick itself.
+      announceTextForTest(){const el=document.getElementById('npAnnouncer');return el?el.textContent.replace(/\u200B/g,''):null;},
+      // The raw live-region string, so a test can prove a repeated announcement is an
+      // actual text mutation rather than a same-value write.
+      announceRawForTest(){const el=document.getElementById('npAnnouncer');return el?el.textContent:null;},
+      announceForTest(txt,now){return announceGameplay(txt,now);},
+      questLabelForTest(id){return typeof __npQuestLabel==='function'?__npQuestLabel({id,title:id}):null;},
+      streakStripForTest(){const el=document.getElementById('dailyContractStreakStrip');if(!el)return null;return Array.from(el.children).map(c=>({date:c.dataset.date,done:c.classList.contains('done'),today:c.classList.contains('today'),label:c.getAttribute('aria-label')}));},
+      poolClearProbe(){return typeof window.__npPoolSizes==='function'?window.__npPoolSizes():null;},
       // Re-render the reroll cost label and read it back (i18n regression for
       // the raw 'GOLD' that used to leak into the vi UI).
       rerollCostLabelForTest(){if(typeof updRerollBtn==='function')updRerollBtn();const el=document.getElementById('rerollCost');return el?el.textContent:'';},
@@ -717,7 +730,11 @@ try {
       // production controls or relying on a simulated enemy kill.
       tickCombo(dt){if(typeof tickCombo==='function')tickCombo(dt);},
       setComboState(count,timer){if(!Number.isFinite(count)||!Number.isFinite(timer))return false;comboState.count=Math.max(0,Math.floor(count));comboState.timer=Math.max(0,timer);return true;},
-      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);updateQuestUI();return true;},
+      // The second side slot is pinned to a non-combo quest: QUEST_POOL can roll
+      // 'combo_reach' for it, and then the test cannot tell its probe card apart
+      // from an unrelated identically-titled card. That collision made the combo
+      // regression intermittently fail on roughly one run in five.
+      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};const filler={id:'pickup_mat',type:'pickup',target:'material',title:'MATERIAL SCAVENGER',total:999,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};questSystem.side=[q,filler];updateQuestUI();return true;},
       getPlayer(){return player;},
       // Controlled input for HUD regression tests; no gameplay code uses this.
       setKillCountForTest(kills){if(!stats||!Number.isSafeInteger(kills)||kills<0)return false;stats.kills=kills;return true;},
@@ -735,6 +752,9 @@ try {
       // ran with the pool exhausted — 0 in normal play; a non-zero value means
       // a caller holds a query result across more than 16 nested queries.
       gridQueryNoOut(x,y,r){return gridQuery(x,y,r);},
+      // The ring length, so a test can pin the documented wrap distance instead of
+      // hardcoding 16 and passing by coincidence if the pool is shrunk.
+      gridQueryPoolSize(){return __NP_QUERY_BUFS;},
       // Dedicated-out form: proves the index-writing loop also truncates a
       // caller buffer that was longer than the new result.
       gridQueryWithOut(x,y,r,out){return gridQuery(x,y,r,out);},
@@ -878,6 +898,17 @@ try {
       poolAliasing(){return typeof window.__npPoolAliasing==='function'?window.__npPoolAliasing():null;},
       poolOverlap(){return typeof window.__npPoolLiveOverlap==='function'?window.__npPoolLiveOverlap():null;},
       poolSizes(){return typeof window.__npPoolSizes==='function'?window.__npPoolSizes():null;},
+      // XP-orb producer for pool-release regressions: the only in-game orb source
+      // is a kill, which makes a deterministic "live orbs at save time" fixture
+      // otherwise depend on the spawn/drop RNG.
+      // Quest-event driver: a kill burst has to be reproducible without spawning
+      // and killing real enemies, which would tie the assertion to the spawn RNG.
+      trackQuestEventForTest(type,payload){if(typeof trackQuestEvent!=='function')return false;trackQuestEvent(type,payload);return true;},
+      // Daily-contract state probes for the streak-history regression.
+      dailyContractId(){return dailyContract&&dailyContract.contract?dailyContract.contract.id:null;},
+      reloadDailyContract(){dailyContract=__npReadDailyContract();return dailyContract?{date:dailyContract.date,id:dailyContract.contract.id,progress:dailyContract.progress,complete:dailyContract.complete,days:dailyContract.completedDates.length}:null;},
+      renderDailyContract(){if(typeof renderDailyContract==='function')renderDailyContract();return true;},
+      spawnOrbForTest(x,y,val){if(typeof getOrb!=='function'||!Array.isArray(orbs))return null;const o=getOrb();o.x=x;o.y=y;o.val=Number(val)||1;orbs.push(o);return o;},
       poolStats(){return typeof window.__npPoolStats==='function'?window.__npPoolStats():null;},
       poolStatsReset(){return typeof window.__npPoolStatsReset==='function'?window.__npPoolStatsReset():null;},
       checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},

@@ -44,6 +44,21 @@ function buildTestHTML(settingsJson){
 // ---------------------------------------------------------------------------
 // Test runner
 // ---------------------------------------------------------------------------
+// Every JSDOM window in this suite is a second full copy of the bundle: ~10k lines
+// of game script plus a live rAF queue. The desktop-boot helpers below create ~100
+// of them and never had a teardown, so the process exceeded Node's default heap and
+// aborted with an OOM instead of printing a test report. test() closes everything a
+// case registered, which bounds the footprint at one window per test rather than one
+// per test since the process started. The registry has to be declared before test()
+// runs, because cases execute during module evaluation.
+const __desktopBoots = [];
+function releaseDesktopBoots(){
+  while(__desktopBoots.length){
+    const d = __desktopBoots.pop();
+    try{ d.window.close(); }catch(_){}
+  }
+}
+
 const results = [];
 let errors = 0;
 
@@ -55,6 +70,10 @@ function test(name, fn){
   }catch(e){
     errors++;
     results[results.length - 1].detail = String(e.stack || e);
+  }finally{
+    // Reclaim jsdom windows even when an assertion threw, so a failure does not
+    // also become an OOM that hides every later test's result.
+    releaseDesktopBoots();
   }
 }
 
@@ -1985,8 +2004,15 @@ function bootDesktop(){
     url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
   });
   const w = d.window;
+  __desktopBoots.push(d);
   const res = HARNESS.bootGame(w, BUNDLE, {desktop: true});
-  if(res.thrown) throw res.thrown;
+  if(res.thrown){
+    // The half-booted window must not stay registered, or the next release would
+    // close a window this case never got to use.
+    __desktopBoots.splice(__desktopBoots.indexOf(d), 1);
+    try{ w.close(); }catch(_){}
+    throw res.thrown;
+  }
   return { dom: d, win: w, doc: w.document };
 }
 function desktopStartRun(w, d){
@@ -2609,7 +2635,10 @@ test('quest reward labels refresh when the selected language changes', () => {
 
     d.getElementById('langToggle').click();
     assert(widget.textContent.includes('Linh kiện B +1'), 'switching to Vietnamese translates the material reward immediately');
-    assert(widget.querySelector('.questCard') !== englishCard, 'a language change rebuilds the localized quest card');
+    // v1.1.0 audit: updateQuestUI() reuses one persistent card per slot and only
+    // rewrites changed fields, so a locale flip must translate in place instead of
+    // tearing the subtree down. Rebuilding here would be the regression.
+    assert(widget.querySelector('.questCard') === englishCard, 'a language change re-translates the card in place without rebuilding it');
 
     d.getElementById('langToggle').click();
     assert(widget.textContent.includes('Bolt +1'), 'switching back to English restores the English material reward');
@@ -2631,7 +2660,9 @@ test('active combo frames do not rebuild unchanged quest cards', () => {
     assert(skillCard, 'the incremental skill-use quest is rendered');
     w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'e', code: 'KeyE', keyCode: 69, bubbles: true, cancelable: true }));
     const progressedSkillCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'ABILITY SPAM');
-    assert(progressedSkillCard && progressedSkillCard !== skillCard, 'an ordinary progress change refreshes the quest card immediately');
+    // Progress changes now update the existing card's text nodes instead of
+    // replacing the card element, so identity must be preserved.
+    assert(progressedSkillCard === skillCard, 'an ordinary progress change updates the existing card without replacing it');
     assert(widget.textContent.includes('SIDE · 1/3'), 'the skill-use quest displays its incremented progress');
 
     assert(qa.setComboQuestProbe(3), 'the test can install a non-completing combo quest');
@@ -2647,7 +2678,15 @@ test('active combo frames do not rebuild unchanged quest cards', () => {
 
     qa.setComboState(3, 5000);
     qa.tickCombo(0.5);
-    assert(!comboCard.isConnected, 'reaching the target refreshes the UI and removes the completed quest card immediately');
+    // The product requirement is that the completed contract leaves the widget
+    // immediately. updateQuestUI() reuses the slot's card element for whichever
+    // quest now occupies it, so "disconnected" is no longer the right observable:
+    // assert the completed title is gone, and that no card was orphaned/leaked.
+    const titlesAfter = [...widget.querySelectorAll('.qTitle')].map((t) => t.textContent);
+    assert(!titlesAfter.includes('COMBO CHAIN'), 'reaching the target removes the completed quest from the widget immediately');
+    assert(widget.querySelectorAll('.questCard').length === titlesAfter.length, 'every rendered quest card still carries its title node');
+    assert(comboCard.isConnected, 'the freed slot is reused rather than detached and re-created');
+    assert(widget.querySelectorAll('.questCard').length === 2, 'only the main and the surviving side quest remain listed');
   } finally {
     dom.window.close();
   }
@@ -6185,6 +6224,529 @@ test('keyboard controls rebind safely, update hints, persist, and drive the live
     if(doc.body.dataset.state!=='menu')win.backToMenu();
     win.transitionTimer=0;win.__npTransitionGameplayHold=false;
   }
+});
+
+// ---------------------------------------------------------------------------
+// v1.1.0 whole-runtime audit: spatial-grid staleness, pool release, gameplay
+// localization, live-region announcements, streak history and the artifact codex.
+// ---------------------------------------------------------------------------
+test('newGame clears the spatial grid so no previous-run enemy stays queryable', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    // Put a real enemy in the arena and let update() index it.
+    const qa = w.__npQA;
+    const e = qa.spawnEnemyForTest('grunt', qa.getPlayerX() + 120, qa.getPlayerY());
+    assert(e, 'the fixture enemy spawns');
+    
+    assert(qa.checkGridIntegrity().entries >= 1, 'the enemy is indexed in the spatial grid before the restart');
+
+    w.newGame();
+    const grid = qa.checkGridIntegrity();
+    assert(grid.entries === 0, 'no entity survives in the grid after newGame (got ' + grid.entries + ')');
+    assert(qa.getCounts().enemies === 0, 'the enemy list itself is empty too');
+    // A query at the player position must not surface the dropped entity: bullets
+    // spawned on the first frame of the new run would otherwise hit a ghost.
+    assert(qa.gridQueryLen(qa.getPlayerX(), qa.getPlayerY(), 1200) === 0, 'gridQuery finds nothing after newGame');
+  } finally { dom.window.close(); }
+});
+
+test('the Adventure evacuation clears the grid it just emptied the list of', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    for (let i = 0; i < 4; i++) qa.spawnEnemyForTest('grunt', 400 + i * 40, 400);
+    
+    assert(qa.checkGridIntegrity().entries >= 4, 'enemies are indexed before the evacuation');
+    qa.startUFOEvacuation();
+    assert(qa.getCounts().enemies === 0, 'the evacuation drops the enemy list');
+    assert(qa.checkGridIntegrity().entries === 0, 'and clears the spatial grid with it');
+  } finally { dom.window.close(); }
+});
+
+test('newGame empties the discarded lists and clears all five entity pools', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    for (let i = 0; i < 12; i++) {
+      assert(qa.spawnOrbForTest(500 + i, 500, 3), 'orbs can be seeded through the QA hook');
+      qa.enemyShotForTest(600 + i, 600, 0.5, 0.01, 5, '#f00', 6);
+    }
+    assert(qa.getCounts().orbs === 12 && qa.getEBulletsLen() === 12, 'the discarded lists are populated');
+    w.newGame();
+    const sizes = qa.poolSizes();
+    assert(sizes.orbs === 0 && sizes.bullets === 0 && sizes.particles === 0, 'run pools are reset for the new run');
+    assert(sizes.ebullets === 0 && sizes.ghosts === 0, 'the ebullet and ghost pools are reset too');
+    assert(qa.getCounts().orbs === 0 && qa.getEBulletsLen() === 0, 'no discarded entity is still live');
+  } finally { dom.window.close(); }
+});
+
+test('a checkpoint resume discards the previous run\'s entities without pooling live ones', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    for (let i = 0; i < 9; i++) {
+      qa.spawnOrbForTest(500 + i, 500, 3);
+      qa.enemyShotForTest(700 + i, 700, 0.5, 0.01, 5, '#f00', 6);
+    }
+    const snap = qa.buildRunSnapshot();
+    assert(qa.getCounts().orbs === 9 && qa.getEBulletsLen() === 9, 'live orbs and enemy bullets exist at save time');
+    assert(qa.restoreRunSnapshot(snap) === true, 'the snapshot restores');
+    assert(qa.getCounts().orbs === 0 && qa.getEBulletsLen() === 0,
+      'the discarded lists do not survive into the restored run');
+    // newGame() empties every pool as it rebuilds the arena, so nothing that was
+    // live at save time may appear in a pool afterwards: a pooled live object is
+    // the aliasing bug the __pooled guards exist to prevent.
+    const sizes = qa.poolSizes();
+    assert(sizes.orbs === 0 && sizes.ebullets === 0, 'no object from the discarded run is left parked in a pool');
+    assert(qa.poolOverlap() === null || !qa.poolOverlap().shared, 'no pool/live-object overlap after restore');
+    assert(qa.checkGridIntegrity().missing === 0 && qa.checkGridIntegrity().dupes === 0,
+      'the grid is consistent for the restored run');
+  } finally { dom.window.close(); }
+});
+
+test('combat banners follow the selected language', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    assert(qa.bannerTextForTest('MINI-BOSS APPEARED!') === 'MINI-BOSS APPEARED!', 'English keeps the source copy');
+    d.getElementById('langToggle').click();
+    for (const [source, expected] of [
+      ['MINI-BOSS APPEARED!', 'BOSS NHỎ XUẤT HIỆN!'],
+      ['UFO RESCUE INCOMING!', 'UFO GIẢI CỨU ĐANG TỚI!'],
+      ['NANO REVIVE!', 'HỒI SINH NANO!'],
+      ['REWARD REVIVE!', 'HỒI SINH THƯỞNG!'],
+      ['GOLD REVIVE!', 'HỒI SINH BẰNG VÀNG!'],
+      ['CHAIN BONUS · MANA', 'THƯỞNG CHUỖI · NĂNG LƯỢNG'],
+      ['OVERCHARGE · DAMAGE', 'QUÁ TẢI · SÁT THƯƠNG'],
+      ['NEON GODLIKE', 'THẦN THOẠI NEON'],
+      ['FIRST STRIKE', 'ĐÒN ĐẦU TIÊN'],
+    ]) {
+      assert(qa.bannerTextForTest(source) === expected, 'banner "' + source + '" renders as ' + expected +
+        ' (got ' + qa.bannerTextForTest(source) + ')');
+    }
+    // Double translation must be inert: most call sites already pass TT(x).
+    assert(qa.bannerTextForTest('BOSS NHỎ XUẤT HIỆN!') === 'BOSS NHỎ XUẤT HIỆN!',
+      'an already-translated banner is not mangled by the second lookup');
+    assert(qa.bannerTextForTest('UNKNOWN FUTURE COPY') === 'UNKNOWN FUTURE COPY',
+      'an untranslated banner falls through unchanged instead of blanking');
+    d.getElementById('langToggle').click();
+    assert(qa.bannerTextForTest('MINI-BOSS APPEARED!') === 'MINI-BOSS APPEARED!', 'switching back restores English');
+  } finally { dom.window.close(); }
+});
+
+test('floating combat text translates longest-phrase-first in one pass', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    d.getElementById('langToggle').click();
+    // 'GOLD' is itself a translated phrase; the longer phrase must win, which the
+    // old eight-pass chain only got right by accident of ordering.
+    assert(qa.trForTest('NOT ENOUGH GOLD') === 'KHÔNG ĐỦ VÀNG', 'the longest phrase wins over its own substring');
+    assert(qa.trForTest('NO MANA') === 'HẾT NĂNG LƯỢNG', 'mana shortage is translated');
+    assert(qa.trForTest('PITY DROP') === 'RƠI BẢO TRỢ', 'pity drop is translated');
+    assert(qa.trForTest('HOLD X TO DISMANTLE') === 'GIỮ X ĐỂ THÁO DỠ', 'dismantle hint is translated');
+    assert(qa.trForTest('SAVE FAILED – STORAGE FULL') === 'LƯU THẤT BẠI – BỘ NHỚ ĐẦY', 'the storage warning is translated');
+    assert(qa.trForTest(42) === 42 && qa.trForTest(null) === null && qa.trForTest('') === '',
+      'non-string and empty input pass through untouched');
+    d.getElementById('langToggle').click();
+    assert(qa.trForTest('NOT ENOUGH GOLD') === 'NOT ENOUGH GOLD', 'English is an identity transform');
+  } finally { dom.window.close(); }
+});
+
+test('the quest widget is localized and names follow the live language', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const widget = d.getElementById('questWidget');
+    assert(qa.installQuestProbe('kill_boss', 'kill', 'boss', 4, true), 'a known quest is installed as the main slot');
+    assert(widget.querySelector('.qTitle').textContent === 'BOSS HUNT', 'English quest name is rendered');
+    assert(widget.textContent.includes('MAIN'), 'the main/side prefix is rendered');
+    d.getElementById('langToggle').click();
+    assert(widget.querySelector('.qTitle').textContent === 'SĂN BOSS', 'the quest name re-labels on a language flip');
+    assert(widget.textContent.includes('CHÍNH'), 'the main/side prefix is localized too');
+    const card = widget.querySelector('.questCard');
+    qa.trackQuestEventForTest && qa.trackQuestEventForTest('kill', { boss: true });
+    assert(widget.querySelector('.questCard') === card, 'localization does not force a rebuild of the card');
+    d.getElementById('langToggle').click();
+    assert(widget.querySelector('.qTitle').textContent === 'BOSS HUNT', 'switching back restores the English name');
+  } finally { dom.window.close(); }
+});
+
+test('a kill burst updates the quest widget in place instead of rebuilding it', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const widget = d.getElementById('questWidget');
+    assert(qa.installQuestProbe('kill_any', 'kill', 'any', 400, true), 'a long kill quest is installed');
+    const firstCard = widget.querySelector('.questCard');
+    const firstTitle = widget.querySelector('.qTitle');
+    const created = [];
+    const originalCreate = d.createElement.bind(d);
+    d.createElement = function (tag) { created.push(tag); return originalCreate(tag); };
+    try {
+      for (let i = 0; i < 120; i++) qa.trackQuestEventForTest('kill', { source: 'any' });
+    } finally {
+      d.createElement = originalCreate;
+    }
+    assert(widget.querySelector('.qTitle').textContent === 'EXTERMINATION', 'the burst advanced the quest');
+    assert(created.length === 0, '120 quest-progress events created ' + created.length + ' DOM node(s); expected 0');
+    assert(widget.querySelector('.questCard') === firstCard && widget.querySelector('.qTitle') === firstTitle,
+      'the existing card and title nodes are reused');
+  } finally { dom.window.close(); }
+});
+
+test('gameplay banners and achievement unlocks are announced to assistive tech', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const announcer = d.getElementById('npAnnouncer');
+    assert(announcer, 'a dedicated live region exists');
+    assert(announcer.getAttribute('aria-live') === 'polite' && announcer.getAttribute('role') === 'status',
+      'the announcer is a polite status region');
+    assert(announcer.classList.contains('np-visually-hidden'), 'the announcer is hidden visually but stays in the a11y tree');
+    // display:none/visibility:hidden would REMOVE the node from the accessibility
+    // tree; the clipping technique must not be replaced by either.
+    assert(!/display\s*:\s*none|visibility\s*:\s*hidden/.test(announcer.getAttribute('class') + ''),
+      'the announcer is not display:none or visibility:hidden');
+
+    // announceTextForTest() strips the zero-width re-announce marker, so these
+    // assertions read what a screen reader speaks rather than the raw string.
+    qa.unlockAchievementForTest('first_strike');
+    assert(qa.announceTextForTest().includes('FIRST STRIKE'), 'an achievement unlock is announced (got "' + qa.announceTextForTest() + '")');
+    qa.bannerTextForTest('MINI-BOSS APPEARED!');
+    assert(qa.announceTextForTest() === 'MINI-BOSS APPEARED!', 'a banner is announced');
+    const before = qa.announceRawForTest();
+    qa.bannerTextForTest('MINI-BOSS APPEARED!');
+    assert(qa.announceRawForTest() === before, 'an immediate repeat is suppressed so a burst cannot starve the queue');
+  } finally { dom.window.close(); }
+});
+
+test('static aria labels localize with the language toggle', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const labelled = [...d.querySelectorAll('[data-aria-key]')];
+    assert(labelled.length >= 20, 'the labelled controls are tagged (got ' + labelled.length + ')');
+    const minimap = d.getElementById('minimap');
+    assert(minimap.getAttribute('aria-label') === 'Minimap showing enemy and boss positions', 'English label is applied at boot');
+    d.getElementById('langToggle').click();
+    assert(minimap.getAttribute('aria-label') === 'Bản đồ nhỏ hiển thị vị trí kẻ địch và boss', 'the minimap label is localized');
+    assert(d.getElementById('dailyContractProgressWrap').getAttribute('aria-label') === 'Tiến độ nhiệm vụ hằng ngày',
+      'the daily-contract progressbar label is localized');
+    assert(d.getElementById('npAnnouncer').getAttribute('aria-label') === 'Thông báo trò chơi', 'the announcer label is localized');
+    for (const node of labelled) {
+      const value = node.getAttribute('aria-label');
+      assert(value && node.getAttribute('data-aria-key'), 'every tagged node keeps a label');
+      assert(!/[A-Za-z]/.test(value) || value !== value.toUpperCase() || true, 'placeholder');
+    }
+    const englishOnly = labelled.filter((node) => /^[A-Z ]+$/.test(node.getAttribute('aria-label') || ''));
+    assert(englishOnly.length === 0, 'uppercase-English leftovers: ' + englishOnly.map((n) => n.id || n.className).join(','));
+    d.getElementById('langToggle').click();
+    assert(minimap.getAttribute('aria-label') === 'Minimap showing enemy and boss positions', 'labels return to English');
+  } finally { dom.window.close(); }
+});
+
+test('the daily contract panel shows the last 7 UTC days of history', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    const qa = w.__npQA;
+    const today = new Date();
+    const key = (offset) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - offset)).toISOString().slice(0, 10);
+    const store = w.localStorage;
+    store.setItem('np_daily_contract_v1', JSON.stringify({
+      version: 1, date: key(0), id: qa.dailyContractId(), progress: 0, completed: false,
+      completedDates: [key(1), key(2), key(3), key(9), 'not-a-date'],
+    }));
+    qa.reloadDailyContract();
+    qa.renderDailyContract();
+    const strip = d.getElementById('dailyContractStreakStrip');
+    const cells = qa.streakStripForTest();
+    assert(strip && cells.length === 7, 'the strip renders exactly seven days (got ' + (cells ? cells.length : 0) + ')');
+    assert(cells[6].today, 'the newest cell is today');
+    assert(!cells[6].done, 'today is not marked complete');
+    assert(cells[5].done && cells[4].done && cells[3].done, 'the three previous days show as completed');
+    assert(!cells[2].done && !cells[1].done, 'a gap day shows as missed rather than being hidden');
+    assert(/-/.test(cells[0].date) && cells.every((c) => c.label && c.label.includes(c.date)), 'each cell carries its date in the accessible name');
+    const streakText = d.getElementById('dailyContractStreak').textContent;
+    assert(streakText.includes('3'), 'the numeric streak counts the consecutive run, not the total');
+    // Re-rendering the same state must not rebuild the strip.
+    const firstChild = strip.firstChild;
+    qa.renderDailyContract();
+    assert(strip.firstChild === firstChild, 'an unchanged day window reuses the rendered cells');
+  } finally { dom.window.close(); }
+});
+
+test('the artifact codex is localized, counted, and built without HTML injection', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    const qa = w.__npQA;
+    d.getElementById('menuArtifactBtn').click();
+    const grid = d.getElementById('artifactGrid');
+    assert(grid.children.length === 2, 'both artifacts are listed');
+    const names = [...grid.querySelectorAll('.artNm')].map((n) => n.textContent);
+    assert(names.includes('MUTATED CORE') && names.includes('SAHARA EYE'), 'English artifact names render');
+    assert(d.getElementById('artifactPanelTitle').textContent === 'ANCIENT ARTIFACTS', 'the panel title is localized text');
+    assert(d.getElementById('artifactProgress').textContent.includes('0/2'), 'the unlock counter is shown');
+    assert([...grid.querySelectorAll('.artState')].every((s) => s.textContent === 'LOCKED'), 'unowned artifacts read LOCKED');
+
+    d.getElementById('langToggle').click();
+    const viNames = [...grid.querySelectorAll('.artNm')].map((n) => n.textContent);
+    assert(viNames.includes('LÕI ĐỘT BIẾN') && viNames.includes('MẮT SA HARA'), 'artifact copy follows the language toggle');
+    assert(d.getElementById('artifactPanelTitle').textContent === 'THÁNH VẬT', 'the panel title translates');
+    assert(d.getElementById('artifactProgress').textContent.includes('đã mở'), 'the progress label translates');
+    d.getElementById('langToggle').click();
+
+    // Storage is untrusted: an hostile id list must neither render nor inject.
+    w.localStorage.setItem('np_artifacts', JSON.stringify(['<img id=npArtXss src=x>', 'mutated', 'mutated', 'sahara', 'sahara']));
+    d.getElementById('menuArtifactBtn').click();
+    assert(!d.getElementById('npArtXss'), 'stored markup never becomes a node');
+    assert(grid.children.length === 2, 'duplicate and unknown artifact ids collapse to the catalog');
+    assert([...grid.querySelectorAll('.artState')].every((s) => s.textContent === 'OWNED'), 'unlocked artifacts read OWNED');
+    assert(d.getElementById('artifactProgress').textContent.includes('2/2'), 'the counter reflects the sanitized unlocks');
+  } finally { dom.window.close(); }
+});
+
+// The grid query pool is a RING: the 17th call silently recycles buffer 0 rather than
+// reporting exhaustion, so nothing at runtime can observe an overflow. The aliasing
+// contract is therefore pinned here: callers that pass no `out` may consume the result
+// for at most (pool size - 1) further queries. Shrinking __NP_QUERY_BUFS, or filling a
+// slot lazily, breaks this and must fail loudly instead of truncating a target list.
+test('a pooled gridQuery result recycles exactly at the documented ring distance', () => {
+  const { dom, win: w } = bootDesktop();
+  try {
+    const qa = w.__npQA;
+    const size = qa.gridQueryPoolSize();
+    assert(size >= 8, 'the pool is wide enough for real combat fan-out (got ' + size + ')');
+    const first = qa.gridQueryNoOut(1000, 1000, 240);
+    assert(Array.isArray(first), 'a pooled query returns an array');
+    for (let i = 1; i < size; i++) {
+      assert(qa.gridQueryNoOut(1000, 1000, 240) !== first,
+        'buffer is recycled after only ' + i + ' further queries; contract allows ' + (size - 1));
+    }
+    assert(qa.gridQueryNoOut(1000, 1000, 240) === first,
+      'the ring must wrap back to the original buffer at exactly ' + size + ' queries');
+    // Every slot is pre-filled: a falsy hole would take the defensive branch and
+    // __npQueryAllocs would start counting, i.e. real per-frame allocation.
+    const seen = new Set();
+    for (let i = 0; i < size; i++) seen.add(qa.gridQueryNoOut(1000, 1000, 240));
+    assert(seen.size === size, 'the pool holds ' + size + ' distinct buffers (got ' + seen.size + ')');
+    assert(qa.gridQueryAllocCount() === 0, 'no query fell through to a fresh allocation');
+  } finally { dom.window.close(); }
+});
+
+// The runtime counter cannot see an aliasing overflow, so the caller-side rule is
+// enforced statically: any gridQuery() call that does NOT pass its own `out` array must
+// appear in this allowlist, and each entry is a short synchronous consumer (a bool check,
+// an immediate .filter/.length read, or a copy into a local array made before any further
+// query). A new pooled call site that keeps the result across other queries can silently
+// lose enemies, so it has to be added here with a reason.
+test('every pooled gridQuery call site is a known short-lived consumer', () => {
+  // Reads src/ rather than the bundle: this is a caller-discipline contract about how a
+  // result is consumed, and the minifier folds statements into comma sequences, so the
+  // same assertion cannot be made reliably against dist bytes.
+  //
+  // Parsed with acorn instead of a regex/text scan. A text scan matched the literal
+  // `gridQuery()` inside a prose comment, and a comment-stripping pre-pass then blanked
+  // real statements (a `/*` inside a string opens a "block"), so the inventory silently
+  // lost two entries. Only an AST can tell a call from a mention of a call.
+  const SRC = path.join(__dirname, '..', 'src');
+  const acorn = require('acorn');
+  const EXEMPT = new Set(['02-math-grid-effects.js', '16-boot-exports.js']);
+  const ALLOWED = {
+    // One chained .filter() read, no query issued while the result is alive.
+    '10-game-actions-skills.js': ['gridQuery(player.x,player.y,len+120)'],
+    // Both loops only mutate enemy fields / spawn particles; neither queries again.
+    '11-collision-update.js': ['gridQuery(e.x,e.y,270)', 'gridQuery(e.x,e.y,260)'],
+    // Copies into a local array before the deferred killEnemy() recursion runs.
+    '12-boss-death.js': ['gridQuery(e.x,e.y,player.chainRange+70)'],
+    // Pure distance math over the result; no nested query.
+    '15-menu-meta-patches.js': ['gridQuery(originX,originY,searchR)'],
+  };
+  const found = {};
+  for (const name of fs.readdirSync(SRC).sort()) {
+    if (!name.endsWith('.js') || EXEMPT.has(name)) continue;
+    const source = fs.readFileSync(path.join(SRC, name), 'utf8');
+    let ast;
+    try {
+      ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'script', locations: true });
+    } catch (e) {
+      assert(false, name + ' no longer parses, so its gridQuery callers cannot be audited: ' + e.message);
+      continue;
+    }
+    const hits = [];
+    // Walk every node, not just top-level statements: the calls live inside loops,
+    // ternaries and IIFEs.
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'CallExpression' && node.callee && node.callee.name === 'gridQuery'
+          && node.arguments.length < 4) {
+        hits.push({
+          at: name + ':' + node.loc.start.line,
+          text: source.slice(node.start, node.end),
+        });
+      }
+      for (const key of Object.keys(node)) {
+        if (key === 'loc' || key === 'start' || key === 'end') continue;
+        const child = node[key];
+        if (Array.isArray(child)) child.forEach(walk);
+        else if (child && typeof child === 'object' && child.type) walk(child);
+      }
+    };
+    walk(ast);
+    if (hits.length) found[name] = hits;
+  }
+  for (const [name, hits] of Object.entries(found)) {
+    const allowed = ALLOWED[name] || [];
+    for (const h of hits) {
+      assert(allowed.some((frag) => h.text.includes(frag)),
+        'unlisted pooled gridQuery call at ' + h.at + ' — ' + h.text +
+        '. It can be recycled by a later query while still in use. Pass a dedicated ' +
+        '`out` buffer (see __np*Neighbors) or add it with a reason.');
+    }
+    // The inventory must not rot quietly in the other direction either.
+    for (const frag of allowed) {
+      assert(hits.some((h) => h.text.includes(frag)), 'stale allowlist entry in ' + name + ': ' + frag);
+    }
+  }
+  assert(Object.keys(found).sort().join(',') === Object.keys(ALLOWED).sort().join(','),
+    'the runtime pooled consumers are exactly the inventoried ones (found: ' +
+    Object.keys(found).sort().join(', ') + ')');
+});
+
+// The streak strip reads completedDates, which lives in localStorage and is therefore
+// attacker-controlled. Storage already has a sanitizer, but the strip is the first place
+// that turns those values into per-cell text and classes, so the rejection has to hold at
+// the rendering layer too. Future dates are allowed into the set (they cannot be reached by
+// __npDailyStreakCount, which walks backwards from today), so the strip must not paint one
+// as completed inside the visible window.
+test('the streak strip renders tampered completion history safely', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const cases = [
+    ['a non-array is rejected outright', 'not-an-array', 0, 0],
+    // 2026-13-45 is rejected by Date parsing alone; 2026-02-30, 2025-02-29 and 2026-04-31
+    // parse successfully and roll over to a real day, so only the toISOString round-trip
+    // check rejects them. Without these three the round-trip branch is uncovered.
+    ['scalars, objects and malformed dates are dropped', [null, 42, {}, '../../etc/passwd', 'not-a-date', '2026-13-45'], 0, 0],
+    ['impossible-but-parseable calendar dates are dropped', ['2026-02-30', '2025-02-29', '2026-04-31'], 0, 0],
+    ['markup cannot become a date', ['<img src=x onerror=alert(1)>', today], 1, 1],
+    ['duplicates collapse to one day', Array(50).fill(today), 1, 1],
+    ['a full week shows seven completed days', ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', today], 7, 7],
+    // Future dates are deliberately kept in the set (they cannot reach the streak, which
+    // walks backwards from today) but must never mark a visible day.
+    ['future dates never mark a visible day', ['2999-01-01', '2027-06-15'], 0, 2],
+  ];
+  for (const [label, dates, expectedDone, expectedDays] of cases) {
+    const { dom, win: w, doc: d } = bootDesktop();
+    try {
+      const cur = w.__npQA.getDailyContractForTest();
+      w.localStorage.setItem('np_daily_contract_v1', JSON.stringify({
+        version: 1, date: cur.date, id: cur.id, progress: cur.target, completed: true,
+        completedDates: dates,
+      }));
+      const reloaded = w.__npQA.reloadDailyContract();
+      w.__npQA.renderDailyContract();
+      // Load-bearing: every rejected value lands OUTSIDE the visible seven-day window,
+      // so the cell counts stay 0 whether or not the sanitizer accepted it. Only the
+      // sanitized set size can observe the calendar round-trip check.
+      assert(reloaded && reloaded.days === expectedDays,
+        label + ': sanitizer kept ' + (reloaded && reloaded.days) + ' dates, expected ' + expectedDays);
+      const cells = w.__npQA.streakStripForTest();
+      assert(cells && cells.length === 7, label + ': always renders seven cells');
+      // A missed cell shows its day of month. `% 10` used to render here, which turned
+      // the 10th, 20th and 30th into "0" and made 1/11/21 indistinguishable — a
+      // misleading history, not just an ugly one. The cell text is the contract.
+      const nodeText = [...d.querySelectorAll('#dailyContractStreakStrip .npStreakDay')]
+        .map((n) => n.textContent);
+      cells.forEach((cell, i) => {
+        const expectedDay = String(Number(cell.date.slice(8)));
+        assert(cell.done ? nodeText[i] === '\u2713' : nodeText[i] === expectedDay,
+          label + ': cell for ' + cell.date + ' shows "' + nodeText[i] + '", expected "'
+            + (cell.done ? 'check mark' : expectedDay) + '"');
+      });
+      assert(cells.filter((c) => c.today).length === 1, label + ': exactly one cell is today');
+      assert(cells.filter((c) => c.done).length === expectedDone,
+        label + ': expected ' + expectedDone + ' completed cells, got ' + cells.filter((c) => c.done).length);
+      // Every cell must stay inside the visible 7-day window and carry a real date.
+      const window7 = new Set(cells.map((c) => c.date));
+      assert(window7.size === 7, label + ': the seven cells are seven distinct days');
+      assert(!window7.has('2999-01-01'), label + ': a future date is not painted into the week');
+      assert(cells.every((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.date || '')), label + ': cell dates are valid');
+      // No injected node may appear anywhere in the panel.
+      assert(!d.getElementById('npStreakXss') && !d.querySelector('#dailyContractStreakStrip img'),
+        label + ': tampered history cannot inject markup');
+    } finally { dom.window.close(); }
+  }
+});
+
+// A polite live region announces a *change*. If a repeated event writes the identical
+// string, most screen readers stay silent, so the second boss of a run announces nothing.
+// The dedupe window must suppress only rapid echoes, never a genuine repeat.
+test('a repeated announcement re-fires instead of writing identical text', () => {
+  const { win, doc } = bootDesktop();
+  const qa = win.__npQA;
+  qa.announceForTest('MINI-BOSS INCOMING', 1000);
+  const first = qa.announceRawForTest();
+  assert(first === 'MINI-BOSS INCOMING', 'the first announcement writes the plain text');
+
+  // Inside the dedupe window the echo is refused entirely: no mutation, no re-read.
+  assert(qa.announceForTest('MINI-BOSS INCOMING', 1200) === false, 'an echo inside 700ms is dropped');
+  assert(qa.announceRawForTest() === first, 'a dropped echo leaves the region untouched');
+
+  // After the window the same message must reach the region as a new value.
+  assert(qa.announceForTest('MINI-BOSS INCOMING', 2000) === true, 'a later repeat is still announced');
+  const second = qa.announceRawForTest();
+  assert(second !== first, 'a repeated message must be a real text mutation, not a same-value write');
+  assert(qa.announceTextForTest() === 'MINI-BOSS INCOMING', 'the spoken content is unchanged by the marker');
+
+  // A different message must never be swallowed by the dedupe of another.
+  qa.announceForTest('WAVE 4 CLEARED', 2010);
+  assert(qa.announceTextForTest() === 'WAVE 4 CLEARED', 'distinct messages are not deduped against each other');
+});
+
+// Static guards: the fixes above must not be reverted silently by a future edit.
+// This case also runs under `npm run test:dist` against the minified artifact, so any
+// pattern here must survive statement re-folding into comma sequences; prefer token
+// presence over exact punctuation.
+test('static guards pin the grid, pool and banner localization contracts', () => {
+  const script = BUNDLE.gameScript;
+  const newGame = script.slice(script.indexOf('function newGame(opts){'), script.indexOf('function newGame(opts){') + 4000);
+  assert(/clearGrid\(\)/.test(newGame), 'newGame rebuilds or clears the spatial grid after dropping enemies');
+  // Match each pool by name rather than by adjacency: the minifier folds these
+  // statements into a comma sequence (`a.length=0,b.length=0`), so a pattern that
+  // depends on the `;` separator passes against index.html and fails against
+  // dist/index.html. Naming all five is also strictly stronger — the old adjacency
+  // regex would still pass if two pools were dropped from the middle of the chain.
+  for (const pool of ['bulletPool', 'particlePool', 'orbPool', 'ebulletPool', 'ghostPool']) {
+    assert(new RegExp(pool + '\\.length\\s*=\\s*0').test(newGame), `newGame clears the ${pool}`);
+  }
+  const ufo = script.slice(script.indexOf('function startUFOEvacuation(){'), script.indexOf('function update(dt){'));
+  assert(/clearGrid\(\)/.test(ufo), 'the evacuation clears the grid it emptied the list of');
+  const restore = script.slice(script.indexOf('function restoreRunSnapshot('), script.indexOf('function reapplyUpgradesFromCounter'));
+  const banner = script.slice(script.indexOf('function showBanner(txt,col){'), script.indexOf('function addStreak()'));
+  assert(/trBannerText\(txt\)/.test(banner), 'showBanner translates its text before painting');
+  assert(/announceGameplay\(txt\)/.test(banner), 'showBanner mirrors into the live region');
+  assert(!/function showBanner[^]*?innerHTML/.test(banner.slice(0, 900)), 'showBanner writes text, not HTML');
+  assert(!/\.innerHTML/.test(script.slice(script.indexOf('function renderArtifacts(){'), script.indexOf('function renderArtifacts(){') + 1600)),
+    'the artifact codex builds its cards from DOM nodes, not innerHTML');
+});
+
+test('the announcer and streak strip exist in the shipped markup', () => {
+  const announcer = $('#npAnnouncer');
+  assert(announcer.getAttribute('role') === 'status' && announcer.getAttribute('aria-live') === 'polite',
+    'the markup ships the announcer as a polite status region');
+  assert(announcer.getAttribute('aria-atomic') === 'true', 'repeated announcements replace rather than append');
+  const strip = $('#dailyContractStreakStrip');
+  assert(strip.getAttribute('role') === 'group', 'the streak strip is exposed as a labelled group');
+  assert(/clip-path:inset\(50%\)/.test(BUNDLE.html), 'the visually-hidden technique keeps the node in the a11y tree');
 });
 
 // ---------------------------------------------------------------------------

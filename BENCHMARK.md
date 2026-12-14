@@ -2367,3 +2367,65 @@ evidence of a code-change speedup. The A/B comparison for this audit must use th
 frozen baseline bytes and configuration above, retain every run, and report paired
 intervals and all seven metrics without selecting favorable outcomes. These Node/jsdom
 measurements do not represent browser FPS, paint, GPU cost, input latency, or battery use.
+
+## A/B: i18n + accessibility + quest-render audit (0d7ac805bb0d54fbd4790792dee9f41def6057c8 vs b1d2b6c)
+
+Baseline frozen **before** implementation from the exact tracked bytes of the branch base
+commit `b1d2b6c924293860dc9d04d199fafa2d6bc7142c` (`git show b1d2b6c:index.html`), sha256
+`f790567a18618aa95db713fd9066bbf708625c5d9a013a2de59b6968b9b79ad1`. Candidate is
+`0d7ac805bb0d54fbd4790792dee9f41def6057c8`, sha256 `7d72b3714093837541c29f661fba0281b6c8b206443400f05a4abd1fb2633548`.
+Configuration: `node scripts/bench.js --ab <baseline> <candidate> --repeat 21` with balanced
+AB/BA alternation, fresh child process per repetition, median across repetitions, DOM-churn
+seed `20261210`, Hard Classic, deterministic frame clock. Environment identical to the frozen
+baseline above (Node `v22.22.3`, 2 cores, 3.8 GB). Raw records:
+`benchmarks/run-0d7ac805bb0d54fbd4790792dee9f41def6057c8-ab-i18n-a11y-21pair.json` plus
+`benchmarks/run-0d7ac805bb0d54fbd4790792dee9f41def6057c8-aa-i18n-a11y-21pair.json` (same-command control, both arms the candidate
+file) and their `-stats.json` sidecars.
+
+**The control changes what can be claimed.** A first pass at 9 pairs reported "cycle mean
+−12.4 %, p = 0.039 (IMPROVED)" and "combat mean −13.5 %". Re-running the *same comparison* at
+21 pairs, and running an A/A control over the *identical file*, showed those effects were noise:
+the A/A control on byte-identical arms still prints a −7.7 % menu-mean delta and a +54 % heap
+delta. A 9-pair sign test cannot resolve anything below roughly 11 % on this box, so the small-n
+numbers are retracted rather than kept.
+
+| Metric | Baseline median | Candidate median | Median paired Δ | 95 % CI | Better in | Sign-test p | Verdict |
+|---|---:|---:|---:|---|---:|---:|---|
+| Boot (ms) | 468.134 | 464.573 | +8.149 | [−13.378, 24.327] | 10/21 | 1.0000 | within noise |
+| Menu mean (ms) | 0.090 | 0.095 | +0.002 | [−0.003, 0.010] | 10/21 | 1.0000 | within noise |
+| Combat mean (ms) | 0.220 | 0.230 | −0.010 | [−0.034, 0.013] | 13/21 | 0.3833 | within noise |
+| Combat p95 (ms) | 0.397 | 0.421 | −0.043 | [−0.067, 0.020] | 12/21 | 0.6636 | within noise |
+| Combat p99 (ms) | 1.233 | 1.059 | −0.175 | [−0.340, −0.012] | 15/21 | 0.0784 | better, CI only |
+| Cycle mean (ms) | 17.363 | 16.318 | −1.179 | [−2.015, 0.373] | 13/21 | 0.3833 | within noise |
+| Heap growth (MB/cycle) | 5.315 | 1.698 | −3.305 | [−5.226, −0.513] | 15/21 | 0.0784 | better, CI only |
+
+Best verified value per metric (minimum across all 21 repetitions of each arm, lower is
+better): boot 445.53 → 433.79 ms; menu mean 0.081 → 0.077 ms; combat mean 0.164 → 0.167 ms;
+combat p95 0.279 → 0.312 ms; cycle mean 16.512 → 14.838 ms; heap growth −6.53 → −0.63 MB.
+Two of those best-of-run values are **worse** for the candidate (combat mean, combat p95) and
+are reported as such; best-of-run is a maximum order statistic and inherits the same noise
+bias, so it is descriptive only and never overrides the paired interval.
+
+**No timing claim is made from this table.** Two metrics have a 95 % paired interval that
+excludes zero (combat p99, heap growth/cycle) but the exact sign test does not reach
+α = 0.05, so they are directional, not significant. Every other metric is indistinguishable
+from the control. The correct reading of a change that adds a live region, a translator and
+two new panels while leaving frame timing inside the noise floor is **no measurable
+performance cost**, not a speedup.
+
+What *is* claimed is measured with counters, not clocks, so it is reproducible on any runner:
+
+| Exact cost metric | Baseline | Candidate | Source |
+|---|---:|---:|---|
+| DOM nodes created per 240 quest-state changes | 3121 | 0 | `npm run test:quest-dom` |
+| `#questWidget` child appends per burst | 720 | 0 | same |
+| Exact DOM operations/frame during combat | 2.03 | 2.03 | `npm run test:perf` |
+| `querySelector` calls/frame | 21.00 | 0.00 | same |
+
+The quest renderer previously rebuilt its whole subtree on every kill
+(`killEnemy → trackQuestEvent → updateQuestUI`), creating 13 elements per call. It now
+diffs a per-card signature and writes only changed text nodes: **3121 → 0 node creations**,
+verified by a committed budget of ≤12 for the same 240-change burst, driven through
+`__npQA.installQuestProbe` because that is the only quest hook present in both bundles.
+Canvas draw-call cost is unchanged (`npm run test:canvas`), and the DOM-churn budget is
+unchanged, so the localization layer added no per-frame query work.

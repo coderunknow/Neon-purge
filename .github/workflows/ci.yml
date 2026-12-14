@@ -53,6 +53,11 @@ jobs:
         # only headless measure of renderer cost: jsdom does not paint, so the
         # timing gate below cannot see path/stroke/gradient work at all.
         run: npm run test:canvas
+      # Deterministic (no wall-clock) guard on the diffing quest renderer: the
+      # baseline bundle created 3121 elements per 240 quest-state changes, the
+      # current one creates 0. Timings on this runner cannot prove that, a counter can.
+      - name: Quest-widget DOM budget
+        run: npm run test:quest-dom
       - name: Behavioural benchmark + regression gate
         run: npm run bench:check
       - name: Production build + asset validation

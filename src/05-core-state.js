@@ -336,7 +336,11 @@ function unlockAchievement(id){
   achievements[id]=true;
   try{SFX.achieve();}catch(_){}
   const el=document.getElementById('achieveToast');
-  if(el){el.textContent=TT(a.name)+' — '+TT(a.desc);el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  const toastText=TT(a.name)+' — '+TT(a.desc);
+  if(el){el.textContent=toastText;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  // The toast is animated-only; without an explicit live region a screen reader
+  // never learns that anything was unlocked.
+  try{if(typeof announceGameplay==='function')announceGameplay(toastText);}catch(_){}
   saveJSON(STORE.achieve,achievements);
   renderAchievementGallery();
   return true;
