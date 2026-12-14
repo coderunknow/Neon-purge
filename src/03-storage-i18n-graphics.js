@@ -498,6 +498,7 @@ function trBannerText(txt){
 // polite announcer covers both, and duplicates within a short window are dropped
 // so a kill burst cannot starve other announcements out of the queue.
 let __npAnnounceLast='',__npAnnounceLastAt=0;
+let __npAnnounceFlip=false;
 function announceGameplay(txt,now){
   if(typeof txt!=='string'||!txt)return false;
   const at=Number.isFinite(now)?now:Date.now();
@@ -505,7 +506,13 @@ function announceGameplay(txt,now){
   __npAnnounceLast=txt;__npAnnounceLastAt=at;
   const el=document.getElementById('npAnnouncer');
   if(!el)return false;
-  el.textContent=txt;
+  // A live region only announces a *change*. Writing the identical string again is
+  // ignored by much of the assistive-tech population, so a legitimately repeated
+  // event ('MINI-BOSS INCOMING' on the second boss of a run) would go silent even
+  // though the dedupe window had passed. Alternating a zero-width space makes every
+  // write a text mutation; the character is not rendered and not spoken.
+  __npAnnounceFlip=!__npAnnounceFlip;
+  el.textContent=__npAnnounceFlip?txt:'\u200B'+txt;
   return true;
 }
 // Static markup carries data-aria-key instead of a hard-coded English aria-label

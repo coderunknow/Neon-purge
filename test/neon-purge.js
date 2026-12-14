@@ -6418,13 +6418,15 @@ test('gameplay banners and achievement unlocks are announced to assistive tech',
     assert(!/display\s*:\s*none|visibility\s*:\s*hidden/.test(announcer.getAttribute('class') + ''),
       'the announcer is not display:none or visibility:hidden');
 
+    // announceTextForTest() strips the zero-width re-announce marker, so these
+    // assertions read what a screen reader speaks rather than the raw string.
     qa.unlockAchievementForTest('first_strike');
-    assert(announcer.textContent.includes('FIRST STRIKE'), 'an achievement unlock is announced (got "' + announcer.textContent + '")');
+    assert(qa.announceTextForTest().includes('FIRST STRIKE'), 'an achievement unlock is announced (got "' + qa.announceTextForTest() + '")');
     qa.bannerTextForTest('MINI-BOSS APPEARED!');
-    assert(announcer.textContent === 'MINI-BOSS APPEARED!', 'a banner is announced');
-    const before = announcer.textContent;
+    assert(qa.announceTextForTest() === 'MINI-BOSS APPEARED!', 'a banner is announced');
+    const before = qa.announceRawForTest();
     qa.bannerTextForTest('MINI-BOSS APPEARED!');
-    assert(announcer.textContent === before, 'an immediate repeat is suppressed so a burst cannot starve the queue');
+    assert(qa.announceRawForTest() === before, 'an immediate repeat is suppressed so a burst cannot starve the queue');
   } finally { dom.window.close(); }
 });
 
@@ -6511,6 +6513,31 @@ test('the artifact codex is localized, counted, and built without HTML injection
     assert([...grid.querySelectorAll('.artState')].every((s) => s.textContent === 'OWNED'), 'unlocked artifacts read OWNED');
     assert(d.getElementById('artifactProgress').textContent.includes('2/2'), 'the counter reflects the sanitized unlocks');
   } finally { dom.window.close(); }
+});
+
+// A polite live region announces a *change*. If a repeated event writes the identical
+// string, most screen readers stay silent, so the second boss of a run announces nothing.
+// The dedupe window must suppress only rapid echoes, never a genuine repeat.
+test('a repeated announcement re-fires instead of writing identical text', () => {
+  const { win, doc } = bootDesktop();
+  const qa = win.__npQA;
+  qa.announceForTest('MINI-BOSS INCOMING', 1000);
+  const first = qa.announceRawForTest();
+  assert(first === 'MINI-BOSS INCOMING', 'the first announcement writes the plain text');
+
+  // Inside the dedupe window the echo is refused entirely: no mutation, no re-read.
+  assert(qa.announceForTest('MINI-BOSS INCOMING', 1200) === false, 'an echo inside 700ms is dropped');
+  assert(qa.announceRawForTest() === first, 'a dropped echo leaves the region untouched');
+
+  // After the window the same message must reach the region as a new value.
+  assert(qa.announceForTest('MINI-BOSS INCOMING', 2000) === true, 'a later repeat is still announced');
+  const second = qa.announceRawForTest();
+  assert(second !== first, 'a repeated message must be a real text mutation, not a same-value write');
+  assert(qa.announceTextForTest() === 'MINI-BOSS INCOMING', 'the spoken content is unchanged by the marker');
+
+  // A different message must never be swallowed by the dedupe of another.
+  qa.announceForTest('WAVE 4 CLEARED', 2010);
+  assert(qa.announceTextForTest() === 'WAVE 4 CLEARED', 'distinct messages are not deduped against each other');
 });
 
 // Static guards: the fixes above must not be reverted silently by a future edit.

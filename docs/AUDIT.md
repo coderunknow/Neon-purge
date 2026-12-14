@@ -888,7 +888,7 @@ product file was edited.
 | 6 | `newGame()` documented "clear object pools" but cleared 3 of 5; `ebulletPool`/`ghostPool` retained 30 objects across a run boundary. | two pools were added to `POOL` later and the reset list was not extended. | `window.__npPoolSizes` | all five cleared; static guard names each pool so a dropped one fails |
 | 7 | 24 static `aria-label`s had no locale path. | markup hardcodes English; `applyLang()` only touched text nodes. | markup grep vs `LANG` | `data-aria-key` + `applyLocalizedAriaLabels`; new `scripts/lint.js` check rejects both an untagged static label and a key absent from either table |
 | 8 | `#banner` and `#achieveToast` were invisible to assistive tech (no `role`, no `aria-live`). | they were styled as visual-only overlays. | computed attributes | `#npAnnouncer` polite status region + `announceGameplay()` with 700 ms dedupe |
-| 9 | **Pre-existing** suite flake, ~1 run in 5. | `QUEST_POOL` can roll `combo_reach` into the side slot a combo probe occupies, producing two identical `COMBO CHAIN` titles that the assertion then found ambiguous. | 10 consecutive runs before and after | `setComboQuestProbe` pins `side=[probe, MATERIAL SCAVENGER filler]`; 10×187/187 after |
+| 9 | **Pre-existing** suite flake, ~1 run in 5. | `QUEST_POOL` can roll `combo_reach` into the side slot a combo probe occupies, producing two identical `COMBO CHAIN` titles that the assertion then found ambiguous. | 10 consecutive runs before and after | `setComboQuestProbe` pins `side=[probe, MATERIAL SCAVENGER filler]`; 10×188/188 after |
 
 ### A claim I made and then retracted
 

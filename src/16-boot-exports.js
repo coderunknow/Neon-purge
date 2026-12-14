@@ -712,7 +712,13 @@ try {
       // Banner translation + live-region announcement, so the i18n/accessibility
       // regressions assert the rendered DOM instead of re-implementing the lookup.
       bannerTextForTest(txt){if(typeof showBanner!=='function')return null;showBanner(txt,'#ffffff');const el=document.getElementById('banner');return el?el.textContent:null;},
-      announceTextForTest(){const el=document.getElementById('npAnnouncer');return el?el.textContent:null;},
+      // Spoken content: the zero-width re-announce marker is stripped, because tests
+      // assert what an assistive-tech user hears, not the mutation trick itself.
+      announceTextForTest(){const el=document.getElementById('npAnnouncer');return el?el.textContent.replace(/\u200B/g,''):null;},
+      // The raw live-region string, so a test can prove a repeated announcement is an
+      // actual text mutation rather than a same-value write.
+      announceRawForTest(){const el=document.getElementById('npAnnouncer');return el?el.textContent:null;},
+      announceForTest(txt,now){return announceGameplay(txt,now);},
       questLabelForTest(id){return typeof __npQuestLabel==='function'?__npQuestLabel({id,title:id}):null;},
       streakStripForTest(){const el=document.getElementById('dailyContractStreakStrip');if(!el)return null;return Array.from(el.children).map(c=>({date:c.dataset.date,done:c.classList.contains('done'),today:c.classList.contains('today'),label:c.getAttribute('aria-label')}));},
       poolClearProbe(){return typeof window.__npPoolSizes==='function'?window.__npPoolSizes():null;},
