@@ -44,6 +44,21 @@ function buildTestHTML(settingsJson){
 // ---------------------------------------------------------------------------
 // Test runner
 // ---------------------------------------------------------------------------
+// Every JSDOM window in this suite is a second full copy of the bundle: ~10k lines
+// of game script plus a live rAF queue. The desktop-boot helpers below create ~100
+// of them and never had a teardown, so the process exceeded Node's default heap and
+// aborted with an OOM instead of printing a test report. test() closes everything a
+// case registered, which bounds the footprint at one window per test rather than one
+// per test since the process started. The registry has to be declared before test()
+// runs, because cases execute during module evaluation.
+const __desktopBoots = [];
+function releaseDesktopBoots(){
+  while(__desktopBoots.length){
+    const d = __desktopBoots.pop();
+    try{ d.window.close(); }catch(_){}
+  }
+}
+
 const results = [];
 let errors = 0;
 
@@ -55,6 +70,10 @@ function test(name, fn){
   }catch(e){
     errors++;
     results[results.length - 1].detail = String(e.stack || e);
+  }finally{
+    // Reclaim jsdom windows even when an assertion threw, so a failure does not
+    // also become an OOM that hides every later test's result.
+    releaseDesktopBoots();
   }
 }
 
@@ -1985,8 +2004,15 @@ function bootDesktop(){
     url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
   });
   const w = d.window;
+  __desktopBoots.push(d);
   const res = HARNESS.bootGame(w, BUNDLE, {desktop: true});
-  if(res.thrown) throw res.thrown;
+  if(res.thrown){
+    // The half-booted window must not stay registered, or the next release would
+    // close a window this case never got to use.
+    __desktopBoots.splice(__desktopBoots.indexOf(d), 1);
+    try{ w.close(); }catch(_){}
+    throw res.thrown;
+  }
   return { dom: d, win: w, doc: w.document };
 }
 function desktopStartRun(w, d){
@@ -6488,11 +6514,21 @@ test('the artifact codex is localized, counted, and built without HTML injection
 });
 
 // Static guards: the fixes above must not be reverted silently by a future edit.
+// This case also runs under `npm run test:dist` against the minified artifact, so any
+// pattern here must survive statement re-folding into comma sequences; prefer token
+// presence over exact punctuation.
 test('static guards pin the grid, pool and banner localization contracts', () => {
   const script = BUNDLE.gameScript;
   const newGame = script.slice(script.indexOf('function newGame(opts){'), script.indexOf('function newGame(opts){') + 4000);
   assert(/clearGrid\(\)/.test(newGame), 'newGame rebuilds or clears the spatial grid after dropping enemies');
-  assert(/ebulletPool\.length=0;ghostPool\.length=0/.test(newGame), 'newGame clears all five entity pools');
+  // Match each pool by name rather than by adjacency: the minifier folds these
+  // statements into a comma sequence (`a.length=0,b.length=0`), so a pattern that
+  // depends on the `;` separator passes against index.html and fails against
+  // dist/index.html. Naming all five is also strictly stronger — the old adjacency
+  // regex would still pass if two pools were dropped from the middle of the chain.
+  for (const pool of ['bulletPool', 'particlePool', 'orbPool', 'ebulletPool', 'ghostPool']) {
+    assert(new RegExp(pool + '\\.length\\s*=\\s*0').test(newGame), `newGame clears the ${pool}`);
+  }
   const ufo = script.slice(script.indexOf('function startUFOEvacuation(){'), script.indexOf('function update(dt){'));
   assert(/clearGrid\(\)/.test(ufo), 'the evacuation clears the grid it emptied the list of');
   const restore = script.slice(script.indexOf('function restoreRunSnapshot('), script.indexOf('function reapplyUpgradesFromCounter'));
