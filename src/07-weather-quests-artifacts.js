@@ -99,7 +99,19 @@ function generateQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.req||
   return pick(mainPool);}
 function generateSideQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.main&&(!q.req||q.req()));if(!pool.length)return null;return generateSideQuestFrom(pool);}
 function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:false,title:questTitle(q.id),reward:questReward(q)};}
+// Quest names live in the LANG tables (Q_<id>) so the widget follows the
+// language toggle instead of being frozen in English at generation time.
 function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
+// Rendered label for a quest: the localized table entry when the id is a known
+// contract, otherwise the (English) catalog fallback. Unknown ids reach this path
+// only through a restored/installed probe quest, never through QUEST_POOL.
+function __npQuestLabel(q){
+  if(!q)return L('MISSION');
+  const key='Q_'+q.id;
+  if(LANG[currentLang]&&LANG[currentLang][key])return LANG[currentLang][key];
+  if(LANG.en&&LANG.en[key])return LANG.en[key];
+  return typeof q.title==='string'&&q.title?q.title:L('MISSION');
+}
 function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main?25:12)*scale*(1+questSystem.completed*0.1));let mats={};if(scale>=1.5||questSystem.completed>=3){const tier=Math.random()<0.3?'rare':'common';if(tier==='rare'){const id=MAT_RARE[randi(0,MAT_RARE.length)];mats[id]=1;}else{const id=MAT_COMMON[randi(0,MAT_COMMON.length)];mats[id]=Math.max(1,Math.floor(scale*0.8));}}return{xp,mats};}
 const __NP_QUEST_RESTORE_LIMITS={completed:10000,nextId:1000000,total:10000,xp:1000000,material:1000};
 function __npRestoreNumber(value,fallback=NaN){
@@ -163,7 +175,7 @@ function trackQuestEvent(type,payload){
 }
 const __npQuestTimers=new Set();
 function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
-function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}
+function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,__npQuestLabel(q)+' '+L('QUEST_COMPLETE'),'#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}
 // Replace a finished quest with a fresh one and refill the side-quest slots.
 // Extracted so restoreRunSnapshot() can finish a replacement that was still
 // pending when the run was saved - the rewards were already granted inside
@@ -175,33 +187,112 @@ function __npReplaceCompletedQuest(q){
   if(questSystem.side.length<2){const sq=__npCleanRestoredQuest(generateSideQuest(),false);if(sq)questSystem.side.push(sq);}
   updateQuestUI();
 }
+// The quest widget used to tear down and rebuild ~18 DOM nodes on EVERY kill that
+// advanced a quest. killEnemy() -> trackQuestEvent() -> updateQuestUI() runs once
+// per enemy death, so a chain-lightning or nova burst that cleared a dozen
+// enemies paid a dozen full subtree rebuilds inside a single frame.
+//
+// The renderer now (a) keeps one persistent card per slot and writes only the
+// fields whose computed signature changed, and (b) returns without touching the
+// DOM at all when nothing about the visible quests changed (the common case for
+// the second and later kills of a burst, which only move one progress number).
+// Cards are reused, never re-created, while the quest list length is stable.
+const __npQuestCardPool=[];
+let __npQuestRenderSignature='';
+function __npQuestCardSignature(q){
+  const total=Number(q.total)||1;
+  const progress=Math.max(0,Math.min(total,Number(q.progress)||0));
+  const reward=q.reward&&typeof q.reward==='object'?q.reward:{};
+  const xp=Number.isFinite(Number(reward.xp))?Math.round(Number(reward.xp)):0;
+  const mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
+  let matText='';
+  for(const id of Object.keys(MATERIALS)){const amount=Number(mats[id]);if(Object.prototype.hasOwnProperty.call(mats,id)&&Number.isFinite(amount)&&amount>0)matText+='|'+id+':'+amount;}
+  return[q.id,q.main?'M':'S',__npQuestLabel(q),progress,total,Math.round(Math.max(0,Math.min(100,progress/total*100))),xp,matText].join('~');
+}
+function __npAcquireQuestCard(slot){
+  let card=__npQuestCardPool[slot];
+  if(card)return card;
+  const root=document.createElement('div');
+  const title=document.createElement('div');title.className='qTitle';
+  const meta=document.createTextNode('');
+  const bar=document.createElement('div');bar.className='qBarWrap';
+  const fill=document.createElement('div');fill.className='qBarFill';bar.appendChild(fill);
+  const reward=document.createElement('div');reward.className='qReward';
+  root.appendChild(title);root.appendChild(meta);root.appendChild(bar);root.appendChild(reward);
+  card={root,title,meta,bar,fill,reward,key:'',rewardShown:false};
+  __npQuestCardPool[slot]=card;
+  return card;
+}
+function __npQuestRewardText(q){
+  const reward=q.reward&&typeof q.reward==='object'?q.reward:{},mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
+  const parts=[];const xp=Number(reward.xp);
+  if(Number.isFinite(xp)&&xp>0)parts.push('+'+Math.round(xp)+' XP');
+  for(const id of Object.keys(MATERIALS)){
+    if(!Object.prototype.hasOwnProperty.call(mats,id))continue;
+    const amount=Number(mats[id]);
+    if(Number.isFinite(amount)&&amount>0)parts.push(TT(MATERIALS[id].name)+' +'+amount);
+  }
+  return parts.join(' \u00b7 ');
+}
 function updateQuestUI(){
-  const el=document.getElementById('questWidget');if(!el)return;el.textContent='';
-  const items=[];if(questSystem.main)items.push(questSystem.main);if(Array.isArray(questSystem.side))items.push(...questSystem.side);
-  for(const q of items){
-    if(!q||q.completed)continue;
-    const rawTotal=Number(q.total),total=Number.isFinite(rawTotal)&&rawTotal>0?rawTotal:1;
-    const rawProgress=Number(q.progress),progress=Number.isFinite(rawProgress)?Math.max(0,Math.min(total,rawProgress)):0;
-    const pct=Math.max(0,Math.min(100,(progress/total)*100));
-    const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');
-    const title=document.createElement('div');title.className='qTitle';title.textContent=typeof q.title==='string'?q.title:'MISSION';div.appendChild(title);
-    div.appendChild(document.createTextNode((q.main?'MAIN':'SIDE')+' · '+progress+'/'+total));
-    const bar=document.createElement('div');bar.className='qBarWrap';const fill=document.createElement('div');fill.className='qBarFill';fill.style.width=pct+'%';bar.appendChild(fill);div.appendChild(bar);
-    const reward=q.reward&&typeof q.reward==='object'?q.reward:{},mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
-    const rw=[],xp=Number(reward.xp);if(Number.isFinite(xp)&&xp>0)rw.push('+'+Math.round(xp)+' XP');
-    for(const[id,n] of Object.entries(mats)){const amount=Number(n);if(Object.prototype.hasOwnProperty.call(MATERIALS,id)&&Number.isFinite(amount)&&amount>0)rw.push(TT(MATERIALS[id].name)+' +'+amount);}
-    if(rw.length){const rewardEl=document.createElement('div');rewardEl.className='qReward';rewardEl.textContent=rw.join(' · ');div.appendChild(rewardEl);}
-    el.appendChild(div);
+  const el=document.getElementById('questWidget');if(!el)return;
+  const items=[];
+  if(questSystem.main)items.push(questSystem.main);
+  if(Array.isArray(questSystem.side))for(const q of questSystem.side)items.push(q);
+  const visible=items.filter(q=>q&&!q.completed);
+  // Language changes alter every label without changing any progress value, so
+  // the current locale is part of the signature rather than a separate flag.
+  const signature=currentLang+'|'+visible.map(__npQuestCardSignature).join(';');
+  if(signature===__npQuestRenderSignature)return;
+  __npQuestRenderSignature=signature;
+  // Drop stale cards first so ordering stays main, side[0], side[1].
+  while(el.childNodes.length>visible.length)el.removeChild(el.lastChild);
+  for(let i=0;i<visible.length;i++){
+    const q=visible[i],card=__npAcquireQuestCard(i);
+    if(card.root.parentNode!==el){
+      if(el.childNodes.length>i&&el.childNodes[i]!==card.root)el.insertBefore(card.root,el.childNodes[i]);
+      else el.appendChild(card.root);
+    }
+    const cls='questCard'+(q.main?' main':'');
+    if(card.root.className!==cls)card.root.className=cls;
+    const label=__npQuestLabel(q);
+    if(card.title.textContent!==label)card.title.textContent=label;
+    const progress=Math.max(0,Math.min(Number(q.total)||1,Number(q.progress)||0));
+    const metaText=(q.main?L('QUEST_MAIN'):L('QUEST_SIDE'))+' \u00b7 '+progress+'/'+(Number(q.total)||1);
+    if(card.meta.nodeValue!==metaText){
+      if(!card.meta.parentNode)card.root.insertBefore(card.meta,card.bar);
+      card.meta.nodeValue=metaText;
+    }else if(!card.meta.parentNode)card.root.insertBefore(card.meta,card.bar);
+    const pct=Math.max(0,Math.min(100,(progress/(Number(q.total)||1))*100));
+    const width=pct+'%';
+    if(card.fill.style.width!==width)card.fill.style.width=width;
+    const rewardText=__npQuestRewardText(q);
+    if(rewardText){
+      if(!card.rewardShown){card.root.appendChild(card.reward);card.rewardShown=true;}
+      if(card.reward.textContent!==rewardText)card.reward.textContent=rewardText;
+    }else if(card.rewardShown){card.root.removeChild(card.reward);card.rewardShown=false;}
   }
 }
 function setQuestPanelOpen(open){const el=document.getElementById('questWidget'),btn=document.getElementById('questToggle');if(!el||!btn)return;el.classList.toggle('open',!!open);btn.textContent=open?'>':'<';btn.setAttribute('aria-expanded',open?'true':'false');}
-function initQuestSystem(){__npClearQuestTimers();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
+// A new run may roll the same quest ids/progress as the run it replaces, which
+// would match the cached render signature and leave the widget showing stale
+// reward copy. Invalidate the signature and empty the widget on every reset.
+function __npResetQuestRender(){
+  __npQuestRenderSignature='';
+  const el=document.getElementById('questWidget');
+  if(el)el.textContent='';
+}
+function initQuestSystem(){__npClearQuestTimers();__npResetQuestRender();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
 
 const ARTIFACTS_DATA = {
-  mutated: { id: 'mutated', nm: 'MUTATED CORE', ds: '+15% Max HP', buff: p => { p.maxHp *= 1.15; p.hp = p.maxHp; } },
-  sahara: { id: 'sahara', nm: 'SAHARA EYE', ds: '+15% Movement Speed', buff: p => { p.speed *= 1.15; } }
+  mutated: { id: 'mutated', nameKey: 'ART_MUTATED_NAME', descKey: 'ART_MUTATED_DESC', icon: '\u2623\ufe0f', buff: p => { p.maxHp *= 1.15; p.hp = p.maxHp; } },
+  sahara: { id: 'sahara', nameKey: 'ART_SAHARA_NAME', descKey: 'ART_SAHARA_DESC', icon: '\u{1F3DC}\ufe0f', buff: p => { p.speed *= 1.15; } }
 };
-
+// Kept for any caller that still reads a fixed-locale name; the panel and the
+// unlock banner render through __npArtifactName/__npArtifactDesc instead so the
+// artifact codex follows the language toggle like the rest of the meta UI.
+function __npArtifactName(art){return art&&art.nameKey?L(art.nameKey):'';}
+function __npArtifactDesc(art){return art&&art.descKey?L(art.descKey):'';}
 function __npSanitizeUnlockedArtifacts(raw){
   if(!Array.isArray(raw))return[];
   const ids=Object.keys(ARTIFACTS_DATA),unlocked=[];
@@ -223,7 +314,7 @@ function unlockArtifact(mapId){
   if(!unlocked.includes(mapId)){
     unlocked.push(mapId);
     saveJSON('np_artifacts', unlocked);
-    showBanner(`UNLOCK ARTIFACT: ${art.nm} ${art.ds}`, '#ffd000');
+    showBanner(L('ART_UNLOCK_BANNER')+': '+__npArtifactName(art)+' '+__npArtifactDesc(art), '#ffd000');
     return true;
   }
   return false;
@@ -241,16 +332,24 @@ function applyArtifacts(){
 function renderArtifacts(){
   const grid = document.getElementById('artifactGrid');
   if(!grid) return;
-  grid.innerHTML = '';
   const unlocked = getUnlockedArtifacts();
-  Object.values(ARTIFACTS_DATA).forEach(art => {
+  const list=Object.values(ARTIFACTS_DATA);
+  // textContent-only rebuild: the previous implementation interpolated the
+  // catalog strings into innerHTML, which meant any future artifact copy sourced
+  // from storage or a remote profile became an injection sink.
+  grid.textContent='';
+  const header=document.getElementById('artifactProgress');
+  if(header){const text=unlocked.length+'/'+list.length;const label=L('ART_PROGRESS').replace('{0}',String(unlocked.length)).replace('{1}',String(list.length));const next=label+' \u00b7 '+text;if(header.textContent!==next)header.textContent=next;}
+  for(const art of list){
     const isUnlocked = unlocked.includes(art.id);
     const card = document.createElement('div');
-    card.className = `artifactCard ${isUnlocked ? '' : 'locked'}`;
-    card.innerHTML = `<span class="artIco">${art.id==='mutated'?'☣️':'🏜️'}</span>
-                      <div class="artNm">${art.nm}</div>
-                      <div class="artDs">${art.ds}</div>`;
+    card.className = 'artifactCard'+(isUnlocked ? '' : ' locked');
+    card.dataset.artifactId = art.id;
+    const ico=document.createElement('span');ico.className='artIco';ico.textContent=art.icon;
+    const name=document.createElement('div');name.className='artNm';name.textContent=__npArtifactName(art);
+    const desc=document.createElement('div');desc.className='artDs';desc.textContent=__npArtifactDesc(art);
+    const state=document.createElement('div');state.className='artState';state.textContent=TT(isUnlocked?'OWNED':'LOCKED');
+    card.appendChild(ico);card.appendChild(name);card.appendChild(desc);card.appendChild(state);
     grid.appendChild(card);
-  });
+  }
 }
-

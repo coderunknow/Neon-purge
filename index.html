@@ -209,6 +209,18 @@ body[data-state="dead"] #deathOverlay.show{display:flex;}
   @keyframes streakFx{0%{opacity:0;transform:translate(-50%,-50%) scale(.3)}25%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}70%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.1)}}
   #banner{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);z-index:9;pointer-events:none;font-weight:900;letter-spacing:5px;opacity:0;text-align:center;font-size:40px;}
   #banner.show{animation:bannerFx 1.0s ease;}
+  /* Announcements must be reachable by assistive tech without being painted:
+     clip-path (not display:none / visibility:hidden) keeps the node in the
+     accessibility tree, which display:none would remove. */
+  .np-visually-hidden{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+  #dailyContractStreakStrip{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap;}
+  #dailyContractStreakStrip .npStreakDay{width:22px;height:22px;border-radius:6px;border:1px solid rgba(31,182,201,.35);background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:900;color:#5c7186;}
+  #dailyContractStreakStrip .npStreakDay.done{border-color:#16c98a;background:rgba(22,201,138,.18);color:#9ff4d0;}
+  #dailyContractStreakStrip .npStreakDay.today{box-shadow:0 0 0 1px rgba(255,208,0,.55);}
+  #dailyContractStreakLabel{font-size:10px;letter-spacing:1px;color:#8ba0b5;margin-top:8px;}
+  #artifactProgress{font-size:11px;letter-spacing:1px;color:#8ba0b5;margin:2px 0 10px;text-align:center;}
+  .artifactCard .artState{font-size:10px;letter-spacing:1px;color:#1fb6c9;margin-top:8px;text-transform:uppercase;}
+  .artifactCard.locked .artState{color:#6b7c8f;}
   @keyframes bannerFx{0%{opacity:0;transform:translate(-50%,-50%) scale(.5)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.2)}30%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
 
   #overlay,#pause,#settings,#shopPanel,#craftPanel,#statPanel{position:fixed;inset:0;width:100dvw;height:100dvh;z-index:20;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(2,1,10,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow-y:auto;max-height:100dvh;-webkit-overflow-scrolling:touch;}
@@ -2651,10 +2663,11 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   </div>
 </div>
 <canvas id="bg" aria-hidden="true"></canvas>
-<canvas id="game" role="img" aria-label="NEON PURGE game canvas — top-down arena shooter"></canvas>
+<canvas id="game" role="img" aria-label="NEON PURGE game canvas — top-down arena shooter" data-aria-key="ARIA_CANVAS"></canvas>
 <div id="weatherOverlay"></div>
 <div id="slowVignette"></div>
 <canvas id="rainCanvas"></canvas>
+<div id="npAnnouncer" class="np-visually-hidden" role="status" aria-live="polite" aria-atomic="true" aria-label="Game announcements" data-aria-key="ARIA_ANNOUNCER"></div>
 
 <div id="hud">
   <div id="score" class="neon ti">0</div>
@@ -2671,12 +2684,12 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
         <button id="hudCraftBtn" class="togBtn">CRAFT</button>
         <button id="hudStatBtn" class="togBtn">STATS</button>
     </div>
-    <button id="questToggle" type="button" aria-label="Toggle quests" aria-expanded="false">&lt;</button>
-    <button id="pcPauseBtn" type="button" aria-label="Pause" title="Pause Game (ESC)">⏸</button>
+    <button id="questToggle" type="button" aria-label="Toggle quests" data-aria-key="ARIA_TOGGLE_QUESTS" aria-expanded="false">&lt;</button>
+    <button id="pcPauseBtn" type="button" aria-label="Pause" data-aria-key="ARIA_PAUSE" title="Pause Game (ESC)">⏸</button>
 </div>
 <div id="fpsCounter">60 FPS</div>
 
-<canvas id="minimap" role="img" aria-label="Minimap showing enemy and boss positions"></canvas>
+<canvas id="minimap" role="img" aria-label="Minimap showing enemy and boss positions" data-aria-key="ARIA_MINIMAP"></canvas>
 
 <div id="hints">
 <span class="hint"><b>WASD/Arrows</b> Move</span><span class="hint"><b>LMB</b> Attack</span><span class="hint"><b>SPACE</b> Dash</span>
@@ -2685,18 +2698,18 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
 </div>
 
 <div id="weapon">
-  <div class="wslot active" id="slotGun" role="button" tabindex="0" aria-label="Equip Gun (slot 1)"><span>🔫</span><span class="k">1</span></div>
-  <div class="wslot" id="slotSword" role="button" tabindex="0" aria-label="Equip Sword (slot 2)"><span>⚔</span><span class="k">2</span></div>
-  <div class="wslot locked" id="slotRocket" role="button" tabindex="0" aria-label="Equip Rocket Launcher (slot 3)"><span>🚀</span><span class="k">3</span></div>
-  <div class="wslot locked" id="slotRail" role="button" tabindex="0" aria-label="Equip Railgun (slot 4)"><span>⚡</span><span class="k">4</span></div>
+  <div class="wslot active" id="slotGun" role="button" tabindex="0" aria-label="Equip Gun (slot 1)" data-aria-key="ARIA_SLOT_GUN"><span>🔫</span><span class="k">1</span></div>
+  <div class="wslot" id="slotSword" role="button" tabindex="0" aria-label="Equip Sword (slot 2)" data-aria-key="ARIA_SLOT_SWORD"><span>⚔</span><span class="k">2</span></div>
+  <div class="wslot locked" id="slotRocket" role="button" tabindex="0" aria-label="Equip Rocket Launcher (slot 3)" data-aria-key="ARIA_SLOT_ROCKET"><span>🚀</span><span class="k">3</span></div>
+  <div class="wslot locked" id="slotRail" role="button" tabindex="0" aria-label="Equip Railgun (slot 4)" data-aria-key="ARIA_SLOT_RAIL"><span>⚡</span><span class="k">4</span></div>
 </div>
 
 <div id="skills">
-  <div class="skill" id="sk0" title="TIME FRACTURE (E)" role="button" tabindex="0" aria-label="Skill: Time Fracture (E)"><span>⏱</span><span class="cd"></span><span class="kb">E</span></div>
-  <div class="skill" id="sk1" title="NOVA BURST (R)" role="button" tabindex="0" aria-label="Skill: Nova Burst (R)"><span>✸</span><span class="cd"></span><span class="kb">R</span></div>
-  <div class="skill" id="sk2" title="PHANTOM RUSH (F)" role="button" tabindex="0" aria-label="Skill: Phantom Rush (F)"><span>➤</span><span class="cd"></span><span class="kb">F</span></div>
-  <div class="skill" id="sk3" title="ORBITAL SHIELD (G)" role="button" tabindex="0" aria-label="Skill: Orbital Shield (G)"><span>🔮</span><span class="cd"></span><span class="kb">G</span></div>
-  <div class="skill" id="sk4" title="PLASMA STORM (T)" role="button" tabindex="0" aria-label="Skill: Plasma Storm (T)"><span>🌩</span><span class="cd"></span><span class="kb">T</span></div>
+  <div class="skill" id="sk0" title="TIME FRACTURE (E)" role="button" tabindex="0" aria-label="Skill: Time Fracture (E)" data-aria-key="ARIA_SKILL_TIME"><span>⏱</span><span class="cd"></span><span class="kb">E</span></div>
+  <div class="skill" id="sk1" title="NOVA BURST (R)" role="button" tabindex="0" aria-label="Skill: Nova Burst (R)" data-aria-key="ARIA_SKILL_NOVA"><span>✸</span><span class="cd"></span><span class="kb">R</span></div>
+  <div class="skill" id="sk2" title="PHANTOM RUSH (F)" role="button" tabindex="0" aria-label="Skill: Phantom Rush (F)" data-aria-key="ARIA_SKILL_PHANTOM"><span>➤</span><span class="cd"></span><span class="kb">F</span></div>
+  <div class="skill" id="sk3" title="ORBITAL SHIELD (G)" role="button" tabindex="0" aria-label="Skill: Orbital Shield (G)" data-aria-key="ARIA_SKILL_ORBITAL"><span>🔮</span><span class="cd"></span><span class="kb">G</span></div>
+  <div class="skill" id="sk4" title="PLASMA STORM (T)" role="button" tabindex="0" aria-label="Skill: Plasma Storm (T)" data-aria-key="ARIA_SKILL_PLASMA"><span>🌩</span><span class="cd"></span><span class="kb">T</span></div>
 </div>
 <div id="npSkillTooltip" aria-hidden="true"></div>
 
@@ -2753,7 +2766,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
       <span class="mLetter">T</span>
       <div class="mCd"></div>
     </button>
-    <button class="mBtn" id="mPlasmaCancel" aria-label="Cancel Plasma Storm">
+    <button class="mBtn" id="mPlasmaCancel" aria-label="Cancel Plasma Storm" data-aria-key="ARIA_PLASMA_CANCEL">
       <span class="mIco">✕</span>
       <span class="mLetter">CANCEL</span>
     </button>
@@ -2799,10 +2812,10 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
 <div id="settings">
   <div class="panelTitle ti neon" style="color:#16c98a">SETTINGS</div>
   <div class="gfxRow" id="gfxRow">
-    <div class="gfxBtn" data-g="0" role="button" tabindex="0" aria-label="Graphics quality: Low"><div class="gn ti">LOW</div><div class="gd">No glow</div></div>
-    <div class="gfxBtn" data-g="1" role="button" tabindex="0" aria-label="Graphics quality: Medium"><div class="gn ti">MEDIUM</div><div class="gd">Light glow</div></div>
-    <div class="gfxBtn sel" data-g="2" role="button" tabindex="0" aria-label="Graphics quality: High"><div class="gn ti">HIGH</div><div class="gd">Full FX</div></div>
-    <div class="gfxBtn" data-g="3" role="button" tabindex="0" aria-label="Graphics quality: Extra High"><div class="gn ti">XHIGH</div><div class="gd">Max bloom</div></div>
+    <div class="gfxBtn" data-g="0" role="button" tabindex="0" aria-label="Graphics quality: Low" data-aria-key="ARIA_GFX_LOW"><div class="gn ti">LOW</div><div class="gd">No glow</div></div>
+    <div class="gfxBtn" data-g="1" role="button" tabindex="0" aria-label="Graphics quality: Medium" data-aria-key="ARIA_GFX_MEDIUM"><div class="gn ti">MEDIUM</div><div class="gd">Light glow</div></div>
+    <div class="gfxBtn sel" data-g="2" role="button" tabindex="0" aria-label="Graphics quality: High" data-aria-key="ARIA_GFX_HIGH"><div class="gn ti">HIGH</div><div class="gd">Full FX</div></div>
+    <div class="gfxBtn" data-g="3" role="button" tabindex="0" aria-label="Graphics quality: Extra High" data-aria-key="ARIA_GFX_ULTRA"><div class="gn ti">XHIGH</div><div class="gd">Max bloom</div></div>
   </div>
   <div class="audioRow">
     <button class="togBtn" id="musicToggle">MUSIC OFF</button>
@@ -2883,7 +2896,8 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
 </div>
 
 <div id="artifactPanel">
-  <div class="panelTitle ti neon" style="color:#ffd000">ANCIENT ARTIFACTS</div>
+  <div class="panelTitle ti neon" id="artifactPanelTitle" style="color:#ffd000">ANCIENT ARTIFACTS</div>
+  <div id="artifactProgress" aria-live="polite"></div>
   <div class="artifactGrid" id="artifactGrid"></div>
   <button class="menuBtn" id="artifactClose" style="margin-top:20px">CLOSE</button>
 </div>
@@ -2916,10 +2930,10 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
       <div id="diffSub">Classic mode only</div>
     </div>
     <div id="diffCards">
-      <div class="dbtn" data-d="0" role="button" tabindex="0" aria-label="Difficulty: Easy"><div class="dn ti">EASY</div><div class="dd">Relaxed</div></div>
-      <div class="dbtn sel" data-d="1" role="button" tabindex="0" aria-label="Difficulty: Normal"><div class="dn ti">NORMAL</div><div class="dd">Balanced</div></div>
-      <div class="dbtn" data-d="2" role="button" tabindex="0" aria-label="Difficulty: Hard"><div class="dn ti">HARD</div><div class="dd">No mercy</div></div>
-      <div class="dbtn" data-d="3" role="button" tabindex="0" aria-label="Difficulty: Hell"><div class="dn ti">HELL</div><div class="dd">Insanity</div></div>
+      <div class="dbtn" data-d="0" role="button" tabindex="0" aria-label="Difficulty: Easy" data-aria-key="ARIA_DIFF_EASY"><div class="dn ti">EASY</div><div class="dd">Relaxed</div></div>
+      <div class="dbtn sel" data-d="1" role="button" tabindex="0" aria-label="Difficulty: Normal" data-aria-key="ARIA_DIFF_NORMAL"><div class="dn ti">NORMAL</div><div class="dd">Balanced</div></div>
+      <div class="dbtn" data-d="2" role="button" tabindex="0" aria-label="Difficulty: Hard" data-aria-key="ARIA_DIFF_HARD"><div class="dn ti">HARD</div><div class="dd">No mercy</div></div>
+      <div class="dbtn" data-d="3" role="button" tabindex="0" aria-label="Difficulty: Hell" data-aria-key="ARIA_DIFF_HELL"><div class="dn ti">HELL</div><div class="dd">Insanity</div></div>
     </div>
     <div id="diffActions">
       <button class="menuBtn" id="diffCloseBtn">CLOSE</button>
@@ -3016,7 +3030,7 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
     <div id="runArchiveTools">
       <button type="button" class="togBtn" id="runShareBtn" disabled>SHARE BEST RUN</button>
       <span id="runShareStatus" role="status" aria-live="polite"></span>
-      <textarea id="runShareFallback" readonly hidden aria-label="Run summary to copy"></textarea>
+      <textarea id="runShareFallback" readonly hidden aria-label="Run summary to copy" data-aria-key="SHARE_FALLBACK_LABEL"></textarea>
     </div>
   </div>
   <section id="dailyContractPanel" aria-labelledby="dailyContractTitle">
@@ -3026,9 +3040,11 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
     </div>
     <div id="dailyContractDescription">Complete the daily objective before UTC reset.</div>
     <div id="dailyContractProgressRow">
-      <div id="dailyContractProgressWrap" role="progressbar" aria-label="Daily contract progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="dailyContractFill"></div></div>
+      <div id="dailyContractProgressWrap" role="progressbar" aria-label="Daily contract progress" data-aria-key="ARIA_DAILY_PROGRESS" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="dailyContractFill"></div></div>
       <div id="dailyContractProgress" aria-live="polite">0/0 PROGRESS</div>
     </div>
+    <div id="dailyContractStreakLabel" aria-hidden="true"></div>
+    <div id="dailyContractStreakStrip" role="group" aria-label="Daily contract completions, last 7 days" data-aria-key="ARIA_STREAK_HISTORY"></div>
   </section>
   <section id="achievementPanel" class="collapsed" aria-labelledby="achievementTitle">
     <div id="achievementHeader">
@@ -4102,7 +4118,11 @@ const LANG={
     TUT_COMBAT:'Combat',TUT_COMBAT_DESC:'Keep distance, funnel enemies, dash when surrounded, and invest in upgrades early. Mana powers skills; use Overdrive when energy is full.',
     TUT_CRAFT:'Crafting & Resources',TUT_CRAFT_DESC:'Gold buys permanent shop upgrades. Materials craft turrets and defenses. A pity system ensures missing materials drop more frequently.',
     TUT_SAVE:'Save / Continue',TUT_SAVE_DESC:'Mid-run progress is saved locally. If you die, the continue save is cleared to prevent reloading a failed run.',
-    TUT_TIPS:'Pro Tips',TUT_TIPS_DESC:'Prioritize HP/Mana early, keep a panic skill ready, and dismantle old turrets to recover materials.'
+    TUT_TIPS:'Pro Tips',TUT_TIPS_DESC:'Prioritize HP/Mana early, keep a panic skill ready, and dismantle old turrets to recover materials.',
+    ARIA_PAUSE:'Pause',ARIA_CANVAS:'NEON PURGE game canvas — top-down arena shooter',ARIA_MINIMAP:'Minimap showing enemy and boss positions',ARIA_GFX_LOW:'Graphics quality: Low',ARIA_GFX_MEDIUM:'Graphics quality: Medium',ARIA_GFX_HIGH:'Graphics quality: High',ARIA_GFX_ULTRA:'Graphics quality: Extra High',ARIA_DIFF_EASY:'Difficulty: Easy',ARIA_DIFF_NORMAL:'Difficulty: Normal',ARIA_DIFF_HARD:'Difficulty: Hard',ARIA_DIFF_HELL:'Difficulty: Hell',ARIA_SLOT_GUN:'Equip Gun (slot 1)',ARIA_SLOT_SWORD:'Equip Sword (slot 2)',ARIA_SLOT_ROCKET:'Equip Rocket Launcher (slot 3)',ARIA_SLOT_RAIL:'Equip Railgun (slot 4)',ARIA_SKILL_TIME:'Skill: Time Fracture (E)',ARIA_SKILL_NOVA:'Skill: Nova Burst (R)',ARIA_SKILL_PHANTOM:'Skill: Phantom Rush (F)',ARIA_SKILL_ORBITAL:'Skill: Orbital Shield (G)',ARIA_SKILL_PLASMA:'Skill: Plasma Storm (T)',ARIA_TOGGLE_QUESTS:'Toggle quests',ARIA_PLASMA_CANCEL:'Cancel Plasma Storm',ARIA_DAILY_PROGRESS:'Daily contract progress',ARIA_ANNOUNCER:'Game announcements',ARIA_STREAK_HISTORY:'Daily contract completions, last 7 days',ARIA_STREAK_DONE:'completed',ARIA_STREAK_MISSED:'not completed',ARIA_STREAK_TODAY:'today',
+    ANN_DAILY_STREAK:'DAILY STREAK',QUEST_MAIN:'MAIN',QUEST_SIDE:'SIDE',QUEST_COMPLETE:'COMPLETE!',
+    Q_kill_any:'EXTERMINATION',Q_kill_gun:'GUN TRAINING',Q_kill_sword:'BLADE DANCE',Q_kill_rocket:'ROCKET HAIL',Q_kill_rail:'RAIL BREAKTHROUGH',Q_kill_elite:'ELITE HUNT',Q_kill_miniboss:'MINIBOSS SLAYER',Q_kill_boss:'BOSS HUNT',Q_kill_skill:'ABILITY TAKEDOWN',Q_dash_use:'DASH TRAINING',Q_dash_hit:'DASH IMPACT',Q_skill_use:'ABILITY SPAM',Q_pickup_mat:'MATERIAL SCAVENGER',Q_craft_turret:'TURRET ENGINEER',Q_craft_mine:'MINEFIELD',Q_survive_wave:'SURVIVOR',Q_combo_reach:'COMBO CHAIN',
+    ART_MUTATED_NAME:'MUTATED CORE',ART_MUTATED_DESC:'+15% Max HP',ART_SAHARA_NAME:'SAHARA EYE',ART_SAHARA_DESC:'+15% Movement Speed',ART_UNLOCK_BANNER:'UNLOCK ARTIFACT',ART_OWNED:'OWNED',ART_LOCKED:'LOCKED',ART_PANEL_TITLE:'ANCIENT ARTIFACTS',ART_PROGRESS:'{0}/{1} unlocked',MISSION:'MISSION',
   },
   vi:{
     SCORE:'ĐIỂM',KILLS:'HẠ GỤC',GOLD_EARNED:'VÀNG KIẾM ĐƯỢC',
@@ -4120,13 +4140,45 @@ const LANG={
     TUT_COMBAT:'Chiến đấu',TUT_COMBAT_DESC:'Giữ khoảng cách, dồn địch vào góc, dùng dash khi bị bao vây và nâng cấp sớm. Mana dùng cho kỹ năng; tận dụng Overdrive khi năng lượng đầy.',
     TUT_CRAFT:'Chế tạo & Tài nguyên',TUT_CRAFT_DESC:'Vàng dùng cho nâng cấp vĩnh viễn trong Shop. Nguyên liệu dùng để chế tạo trụ. Cơ chế Pity sẽ hỗ trợ rơi loại nguyên liệu bạn đang thiếu.',
     TUT_SAVE:'Lưu / Tiếp tục',TUT_SAVE_DESC:'Tiến trình giữa trận được lưu cục bộ. Nếu nhân vật chết, dữ liệu tiếp tục sẽ bị xóa để tránh tải lại lượt chơi thất bại.',
-    TUT_TIPS:'Mẹo nhỏ',TUT_TIPS_DESC:'Ưu tiên nâng HP/Mana sớm, luôn chuẩn bị sẵn một kỹ năng phòng thân và tháo dỡ trụ cũ để thu hồi nguyên liệu.'
+    TUT_TIPS:'Mẹo nhỏ',TUT_TIPS_DESC:'Ưu tiên nâng HP/Mana sớm, luôn chuẩn bị sẵn một kỹ năng phòng thân và tháo dỡ trụ cũ để thu hồi nguyên liệu.',
+    ARIA_PAUSE:'Tạm dừng',ARIA_CANVAS:'Màn chơi NEON PURGE — game bắn súng arena nhìn từ trên xuống',ARIA_MINIMAP:'Bản đồ nhỏ hiển thị vị trí kẻ địch và boss',ARIA_GFX_LOW:'Chất lượng đồ họa: Thấp',ARIA_GFX_MEDIUM:'Chất lượng đồ họa: Trung bình',ARIA_GFX_HIGH:'Chất lượng đồ họa: Cao',ARIA_GFX_ULTRA:'Chất lượng đồ họa: Rất cao',ARIA_DIFF_EASY:'Độ khó: Dễ',ARIA_DIFF_NORMAL:'Độ khó: Thường',ARIA_DIFF_HARD:'Độ khó: Khó',ARIA_DIFF_HELL:'Độ khó: Địa ngục',ARIA_SLOT_GUN:'Trang bị Súng (khe 1)',ARIA_SLOT_SWORD:'Trang bị Kiếm (khe 2)',ARIA_SLOT_ROCKET:'Trang bị Rocket (khe 3)',ARIA_SLOT_RAIL:'Trang bị Railgun (khe 4)',ARIA_SKILL_TIME:'Kỹ năng: Time Fracture (E)',ARIA_SKILL_NOVA:'Kỹ năng: Nova Burst (R)',ARIA_SKILL_PHANTOM:'Kỹ năng: Phantom Rush (F)',ARIA_SKILL_ORBITAL:'Kỹ năng: Orbital Shield (G)',ARIA_SKILL_PLASMA:'Kỹ năng: Plasma Storm (T)',ARIA_TOGGLE_QUESTS:'Ẩn hoặc hiện nhiệm vụ',ARIA_PLASMA_CANCEL:'Hủy Plasma Storm',ARIA_DAILY_PROGRESS:'Tiến độ nhiệm vụ hằng ngày',ARIA_ANNOUNCER:'Thông báo trò chơi',ARIA_STREAK_HISTORY:'Hoàn thành nhiệm vụ hằng ngày 7 ngày gần nhất',ARIA_STREAK_DONE:'đã hoàn thành',ARIA_STREAK_MISSED:'chưa hoàn thành',ARIA_STREAK_TODAY:'hôm nay',
+    ANN_DAILY_STREAK:'CHUỖI HẰNG NGÀY',QUEST_MAIN:'CHÍNH',QUEST_SIDE:'PHỤ',QUEST_COMPLETE:'HOÀN THÀNH!',
+    Q_kill_any:'TIÊU DIỆT',Q_kill_gun:'LUYỆN SÚNG',Q_kill_sword:'VŨ ĐIỆU LƯỠM KIẾM',Q_kill_rocket:'MƯA ROCKET',Q_kill_rail:'RAIL ĐỘT PHÁ',Q_kill_elite:'SĂN TINH ANH',Q_kill_miniboss:'DIỆT MINI BOSS',Q_kill_boss:'SĂN BOSS',Q_kill_skill:'HẠ GỤC BẰNG KỸ NĂNG',Q_dash_use:'LUYỆN DASH',Q_dash_hit:'DASH VA CHẠM',Q_skill_use:'LIÊN KỸ NĂNG',Q_pickup_mat:'THU THẬP NGUYÊN LIỆU',Q_craft_turret:'KỸ SƯ TRỤ',Q_craft_mine:'BÃI MÌN',Q_survive_wave:'SỐNG SÓT',Q_combo_reach:'CHUỖI COMBO',
+    ART_MUTATED_NAME:'LÕI ĐỘT BIẾN',ART_MUTATED_DESC:'+15% máu tối đa',ART_SAHARA_NAME:'MẮT SA HARA',ART_SAHARA_DESC:'+15% tốc độ di chuyển',ART_UNLOCK_BANNER:'MỞ KHÓA THÁNH VẬT',ART_OWNED:'ĐÃ SỞ HỮU',ART_LOCKED:'CHƯA MỞ',ART_PANEL_TITLE:'THÁNH VẬT',ART_PROGRESS:'{0}/{1} đã mở',MISSION:'NHIỆM VỤ',
   }
 };
 let currentLang=(savedSettings.lang==='vi'||savedSettings.lang==='en')?savedSettings.lang:'en';
 let __npQuestWidgetLanguage=currentLang; // Last locale rendered into quest reward labels.
 function L(k){return (LANG[currentLang]&&LANG[currentLang][k])||(LANG.en&&LANG.en[k])||k;}
-const VI_TEXT={"GOLD":"VÀNG","PERMANENT SHOP":"CỬA HÀNG VĨNH VIỄN","OWNED":"ĐÃ SỞ HỮU","applied every run":"áp dụng mỗi lượt chơi","tap/click to buy":"chạm/click để mua","MAXED":"ĐÃ TỐI ĐA","tap/click to upgrade":"chạm/click để nâng cấp","need":"cần thêm","ARSENAL":"KHO VŨ KHÍ","SURVIVAL":"SINH TỒN","ECONOMY":"KINH TẾ","OFFENSE / UTILITY":"TẤN CÔNG / TIỆN ÍCH","PLAYER STATISTICS":"CHỈ SỐ NGƯỜI CHƠI","TIME":"THỜI GIAN","SCORE":"ĐIỂM","LEVEL":"CẤP","KILLS":"HẠ GỤC","Gold":"Vàng","Gold Earned":"Vàng kiếm được","Wave":"Làn sóng","Weapon":"Vũ khí","Damage":"Sát thương","Speed":"Tốc độ","HP":"Máu","Max HP":"Máu tối đa","Shield":"Giáp","Max Shield":"Giáp tối đa","Crit Chance":"Tỉ lệ chí mạng","Crit Mult":"Bội chí mạng","SPD":"TĐ","Dash Cooldown":"Hồi Dash","Mana":"Năng lượng","Max Mana":"Năng lượng tối đa","Mana Regen/s":"Hồi năng lượng/s","Pierce":"Xuyên","Bounce":"Nảy","Multishot":"Đa đạn","Range":"Tầm","Magnet Range":"Tầm hút","DPS":"DPS","BEST SCORE":"ĐIỂM CAO","ULTIMATE EDITION":"PHIÊN BẢN TỐI THƯỢNG","FINAL EDITION":"PHIÊN BẢN CUỐI","INITIATE":"BẮT ĐẦU","CONTINUE":"TIẾP TỤC","HOW TO PLAY":"HƯỚNG DẪN","RESET ALL DATA":"XÓA TOÀN BỘ DỮ LIỆU","SESSION SUMMARY":"TÓM TẮT VẾN CHƠI","CLOSE":"ĐÓNG","EASY":"DỄ","NORMAL":"THƯỜNG","HARD":"KHÓ","HELL":"ĐỊA NGỤC","Relaxed":"Nhẹ nhàng","Balanced":"Cân bằng","No mercy":"Không khoan nhượng","Insanity":"Điên cuồng","Settings, accessibility and shop/profile progress are saved locally.":"Cài đặt, hỗ trợ tiếp cận và tiến trình shop/hồ sơ được lưu trên máy.","MUSIC OFF":"NHẠC TẮT","MUSIC ON":"NHẠC BẬT","MUSIC READY":"NHẠC SẴN SÀNG","AUTO-FIRE OFF":"TỰ BẮN TẮT","AUTO-FIRE ON":"TỰ BẮN BẬT","MOBILE OFF":"MOBILE TẮT","MOBILE ON":"MOBILE BẬT","SHAKE ON":"RUNG BẬT","SHAKE OFF":"RUNG TẮT","MOTION ON":"CHUYỂN ĐỘNG BẬT","MOTION REDUCED":"GIẢM CHUYỂN ĐỘNG","COLOR":"MÀU","TEXT":"CHỮ","MUSIC":"NHẠC","SFX":"ÂM HIỆU","FPS CAP":"GIỚI HẠN FPS","SELECT A BOON · 1-3":"CHỌN NÂNG CẤP · 1-3","BOSS REWARD · SUPER SKILL":"THƯỞNG BOSS · SIÊU KỸ NĂNG","MAX LEVEL · +EFFECT":"TỐI ĐA · +HIỆU ỨNG","new skill":"kỹ năng mới","upgrade":"nâng cấp","UPGRADE":"NÂNG CẤP","SUPER":"SIÊU CẤP","LVL":"CẤP","NO MATERIALS":"THIẾU NGUYÊN LIỆU","MAX 5":"TỐI ĐA 5","CRAFT":"CHẾ TẠO","Heals player in 200px range, 5 HP/s.":"Hồi máu cho người chơi trong phạm vi 200px, 5 HP/s.","Fires a high-damage laser at nearest enemy. 5s cooldown.":"Bắn laser sát thương cao vào kẻ địch gần nhất. Hồi 5 giây.","Fast low-damage shots at nearby enemies.":"Bắn nhanh sát thương thấp vào kẻ địch gần đó.","Explodes when enemies enter 60px trigger radius.":"Phát nổ khi kẻ địch vào bán kính kích hoạt 60px.","Heal Turret":"Trụ Hồi Máu","Laser Turret":"Trụ Laser","Rapid Turret":"Trụ Bắn Nhanh","Mine":"Mìn","Unlock explosive weapon (key 3)":"Mở khóa vũ khí nổ (phím 3)","Unlock piercing beam weapon (key 4)":"Mở khóa vũ khí tia xuyên (phím 4)","+30 max shield, regenerates slowly":"+30 giáp tối đa, hồi chậm","Double XP orb attraction range":"Gấp đôi tầm hút orb XP","+50 max HP, heal full":"+50 máu tối đa, hồi đầy","+40 max mana, +50% regen":"+40 năng lượng tối đa, +50% hồi","+15% crit chance, +0.5x crit multiplier":"+15% tỉ lệ chí mạng, +0.5x bội chí mạng","+20% movement speed":"+20% tốc độ di chuyển","Revive once with 50% HP on death":"Hồi sinh một lần với 50% máu khi chết","Gain 50% more XP from orbs":"Nhận thêm 50% XP từ orb","Dashing damages enemies on contact":"Dash gây sát thương khi va vào địch","Auto-collect all orbs on screen":"Tự thu thập mọi orb trên màn hình","All skill cooldowns -20%":"Hồi chiêu mọi kỹ năng -20%","10% chance enemies drop double gold":"10% cơ hội địch rơi gấp đôi vàng","Rocket explosions deal +40% damage":"Nổ rocket gây +40% sát thương","Rocket blast radius +35%":"Bán kính nổ rocket +35%","Rockets scatter +3 explosive bomblets":"Rocket tách +3 bom con phát nổ","Railgun beam deals +35% damage":"Tia railgun gây +35% sát thương","Railgun hits +2 extra targets":"Railgun trúng thêm +2 mục tiêu","Railgun beam reaches +40% farther":"Tia railgun xa hơn +40%","+12% chance to fully dodge a hit":"+12% cơ hội né hoàn toàn đòn đánh","Your hits slow enemies":"Đòn đánh của bạn làm chậm kẻ địch","+70% damage to enemies below 25% HP":"+70% sát thương lên địch dưới 25% máu","Plasma Storm deals +35% damage":"Plasma Storm gây +35% sát thương","Plasma Storm wider & longer (+30%)":"Plasma Storm rộng và dài hơn (+30%)","Fire one more projectile per shot.":"Bắn thêm một viên mỗi phát.","Bullets ricochet to a nearby enemy.":"Đạn nảy sang kẻ địch gần đó.","Bullets pass through one extra enemy.":"Đạn xuyên thêm một kẻ địch.","Faster attacks and movement.":"Tấn công và di chuyển nhanh hơn.","Increase all damage.":"Tăng toàn bộ sát thương.","Longer bullet range & wider sword.":"Đạn xa hơn và kiếm rộng hơn.","Lower weapon & skill cooldowns.":"Giảm hồi chiêu vũ khí và kỹ năng.","Add crit chance (x2 damage).":"Tăng tỉ lệ chí mạng (x2 sát thương).","Sword swings 22% faster.":"Kiếm vung nhanh hơn 22%.","Sword reach & arc greatly increased.":"Tăng mạnh tầm với và cung kiếm.","All hits deal +25% bonus damage.":"Mọi đòn đánh gây thêm +25% sát thương.","Hits cause bleeding damage over time.":"Đòn đánh gây chảy máu theo thời gian.","Sword slashes a full circle.":"Kiếm chém tròn 360°.","Hits poison enemies (DoT).":"Đòn đánh đầu độc kẻ địch (DoT).","+25 max mana, faster regen.":"+25 năng lượng tối đa, hồi nhanh hơn.","Drain HP near foes. +10 max hull.":"Hút máu gần kẻ địch. +10 vỏ tàu tối đa.","+25 max hull, heal 25.":"+25 vỏ tàu tối đa, hồi 25.","Enemies drop 50% more gold.":"Kẻ địch rơi thêm 50% vàng.","+20 shield, faster regen.":"+20 giáp, hồi nhanh hơn.","Kills zap nearby enemies for 30% dmg.":"Hạ gục sẽ giật điện địch gần đó bằng 30% sát thương.","Reflect 20% damage back to attackers.":"Phản lại 20% sát thương cho kẻ tấn công.","Moving fast increases damage up to +40%.":"Di chuyển nhanh tăng sát thương tối đa +40%.","Rocket explosions deal +35% damage.":"Nổ rocket gây +35% sát thương.","Rocket blast radius +30%.":"Bán kính nổ rocket +30%.","Rockets scatter +3 explosive bomblets on impact.":"Rocket tách +3 bom con phát nổ khi va chạm.","Railgun beam deals +30% damage.":"Tia railgun gây +30% sát thương.","Railgun hits +2 extra targets per shot.":"Mỗi phát railgun trúng thêm +2 mục tiêu.","Railgun beam reaches +35% farther.":"Tia railgun xa hơn +35%.","Railgun charge time -30%.":"Thời gian nạp railgun -30%.","Railgun beam pierces 2 more enemies.":"Tia railgun xuyên thêm 2 kẻ địch.","+15% critical hit chance.":"+15% tỉ lệ chí mạng.","Chance to fully dodge an incoming hit.":"Có cơ hội né hoàn toàn đòn đánh tới.","Your hits chill enemies, slowing them.":"Đòn đánh làm lạnh và làm chậm kẻ địch.","+60% damage to enemies below 25% HP.":"+60% sát thương lên địch dưới 25% máu.","Dodging a hit restores some hull. Pairs with EVASION.":"Né đòn hồi một ít vỏ tàu. Kết hợp với EVASION.","Plasma Storm deals +30% damage.":"Plasma Storm gây +30% sát thương.","Plasma Storm is wider & longer.":"Plasma Storm rộng và dài hơn.","+3 flat damage reduction per hit.":"Giảm cố định 3 sát thương mỗi đòn.","+15% movement speed.":"+15% tốc độ di chuyển.","+40% pickup magnet range.":"+40% tầm hút vật phẩm.","+25% XP gain from all sources.":"+25% XP từ mọi nguồn.","+50% shield regeneration rate.":"+50% tốc độ hồi giáp.","+15% weapon attack speed.":"+15% tốc độ tấn công vũ khí.","Kills trigger a small area explosion.":"Hạ gục kích hoạt vụ nổ nhỏ theo vùng.","Every 10 kills: +0.1 DMG forever.":"Mỗi 10 kẻ địch bị hạ: +0.1 DMG vĩnh viễn.","Every 5 dashes: +0.05 SPD forever.":"Mỗi 5 lần dash: +0.05 SPD vĩnh viễn.","Every survived wave: +2 Max HP forever.":"Mỗi wave sống sót: +2 máu tối đa vĩnh viễn.","+25 max shield & +8% shield regen per level.":"+25 giáp tối đa & +8% hồi giáp mỗi cấp.","-12% weapon cooldown per level.":"-12% hồi chiêu vũ khí mỗi cấp.","+8% crit chance & +0.25x crit dmg per level.":"+8% tỉ lệ chí mạng & +0.25x sát thương chí mạng mỗi cấp.","+8% dodge chance per level.":"+8% tỉ lệ né mỗi cấp.","+25 max mana & +15% mana regen per level.":"+25 năng lượng tối đa & +15% hồi năng lượng mỗi cấp.","+18% damage & +6% execute threshold per level.":"+18% sát thương & +6% ngưỡng kết liễu mỗi cấp.","+20% XP gain per level.":"+20% XP nhận được mỗi cấp.","+4 flat damage reduction per level.":"+4 giảm sát thương cố định mỗi cấp.","+25% gold drops & +20% pickup range per level.":"+25% vàng rơi & +20% tầm hút mỗi cấp.","+30 chain range & +0.15 chain dmg per level.":"+30 tầm dây chuyền & +0.15 sát thương dây chuyền mỗi cấp.","+15% plasma damage & +10% plasma area per level.":"+15% sát thương plasma & +10% vùng plasma mỗi cấp.","+25% rail damage & +1 rail target per level.":"+25% sát thương rail & +1 mục tiêu rail mỗi cấp.","Complete your first takedown":"Hạ gục mục tiêu đầu tiên","Reach wave 5":"Đạt wave 5","Reach wave 10":"Đạt wave 10","Defeat your first boss":"Đánh bại boss đầu tiên","Get a 10x combo":"Đạt combo 10x","Earn 100 gold total":"Kiếm tổng 100 vàng","Reach level 10":"Đạt cấp 10","Score 5000 points":"Đạt 5000 điểm","Complete a wave without taking damage":"Hoàn thành wave mà không nhận sát thương","Reach wave 20":"Đạt wave 20","Defeat 500 enemies in one run":"Hạ 500 kẻ địch trong một lượt","Score 10000 points":"Đạt 10000 điểm","Use every unlocked weapon (minimum 3) in one run":"Dùng mọi vũ khí đã mở (ít nhất 3) trong một lượt","Get a 20x combo":"Đạt combo 20x","MAIN MENU":"MENU CHÍNH","RETRY":"THỬ LẠI","TERMINATED":"ĐÃ BỊ HẠ","SIGNAL LOST":"MẤT TÍN HIỆU","NEW RECORD":"KỶ LỤC MỚI","BOSSES":"BOSS","BOSS":"BOSS","DMG DEALT":"SÁT THƯƠNG GÂY RA","DMG TAKEN":"SÁT THƯƠNG NHẬN","MAX COMBO":"COMBO CAO NHẤT","DIFFICULTY":"ĐỘ KHÓ","UPGRADES":"NÂNG CẤP","None":"Không có","WEATHER CLEAR":"THỜI TIẾT QUANG ĐÃNG","NEON RAIN":"MƯA NEON","DENSE FOG":"SƯƠNG MÙ DÀY","METEOR STORM":"MƯA THIÊN THẠCH","ION STORM":"BÃO ION","THUNDERSTORM":"MƯA GIÔNG","SNOWFALL":"TUYẾT RƠI","BLIZZARD":"BÃO TUYẾT","ACID RAIN":"MƯA AXIT","EVENT CLEARED":"SỰ KIỆN HOÀN TẤT","ANOMALY":"DỊ THƯỜNG","LOOT RUSH":"CƠN MƯA CHIẾN LỢI PHẨM","FRENZY WAVE":"LÀN SÓNG CUỒNG NỘ","DARK ZONE":"VÙNG TỐI","ELITE SURGE":"ĐỢT ELITE","WEATHER":"THỜI TIẾT","No glow":"Không glow","Light glow":"Glow nhẹ","Full FX":"Hiệu ứng đầy đủ","Max bloom":"Bloom tối đa","NIGHT":"ĐÊM","DAY":"NGÀY","Dodge Chance":"Tỉ lệ né","Armor":"Giáp giảm sát thương","Lifesteal":"Hút máu","Engineer":"Kĩ thuật","Gold Mult":"Hệ số vàng","XP Mult":"Hệ số XP","Thorns":"Phản sát thương","+15% turret efficiency and turret durability.":"+15% hiệu quả và độ bền trụ.","TURRET+":"TRỤ+","Bolt":"Linh kiện B","Screw":"Linh kiện S","Feather":"Linh kiện F","Crystal":"Tinh thể C","Chip":"Chip P","KILLED BY":"BỊ HẠ BỞI","VS BEST":"SO VỚI KỶ LỤC","enemy":"địch","tank":"xe tăng","bomber":"bomber","laser":"laser","beam":"chùm tia boss","bullet":"đạn địch","hazard":"vùng nguy hiểm","meteor":"thiên thạch","lightning":"sét","weather":"thời tiết","twister":"lốc xoáy","unknown":"không rõ","LEFT-HANDED OFF":"TAY TRÁI TẮT","LEFT-HANDED ON":"TAY TRÁI BẬT","SCALE":"TỶ LỆ","OPACITY":"ĐỘ MỜ","RELOAD":"ĐANG NẠP","SWING":"ĐANG VUNG","CHARGE":"ĐANG SẠC","NO MANA":"HẾT NĂNG LƯỢNG","TOP RUNS":"LƯỢT CHƠI HÀNG ĐẦU","NO RUNS YET":"CHƯA CÓ LƯỢT CHƠI","ARCHIVE RANK":"HẠNG LƯU TRỮ","DAMAGE BREAKDOWN":"PHÂN TÍCH SÁT THƯƠNG","CLASSIC":"CỔ ĐIỂN","ADVENTURE":"PHIÊU LƯU","VICTORY":"CHIẾN THẮNG","PRESS R TO RETRY":"NHẤN R ĐỂ CHƠI LẠI","TARGET: NEAREST":"MỤC TIÊU: GẦN NHẤT","TARGET: ELITE":"MỤC TIÊU: TINH ANH","TARGET: BOSS":"MỤC TIÊU: BOSS","FIRST STRIKE":"ĐÒN ĐẦU TIÊN","SURVIVOR":"NGƯỜI SỐNG SÓT","VETERAN":"CỰU BINH","BOSS BREAKER":"KẺ HẠ BOSS","COMBO MASTER":"BẬC THẦY COMBO","WEALTHY":"GIÀU CÓ","ASCENDED":"THĂNG HOA","HIGH SCORER":"ĐIỂM CAO","HEAVY ARMS":"VŨ KHÍ HẠNG NẶNG","LIGHTNING ROD":"CỘT SÉT","UNTOUCHABLE":"BẤT KHẢ XÂM PHẠM","IMMORTAL":"BẤT TỬ","OVERRUN":"CÀN QUÉT","LEGENDARY":"HUYỀN THOẠI","UNSTOPPABLE":"KHÔNG THỂ CẢN PHÁ","ACHIEVEMENTS":"THÀNH TỰU","LOCKED ONLY":"CHỈ XEM CHƯA MỞ","SHOW ALL":"XEM TẤT CẢ","Show locked achievements only":"Chỉ xem thành tựu chưa mở","Show all achievements":"Hiển thị tất cả thành tựu","LOCKED":"CHƯA MỞ","UNLOCKED":"ĐÃ MỞ","VIEW":"XEM","HIDE":"ẨN","DAILY CONTRACT":"NHIỆM VỤ HẰNG NGÀY","DAILY DRIVER":"CHĂM CHỈ HẰNG NGÀY","DEDICATED":"KIÊN TRÌ","DAILY LEGEND":"HUYỀN THOẠI HẰNG NGÀY","Complete a daily contract":"Hoàn thành một nhiệm vụ hằng ngày","Complete daily contracts on 7 consecutive UTC days":"Hoàn thành nhiệm vụ hằng ngày trong 7 ngày UTC liên tiếp","Complete daily contracts on 30 consecutive UTC days":"Hoàn thành nhiệm vụ hằng ngày trong 30 ngày UTC liên tiếp","UTC":"UTC","COMPLETED":"HOÀN THÀNH","PROGRESS":"TIẾN ĐỘ","STREAK":"CHUỖI","DAYS":"NGÀY","RESET IN":"LÀM MỚI SAU","SLAYER":"THỢ SĂN","GOLD RUSH":"SĂN VÀNG","SCORE CHASER":"SĂN ĐIỂM","WAVE RUNNER":"CHINH PHỤC SÓNG","COMBO STREAK":"CHUỖI COMBO","BOSS HUNTER":"SĂN BOSS","Defeat 10 enemies before UTC reset.":"Hạ 10 kẻ địch trước khi sang ngày UTC mới.","Collect 75 gold before UTC reset.":"Thu thập 75 vàng trước khi sang ngày UTC mới.","Score 5000 points before UTC reset.":"Đạt 5000 điểm trước khi sang ngày UTC mới.","Reach wave 5 before UTC reset.":"Đạt wave 5 trước khi sang ngày UTC mới.","Reach a 10x combo before UTC reset.":"Đạt combo 10x trước khi sang ngày UTC mới.","Defeat one boss before UTC reset.":"Đánh bại một boss trước khi sang ngày UTC mới."};
+const VI_TEXT={"GOLD":"VÀNG","PERMANENT SHOP":"CỬA HÀNG VĨNH VIỄN","OWNED":"ĐÃ SỞ HỮU","applied every run":"áp dụng mỗi lượt chơi","tap/click to buy":"chạm/click để mua","MAXED":"ĐÃ TỐI ĐA","tap/click to upgrade":"chạm/click để nâng cấp","need":"cần thêm","ARSENAL":"KHO VŨ KHÍ","SURVIVAL":"SINH TỒN","ECONOMY":"KINH TẾ","OFFENSE / UTILITY":"TẤN CÔNG / TIỆN ÍCH","PLAYER STATISTICS":"CHỈ SỐ NGƯỜI CHƠI","TIME":"THỜI GIAN","SCORE":"ĐIỂM","LEVEL":"CẤP","KILLS":"HẠ GỤC","Gold":"Vàng","Gold Earned":"Vàng kiếm được","Wave":"Làn sóng","Weapon":"Vũ khí","Damage":"Sát thương","Speed":"Tốc độ","HP":"Máu","Max HP":"Máu tối đa","Shield":"Giáp","Max Shield":"Giáp tối đa","Crit Chance":"Tỉ lệ chí mạng","Crit Mult":"Bội chí mạng","SPD":"TĐ","Dash Cooldown":"Hồi Dash","Mana":"Năng lượng","Max Mana":"Năng lượng tối đa","Mana Regen/s":"Hồi năng lượng/s","Pierce":"Xuyên","Bounce":"Nảy","Multishot":"Đa đạn","Range":"Tầm","Magnet Range":"Tầm hút","DPS":"DPS","BEST SCORE":"ĐIỂM CAO","ULTIMATE EDITION":"PHIÊN BẢN TỐI THƯỢNG","FINAL EDITION":"PHIÊN BẢN CUỐI","INITIATE":"BẮT ĐẦU","CONTINUE":"TIẾP TỤC","HOW TO PLAY":"HƯỚNG DẪN","RESET ALL DATA":"XÓA TOÀN BỘ DỮ LIỆU","SESSION SUMMARY":"TÓM TẮT VẾN CHƠI","CLOSE":"ĐÓNG","EASY":"DỄ","NORMAL":"THƯỜNG","HARD":"KHÓ","HELL":"ĐỊA NGỤC","Relaxed":"Nhẹ nhàng","Balanced":"Cân bằng","No mercy":"Không khoan nhượng","Insanity":"Điên cuồng","Settings, accessibility and shop/profile progress are saved locally.":"Cài đặt, hỗ trợ tiếp cận và tiến trình shop/hồ sơ được lưu trên máy.","MUSIC OFF":"NHẠC TẮT","MUSIC ON":"NHẠC BẬT","MUSIC READY":"NHẠC SẴN SÀNG","AUTO-FIRE OFF":"TỰ BẮN TẮT","AUTO-FIRE ON":"TỰ BẮN BẬT","MOBILE OFF":"MOBILE TẮT","MOBILE ON":"MOBILE BẬT","SHAKE ON":"RUNG BẬT","SHAKE OFF":"RUNG TẮT","MOTION ON":"CHUYỂN ĐỘNG BẬT","MOTION REDUCED":"GIẢM CHUYỂN ĐỘNG","COLOR":"MÀU","TEXT":"CHỮ","MUSIC":"NHẠC","SFX":"ÂM HIỆU","FPS CAP":"GIỚI HẠN FPS","SELECT A BOON · 1-3":"CHỌN NÂNG CẤP · 1-3","BOSS REWARD · SUPER SKILL":"THƯỞNG BOSS · SIÊU KỸ NĂNG","MAX LEVEL · +EFFECT":"TỐI ĐA · +HIỆU ỨNG","new skill":"kỹ năng mới","upgrade":"nâng cấp","UPGRADE":"NÂNG CẤP","SUPER":"SIÊU CẤP","LVL":"CẤP","NO MATERIALS":"THIẾU NGUYÊN LIỆU","MAX 5":"TỐI ĐA 5","CRAFT":"CHẾ TẠO","Heals player in 200px range, 5 HP/s.":"Hồi máu cho người chơi trong phạm vi 200px, 5 HP/s.","Fires a high-damage laser at nearest enemy. 5s cooldown.":"Bắn laser sát thương cao vào kẻ địch gần nhất. Hồi 5 giây.","Fast low-damage shots at nearby enemies.":"Bắn nhanh sát thương thấp vào kẻ địch gần đó.","Explodes when enemies enter 60px trigger radius.":"Phát nổ khi kẻ địch vào bán kính kích hoạt 60px.","Heal Turret":"Trụ Hồi Máu","Laser Turret":"Trụ Laser","Rapid Turret":"Trụ Bắn Nhanh","Mine":"Mìn","Unlock explosive weapon (key 3)":"Mở khóa vũ khí nổ (phím 3)","Unlock piercing beam weapon (key 4)":"Mở khóa vũ khí tia xuyên (phím 4)","+30 max shield, regenerates slowly":"+30 giáp tối đa, hồi chậm","Double XP orb attraction range":"Gấp đôi tầm hút orb XP","+50 max HP, heal full":"+50 máu tối đa, hồi đầy","+40 max mana, +50% regen":"+40 năng lượng tối đa, +50% hồi","+15% crit chance, +0.5x crit multiplier":"+15% tỉ lệ chí mạng, +0.5x bội chí mạng","+20% movement speed":"+20% tốc độ di chuyển","Revive once with 50% HP on death":"Hồi sinh một lần với 50% máu khi chết","Gain 50% more XP from orbs":"Nhận thêm 50% XP từ orb","Dashing damages enemies on contact":"Dash gây sát thương khi va vào địch","Auto-collect all orbs on screen":"Tự thu thập mọi orb trên màn hình","All skill cooldowns -20%":"Hồi chiêu mọi kỹ năng -20%","10% chance enemies drop double gold":"10% cơ hội địch rơi gấp đôi vàng","Rocket explosions deal +40% damage":"Nổ rocket gây +40% sát thương","Rocket blast radius +35%":"Bán kính nổ rocket +35%","Rockets scatter +3 explosive bomblets":"Rocket tách +3 bom con phát nổ","Railgun beam deals +35% damage":"Tia railgun gây +35% sát thương","Railgun hits +2 extra targets":"Railgun trúng thêm +2 mục tiêu","Railgun beam reaches +40% farther":"Tia railgun xa hơn +40%","+12% chance to fully dodge a hit":"+12% cơ hội né hoàn toàn đòn đánh","Your hits slow enemies":"Đòn đánh của bạn làm chậm kẻ địch","+70% damage to enemies below 25% HP":"+70% sát thương lên địch dưới 25% máu","Plasma Storm deals +35% damage":"Plasma Storm gây +35% sát thương","Plasma Storm wider & longer (+30%)":"Plasma Storm rộng và dài hơn (+30%)","Fire one more projectile per shot.":"Bắn thêm một viên mỗi phát.","Bullets ricochet to a nearby enemy.":"Đạn nảy sang kẻ địch gần đó.","Bullets pass through one extra enemy.":"Đạn xuyên thêm một kẻ địch.","Faster attacks and movement.":"Tấn công và di chuyển nhanh hơn.","Increase all damage.":"Tăng toàn bộ sát thương.","Longer bullet range & wider sword.":"Đạn xa hơn và kiếm rộng hơn.","Lower weapon & skill cooldowns.":"Giảm hồi chiêu vũ khí và kỹ năng.","Add crit chance (x2 damage).":"Tăng tỉ lệ chí mạng (x2 sát thương).","Sword swings 22% faster.":"Kiếm vung nhanh hơn 22%.","Sword reach & arc greatly increased.":"Tăng mạnh tầm với và cung kiếm.","All hits deal +25% bonus damage.":"Mọi đòn đánh gây thêm +25% sát thương.","Hits cause bleeding damage over time.":"Đòn đánh gây chảy máu theo thời gian.","Sword slashes a full circle.":"Kiếm chém tròn 360°.","Hits poison enemies (DoT).":"Đòn đánh đầu độc kẻ địch (DoT).","+25 max mana, faster regen.":"+25 năng lượng tối đa, hồi nhanh hơn.","Drain HP near foes. +10 max hull.":"Hút máu gần kẻ địch. +10 vỏ tàu tối đa.","+25 max hull, heal 25.":"+25 vỏ tàu tối đa, hồi 25.","Enemies drop 50% more gold.":"Kẻ địch rơi thêm 50% vàng.","+20 shield, faster regen.":"+20 giáp, hồi nhanh hơn.","Kills zap nearby enemies for 30% dmg.":"Hạ gục sẽ giật điện địch gần đó bằng 30% sát thương.","Reflect 20% damage back to attackers.":"Phản lại 20% sát thương cho kẻ tấn công.","Moving fast increases damage up to +40%.":"Di chuyển nhanh tăng sát thương tối đa +40%.","Rocket explosions deal +35% damage.":"Nổ rocket gây +35% sát thương.","Rocket blast radius +30%.":"Bán kính nổ rocket +30%.","Rockets scatter +3 explosive bomblets on impact.":"Rocket tách +3 bom con phát nổ khi va chạm.","Railgun beam deals +30% damage.":"Tia railgun gây +30% sát thương.","Railgun hits +2 extra targets per shot.":"Mỗi phát railgun trúng thêm +2 mục tiêu.","Railgun beam reaches +35% farther.":"Tia railgun xa hơn +35%.","Railgun charge time -30%.":"Thời gian nạp railgun -30%.","Railgun beam pierces 2 more enemies.":"Tia railgun xuyên thêm 2 kẻ địch.","+15% critical hit chance.":"+15% tỉ lệ chí mạng.","Chance to fully dodge an incoming hit.":"Có cơ hội né hoàn toàn đòn đánh tới.","Your hits chill enemies, slowing them.":"Đòn đánh làm lạnh và làm chậm kẻ địch.","+60% damage to enemies below 25% HP.":"+60% sát thương lên địch dưới 25% máu.","Dodging a hit restores some hull. Pairs with EVASION.":"Né đòn hồi một ít vỏ tàu. Kết hợp với EVASION.","Plasma Storm deals +30% damage.":"Plasma Storm gây +30% sát thương.","Plasma Storm is wider & longer.":"Plasma Storm rộng và dài hơn.","+3 flat damage reduction per hit.":"Giảm cố định 3 sát thương mỗi đòn.","+15% movement speed.":"+15% tốc độ di chuyển.","+40% pickup magnet range.":"+40% tầm hút vật phẩm.","+25% XP gain from all sources.":"+25% XP từ mọi nguồn.","+50% shield regeneration rate.":"+50% tốc độ hồi giáp.","+15% weapon attack speed.":"+15% tốc độ tấn công vũ khí.","Kills trigger a small area explosion.":"Hạ gục kích hoạt vụ nổ nhỏ theo vùng.","Every 10 kills: +0.1 DMG forever.":"Mỗi 10 kẻ địch bị hạ: +0.1 DMG vĩnh viễn.","Every 5 dashes: +0.05 SPD forever.":"Mỗi 5 lần dash: +0.05 SPD vĩnh viễn.","Every survived wave: +2 Max HP forever.":"Mỗi wave sống sót: +2 máu tối đa vĩnh viễn.","+25 max shield & +8% shield regen per level.":"+25 giáp tối đa & +8% hồi giáp mỗi cấp.","-12% weapon cooldown per level.":"-12% hồi chiêu vũ khí mỗi cấp.","+8% crit chance & +0.25x crit dmg per level.":"+8% tỉ lệ chí mạng & +0.25x sát thương chí mạng mỗi cấp.","+8% dodge chance per level.":"+8% tỉ lệ né mỗi cấp.","+25 max mana & +15% mana regen per level.":"+25 năng lượng tối đa & +15% hồi năng lượng mỗi cấp.","+18% damage & +6% execute threshold per level.":"+18% sát thương & +6% ngưỡng kết liễu mỗi cấp.","+20% XP gain per level.":"+20% XP nhận được mỗi cấp.","+4 flat damage reduction per level.":"+4 giảm sát thương cố định mỗi cấp.","+25% gold drops & +20% pickup range per level.":"+25% vàng rơi & +20% tầm hút mỗi cấp.","+30 chain range & +0.15 chain dmg per level.":"+30 tầm dây chuyền & +0.15 sát thương dây chuyền mỗi cấp.","+15% plasma damage & +10% plasma area per level.":"+15% sát thương plasma & +10% vùng plasma mỗi cấp.","+25% rail damage & +1 rail target per level.":"+25% sát thương rail & +1 mục tiêu rail mỗi cấp.","Complete your first takedown":"Hạ gục mục tiêu đầu tiên","Reach wave 5":"Đạt wave 5","Reach wave 10":"Đạt wave 10","Defeat your first boss":"Đánh bại boss đầu tiên","Get a 10x combo":"Đạt combo 10x","Earn 100 gold total":"Kiếm tổng 100 vàng","Reach level 10":"Đạt cấp 10","Score 5000 points":"Đạt 5000 điểm","Complete a wave without taking damage":"Hoàn thành wave mà không nhận sát thương","Reach wave 20":"Đạt wave 20","Defeat 500 enemies in one run":"Hạ 500 kẻ địch trong một lượt","Score 10000 points":"Đạt 10000 điểm","Use every unlocked weapon (minimum 3) in one run":"Dùng mọi vũ khí đã mở (ít nhất 3) trong một lượt","Get a 20x combo":"Đạt combo 20x","MAIN MENU":"MENU CHÍNH","RETRY":"THỬ LẠI","TERMINATED":"ĐÃ BỊ HẠ","SIGNAL LOST":"MẤT TÍN HIỆU","NEW RECORD":"KỶ LỤC MỚI","BOSSES":"BOSS","BOSS":"BOSS","DMG DEALT":"SÁT THƯƠNG GÂY RA","DMG TAKEN":"SÁT THƯƠNG NHẬN","MAX COMBO":"COMBO CAO NHẤT","DIFFICULTY":"ĐỘ KHÓ","UPGRADES":"NÂNG CẤP","None":"Không có","WEATHER CLEAR":"THỜI TIẾT QUANG ĐÃNG","NEON RAIN":"MƯA NEON","DENSE FOG":"SƯƠNG MÙ DÀY","METEOR STORM":"MƯA THIÊN THẠCH","ION STORM":"BÃO ION","THUNDERSTORM":"MƯA GIÔNG","SNOWFALL":"TUYẾT RƠI","BLIZZARD":"BÃO TUYẾT","ACID RAIN":"MƯA AXIT","EVENT CLEARED":"SỰ KIỆN HOÀN TẤT","ANOMALY":"DỊ THƯỜNG","LOOT RUSH":"CƠN MƯA CHIẾN LỢI PHẨM","FRENZY WAVE":"LÀN SÓNG CUỒNG NỘ","DARK ZONE":"VÙNG TỐI","ELITE SURGE":"ĐỢT ELITE","WEATHER":"THỜI TIẾT","No glow":"Không glow","Light glow":"Glow nhẹ","Full FX":"Hiệu ứng đầy đủ","Max bloom":"Bloom tối đa","NIGHT":"ĐÊM","DAY":"NGÀY","Dodge Chance":"Tỉ lệ né","Armor":"Giáp giảm sát thương","Lifesteal":"Hút máu","Engineer":"Kĩ thuật","Gold Mult":"Hệ số vàng","XP Mult":"Hệ số XP","Thorns":"Phản sát thương","+15% turret efficiency and turret durability.":"+15% hiệu quả và độ bền trụ.","TURRET+":"TRỤ+","Bolt":"Linh kiện B","Screw":"Linh kiện S","Feather":"Linh kiện F","Crystal":"Tinh thể C","Chip":"Chip P","KILLED BY":"BỊ HẠ BỞI","VS BEST":"SO VỚI KỶ LỤC","enemy":"địch","tank":"xe tăng","bomber":"bomber","laser":"laser","beam":"chùm tia boss","bullet":"đạn địch","hazard":"vùng nguy hiểm","meteor":"thiên thạch","lightning":"sét","weather":"thời tiết","twister":"lốc xoáy","unknown":"không rõ","LEFT-HANDED OFF":"TAY TRÁI TẮT","LEFT-HANDED ON":"TAY TRÁI BẬT","SCALE":"TỶ LỆ","OPACITY":"ĐỘ MỜ","RELOAD":"ĐANG NẠP","SWING":"ĐANG VUNG","CHARGE":"ĐANG SẠC","NO MANA":"HẾT NĂNG LƯỢNG","TOP RUNS":"LƯỢT CHƠI HÀNG ĐẦU","NO RUNS YET":"CHƯA CÓ LƯỢT CHƠI","ARCHIVE RANK":"HẠNG LƯU TRỮ","DAMAGE BREAKDOWN":"PHÂN TÍCH SÁT THƯƠNG","CLASSIC":"CỔ ĐIỂN","ADVENTURE":"PHIÊU LƯU","VICTORY":"CHIẾN THẮNG","PRESS R TO RETRY":"NHẤN R ĐỂ CHƠI LẠI","TARGET: NEAREST":"MỤC TIÊU: GẦN NHẤT","TARGET: ELITE":"MỤC TIÊU: TINH ANH","TARGET: BOSS":"MỤC TIÊU: BOSS","FIRST STRIKE":"ĐÒN ĐẦU TIÊN","SURVIVOR":"NGƯỜI SỐNG SÓT","VETERAN":"CỰU BINH","BOSS BREAKER":"KẺ HẠ BOSS","COMBO MASTER":"BẬC THẦY COMBO","WEALTHY":"GIÀU CÓ","ASCENDED":"THĂNG HOA","HIGH SCORER":"ĐIỂM CAO","HEAVY ARMS":"VŨ KHÍ HẠNG NẶNG","LIGHTNING ROD":"CỘT SÉT","UNTOUCHABLE":"BẤT KHẢ XÂM PHẠM","IMMORTAL":"BẤT TỬ","OVERRUN":"CÀN QUÉT","LEGENDARY":"HUYỀN THOẠI","UNSTOPPABLE":"KHÔNG THỂ CẢN PHÁ","ACHIEVEMENTS":"THÀNH TỰU","LOCKED ONLY":"CHỈ XEM CHƯA MỞ","SHOW ALL":"XEM TẤT CẢ","Show locked achievements only":"Chỉ xem thành tựu chưa mở","Show all achievements":"Hiển thị tất cả thành tựu","LOCKED":"CHƯA MỞ","UNLOCKED":"ĐÃ MỞ","VIEW":"XEM","HIDE":"ẨN","DAILY CONTRACT":"NHIỆM VỤ HẰNG NGÀY","DAILY DRIVER":"CHĂM CHỈ HẰNG NGÀY","DEDICATED":"KIÊN TRÌ","DAILY LEGEND":"HUYỀN THOẠI HẰNG NGÀY","Complete a daily contract":"Hoàn thành một nhiệm vụ hằng ngày","Complete daily contracts on 7 consecutive UTC days":"Hoàn thành nhiệm vụ hằng ngày trong 7 ngày UTC liên tiếp","Complete daily contracts on 30 consecutive UTC days":"Hoàn thành nhiệm vụ hằng ngày trong 30 ngày UTC liên tiếp","UTC":"UTC","COMPLETED":"HOÀN THÀNH","PROGRESS":"TIẾN ĐỘ","STREAK":"CHUỖI","DAYS":"NGÀY","RESET IN":"LÀM MỚI SAU","SLAYER":"THỢ SĂN","GOLD RUSH":"SĂN VÀNG","SCORE CHASER":"SĂN ĐIỂM","WAVE RUNNER":"CHINH PHỤC SÓNG","COMBO STREAK":"CHUỖI COMBO","BOSS HUNTER":"SĂN BOSS","Defeat 10 enemies before UTC reset.":"Hạ 10 kẻ địch trước khi sang ngày UTC mới.","Collect 75 gold before UTC reset.":"Thu thập 75 vàng trước khi sang ngày UTC mới.","Score 5000 points before UTC reset.":"Đạt 5000 điểm trước khi sang ngày UTC mới.","Reach wave 5 before UTC reset.":"Đạt wave 5 trước khi sang ngày UTC mới.","Reach a 10x combo before UTC reset.":"Đạt combo 10x trước khi sang ngày UTC mới.","Defeat one boss before UTC reset.":"Đánh bại một boss trước khi sang ngày UTC mới.",
+ "MINI-BOSS APPEARED!":"BOSS NHỎ XUẤT HIỆN!",
+ "UFO RESCUE INCOMING!":"UFO GIẢI CỨU ĐANG TỚI!",
+ "NANO REVIVE!":"HỒI SINH NANO!",
+ "REWARD REVIVE!":"HỒI SINH THƯỞNG!",
+ "GOLD REVIVE!":"HỒI SINH BẰNG VÀNG!",
+ "CHAIN BONUS · MANA":"THƯỞNG CHUỖI · NĂNG LƯỢNG",
+ "OVERCHARGE · DAMAGE":"QUÁ TẢI · SÁT THƯƠNG",
+ "NEON GODLIKE":"THẦN THOẠI NEON",
+ "A C E  ·  S W E E P":"QUÉT SẠCH · A C E",
+ "SAVE FAILED – STORAGE FULL":"LƯU THẤT BẠI – BỘ NHỚ ĐẦY",
+ "DODGE":"NÉ ĐƯỢC",
+ "SPEED!":"TỐC ĐỘ!",
+ "DAMAGE!":"SÁT THƯƠNG!",
+ "TIME FREEZE":"ĐÓNG BĂNG THỜI GIAN",
+ "TEMPORAL LANCE":"THƯƠNG THỜI GIAN",
+ "MAX · +DMG":"TỐI ĐA · SÁT THƯƠNG",
+ "HOLD X TO DISMANTLE":"GIỮ X ĐỂ THÁO DỠ",
+ "DISMANTLED":"ĐÃ THÁO DỠ",
+ "MATERIAL PITY":"BẢO TRỢ NGUYÊN LIỆU",
+ "PITY DROP":"RƠI BẢO TRỢ",
+ "LUCKY":"MAY MẮN",
+ "LUCKY!":"MAY MẮN!",
+ "TIME READY":"KỸ NĂNG 1 SẴN SÀNG",
+ "NOVA READY":"KỸ NĂNG 2 SẴN SÀNG",
+ "PHANTOM READY":"KỸ NĂNG 3 SẴN SÀNG",
+ "ORBITAL READY":"KỸ NĂNG 4 SẴN SÀNG",
+ "PLASMA READY":"KỸ NĂNG 5 SẴN SÀNG"
+};
 function TT(s){if(currentLang!=='vi'||s==null)return s;return VI_TEXT[s]||s;}
 function __npDailyResetCountdown(now=Date.now()){
   const timestamp=now instanceof Date?now.getTime():now;
@@ -4237,6 +4289,49 @@ function renderDailyContract(){
   if(bar&&bar.getAttribute('aria-valuenow')!==now)bar.setAttribute('aria-valuenow',now);
   if(streakEl.textContent!==streakText)streakEl.textContent=streakText;
   const panel=document.getElementById('dailyContractPanel');if(panel&&panel.classList.contains('complete')!==dailyContract.complete)panel.classList.toggle('complete',dailyContract.complete);
+  renderDailyStreakStrip();
+}
+// The streak was previously only a number. The underlying completedDates set
+// already holds up to 400 UTC days, so the panel can show the last week of
+// actual history: which days were hit, which were missed, and where "today" is
+// while it is still in progress. Rebuilt only when the rendered state changes
+// (a stale-while-hidden menu can call renderDailyContract() many times).
+const __NP_STREAK_WINDOW_DAYS=7;
+let __npStreakStripSignature='';
+function __npDailyStreakWindow(now){
+  const base=now instanceof Date?now:new Date(Number.isFinite(now)?now:Date.now());
+  const done=new Set(Array.isArray(dailyContract.completedDates)?dailyContract.completedDates:[]);
+  const todayKey=dailyContract.date;
+  const days=[];
+  for(let offset=__NP_STREAK_WINDOW_DAYS-1;offset>=0;offset--){
+    const cursor=new Date(base.getTime());
+    cursor.setUTCDate(cursor.getUTCDate()-offset);
+    const key=__npUTCDateKey(cursor);
+    days.push({key,dayOfMonths:cursor.getUTCDate(),completed:done.has(key),today:key===todayKey});
+  }
+  return days;
+}
+function renderDailyStreakStrip(){
+  const strip=document.getElementById('dailyContractStreakStrip');
+  if(!strip)return;
+  const days=__npDailyStreakWindow(new Date());
+  const signature=currentLang+'|'+days.map(day=>day.key+(day.completed?'1':'0')+(day.today?'t':'')).join(',');
+  if(signature===__npStreakStripSignature)return;
+  __npStreakStripSignature=signature;
+  const label=document.getElementById('dailyContractStreakLabel');
+  if(label)label.textContent=L('ANN_DAILY_STREAK');
+  const doneLabel=L('ARIA_STREAK_DONE'),missedLabel=L('ARIA_STREAK_MISSED'),todayLabel=L('ARIA_STREAK_TODAY');
+  strip.textContent='';
+  for(const day of days){
+    const cell=document.createElement('span');
+    cell.className='npStreakDay'+(day.completed?' done':'')+(day.today?' today':'');
+    cell.dataset.date=day.key;
+    cell.textContent=day.completed?'\u2713':String(day.dayOfMonths%10);
+    cell.setAttribute('aria-label',day.key+' \u00b7 '+(day.completed?doneLabel:missedLabel)+(day.today?' \u00b7 '+todayLabel:''));
+    strip.appendChild(cell);
+  }
+  const historyLabel=L('ARIA_STREAK_HISTORY');
+  if(strip.getAttribute('aria-label')!==historyLabel)strip.setAttribute('aria-label',historyLabel);
 }
 function __npTrackDailyContract(metric,value){
   if(!Number.isFinite(value)||value<=0)return false;
@@ -4288,12 +4383,94 @@ __npScheduleDailyReset();
 // 'REROLLED · GOLD -30' kept the English word in the vi UI. It runs AFTER the
 // 'NOT ENOUGH GOLD' replacement so that phrase is translated as a whole and the
 // leftover word replacement cannot mangle it.
-function trGameplayText(txt){if(currentLang!=='vi'||typeof txt!=='string')return txt;return txt.replace(/NOT ENOUGH GOLD/g,L('NOT_ENOUGH_GOLD')).replace(/NO MANA/g,L('NO_MANA')).replace(/REROLLED/g,L('REROLLED')).replace(/READY/g,L('READY')).replace(/WAVE/g,L('WAVE')).replace(/NO MATERIALS/g,TT('NO MATERIALS')).replace(/MAX 5/g,TT('MAX 5')).replace(/GOLD/g,TT('GOLD'));}
+// Gameplay feedback text (floating combat numbers, banners) is authored in
+// English and translated by exact phrase. The previous implementation chained
+// eight global regex passes over every string, which (a) cost eight scans per
+// floater on a hot path and (b) was order-sensitive — a phrase added later could
+// be half-consumed by an earlier short pattern. One precompiled alternation,
+// longest-first, fixes both: 'NOT ENOUGH GOLD' can never be reached by the 'GOLD'
+// alternative because the engine takes the earliest-longest match first.
+//
+// The table is rebuilt only when the language changes, so the steady-state cost
+// is a single RegExp#replace plus a Map lookup per matched phrase.
+const __NP_GAMEPLAY_PHRASES=Object.freeze([
+  'NOT ENOUGH GOLD','NO MANA','REROLLED','READY','WAVE','NO MATERIALS','MAX 5','GOLD',
+  'SAVE FAILED – STORAGE FULL','DODGE','SPEED!','DAMAGE!','TIME FREEZE','TEMPORAL LANCE',
+  'MAX · +DMG','HOLD X TO DISMANTLE','DISMANTLED','MATERIAL PITY','PITY DROP','LUCKY!','LUCKY',
+  'TIME READY','NOVA READY','PHANTOM READY','ORBITAL READY','PLASMA READY'
+]);
+function __npRegexEscape(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+function __npGameplayPhrase(english){
+  // L() keys are settings-panels strings whose English value differs from the
+  // in-game literal (e.g. NO_MANA renders 'INSUFFICIENT ENERGY'), so they must
+  // keep going through L rather than the literal-keyed VI_TEXT table.
+  if(english==='NOT ENOUGH GOLD')return L('NOT_ENOUGH_GOLD');
+  if(english==='NO MANA')return L('NO_MANA');
+  if(english==='REROLLED')return L('REROLLED');
+  if(english==='READY')return L('READY');
+  if(english==='WAVE')return L('WAVE');
+  return TT(english);
+}
+let __npGameplayTable=null,__npGameplayTableLang=null;
+function __npGameplayLookup(){
+  if(__npGameplayTable&&__npGameplayTableLang===currentLang)return __npGameplayTable;
+  const map=new Map();
+  for(const phrase of __NP_GAMEPLAY_PHRASES){const value=__npGameplayPhrase(phrase);if(value&&value!==phrase)map.set(phrase,value);}
+  const ordered=Array.from(map.keys()).sort((a,b)=>b.length-a.length);
+  __npGameplayTable={map,pattern:ordered.length?new RegExp(ordered.map(__npRegexEscape).join('|'),'g'):null};
+  __npGameplayTableLang=currentLang;
+  return __npGameplayTable;
+}
+function trGameplayText(txt){
+  if(currentLang!=='vi'||typeof txt!=='string'||!txt)return txt;
+  const table=__npGameplayLookup();
+  if(!table.pattern)return txt;
+  return txt.replace(table.pattern,phrase=>table.map.get(phrase));
+}
+// Banner copy is a whole phrase, never a fragment of a longer sentence, so an
+// exact table hit is preferred; an unknown banner still falls through to the
+// phrase scanner so interpolated text ('UNLOCK ARTIFACT: …') keeps working.
+function trBannerText(txt){
+  if(currentLang!=='vi'||typeof txt!=='string'||!txt)return txt;
+  const exact=VI_TEXT[txt];
+  return exact||trGameplayText(txt);
+}
+// Banners and achievement toasts are visually-only before this: without a live
+// region a screen reader never hears "MINI-BOSS APPEARED!" or an unlock. One
+// polite announcer covers both, and duplicates within a short window are dropped
+// so a kill burst cannot starve other announcements out of the queue.
+let __npAnnounceLast='',__npAnnounceLastAt=0;
+function announceGameplay(txt,now){
+  if(typeof txt!=='string'||!txt)return false;
+  const at=Number.isFinite(now)?now:Date.now();
+  if(txt===__npAnnounceLast&&at-__npAnnounceLastAt<700)return false;
+  __npAnnounceLast=txt;__npAnnounceLastAt=at;
+  const el=document.getElementById('npAnnouncer');
+  if(!el)return false;
+  el.textContent=txt;
+  return true;
+}
+// Static markup carries data-aria-key instead of a hard-coded English aria-label
+// so the 24 labelled controls follow the language toggle. Elements that only
+// exist to be labelled in one language used to be invisible to a Vietnamese
+// screen-reader user, and applyLang() had no way to reach them.
+function applyLocalizedAriaLabels(){
+  const nodes=document.querySelectorAll('[data-aria-key]');
+  for(let i=0;i<nodes.length;i++){
+    const node=nodes[i],key=node.getAttribute('data-aria-key');
+    if(!key)continue;
+    const label=L(key);
+    if(node.getAttribute('aria-label')!==label)node.setAttribute('aria-label',label);
+  }
+}
 function applyLang(){
   // Keep the document metadata English-first for CrazyGames review/SEO.
   // The in-game language toggle may switch UI strings, but the submitted
   // build remains advertised as English by default.
   document.documentElement.lang=(currentLang==='vi'?'vi':'en');
+  applyLocalizedAriaLabels();
+  const announcer=document.getElementById('npAnnouncer');
+  if(announcer){const liveLabel=L('ARIA_ANNOUNCER');if(announcer.getAttribute('aria-label')!==liveLabel)announcer.setAttribute('aria-label',liveLabel);}
   const labels=document.querySelectorAll('#bars .bar-label');
   if(labels[0])labels[0].textContent=L('HULL');if(labels[1])labels[1].textContent=L('SHIELD');if(labels[2])labels[2].textContent=L('MANA');if(labels[3])labels[3].textContent=L('XP');
   const map={resumeBtn:'RESUME',shopBtn:'SHOP',pSettingsBtn:'SETTINGS',menuBtn:'MAIN_MENU',shopBack:'BACK',gfxBack:'BACK',craftBack:'BACK',statClose:'CLOSE',settingsMenuBtn:'MAIN_MENU',deathMenuBtn:'MAIN_MENU'};
@@ -4328,6 +4505,8 @@ function applyLang(){
   renderDailyContract();if(typeof renderAchievementGallery==='function')renderAchievementGallery();
   const shareFallback=document.getElementById('runShareFallback');if(shareFallback)shareFallback.setAttribute('aria-label',L('SHARE_FALLBACK_LABEL'));
   const tClose=document.getElementById('tutorialCloseBtn');if(tClose)tClose.textContent=L('CLOSE');
+  const artTitle=document.getElementById('artifactPanelTitle');if(artTitle)artTitle.textContent=L('ART_PANEL_TITLE');
+  const artGrid=document.getElementById('artifactGrid');if(artGrid&&artGrid.children.length&&typeof renderArtifacts==='function')renderArtifacts();
   renderTutorialPanel();
   const audioSpans = document.querySelectorAll('.audioRow span');
   if (audioSpans[0]) audioSpans[0].textContent = currentLang === 'vi' ? 'NHẠC' : 'MUSIC';
@@ -5206,7 +5385,11 @@ function unlockAchievement(id){
   achievements[id]=true;
   try{SFX.achieve();}catch(_){}
   const el=document.getElementById('achieveToast');
-  if(el){el.textContent=TT(a.name)+' — '+TT(a.desc);el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  const toastText=TT(a.name)+' — '+TT(a.desc);
+  if(el){el.textContent=toastText;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  // The toast is animated-only; without an explicit live region a screen reader
+  // never learns that anything was unlocked.
+  try{if(typeof announceGameplay==='function')announceGameplay(toastText);}catch(_){}
   saveJSON(STORE.achieve,achievements);
   renderAchievementGallery();
   return true;
@@ -5480,6 +5663,7 @@ function getOrb(){const g=orbPool.pop();if(__npPoolProbe){if(g)__npPoolAlloc.orb
 const ORB_POOL_LIMIT=512;
 function freeOrb(o){if(!o||o.__pooled)return;if(orbPool.length<ORB_POOL_LIMIT){o.__pooled=true;orbPool.push(o);}}
 
+
 // Ghost pool: during movement a ghost is spawned on up to 60% of frames plus
 // every dash/rush frame, and each one was a fresh object literal. Ghosts are
 // fully overwritten on spawn (x,y,r,life,maxLife,angle,col), so reuse is safe.
@@ -5735,7 +5919,19 @@ function generateQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.req||
   return pick(mainPool);}
 function generateSideQuest(){const pool=Object.values(QUEST_POOL).filter(q=>!q.main&&(!q.req||q.req()));if(!pool.length)return null;return generateSideQuestFrom(pool);}
 function generateSideQuestFrom(pool){const q=pool[randi(0,pool.length)];return{id:q.id,type:q.type,target:q.target,total:calcQuestCount(q),progress:0,main:false,title:questTitle(q.id),reward:questReward(q)};}
+// Quest names live in the LANG tables (Q_<id>) so the widget follows the
+// language toggle instead of being frozen in English at generation time.
 function questTitle(id){const t={'kill_any':'EXTERMINATION','kill_gun':'GUN TRAINING','kill_sword':'BLADE DANCE','kill_rocket':'ROCKET HAIL','kill_rail':'RAIL BREAKTHROUGH','kill_elite':'ELITE HUNT','kill_miniboss':'MINIBOSS SLAYER','kill_boss':'BOSS HUNT','kill_skill':'ABILITY TAKEDOWN','dash_use':'DASH TRAINING','dash_hit':'DASH IMPACT','skill_use':'ABILITY SPAM','pickup_mat':'MATERIAL SCAVENGER','craft_turret':'TURRET ENGINEER','craft_mine':'MINEFIELD','survive_wave':'SURVIVOR','combo_reach':'COMBO CHAIN'};return t[id]||'MISSION';}
+// Rendered label for a quest: the localized table entry when the id is a known
+// contract, otherwise the (English) catalog fallback. Unknown ids reach this path
+// only through a restored/installed probe quest, never through QUEST_POOL.
+function __npQuestLabel(q){
+  if(!q)return L('MISSION');
+  const key='Q_'+q.id;
+  if(LANG[currentLang]&&LANG[currentLang][key])return LANG[currentLang][key];
+  if(LANG.en&&LANG.en[key])return LANG.en[key];
+  return typeof q.title==='string'&&q.title?q.title:L('MISSION');
+}
 function questReward(q){const scale=questDiffScale();const xp=Math.round((q.main?25:12)*scale*(1+questSystem.completed*0.1));let mats={};if(scale>=1.5||questSystem.completed>=3){const tier=Math.random()<0.3?'rare':'common';if(tier==='rare'){const id=MAT_RARE[randi(0,MAT_RARE.length)];mats[id]=1;}else{const id=MAT_COMMON[randi(0,MAT_COMMON.length)];mats[id]=Math.max(1,Math.floor(scale*0.8));}}return{xp,mats};}
 const __NP_QUEST_RESTORE_LIMITS={completed:10000,nextId:1000000,total:10000,xp:1000000,material:1000};
 function __npRestoreNumber(value,fallback=NaN){
@@ -5799,7 +5995,7 @@ function trackQuestEvent(type,payload){
 }
 const __npQuestTimers=new Set();
 function __npClearQuestTimers(){for(const t of __npQuestTimers)clearTimeout(t);__npQuestTimers.clear();}
-function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,q.title+' COMPLETE!','#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}
+function checkQuestComplete(q){if(!player)return;if(q.progress>=q.total&&!q.completed){q.completed=true;const r=q.reward;player.xp+=r.xp*(player.xpMul||1);const matNames=[];for(const[id,n] of Object.entries(r.mats)){if(n>0){ensureMaterials()[id]+=n;matNames.push(TT(MATERIALS[id].name)+' +'+n);}}floatText(player.x,player.y-60,__npQuestLabel(q)+' '+L('QUEST_COMPLETE'),'#ffd000',true);SFX.achieve();if(r.xp>0)floatText(player.x,player.y-44,'+'+Math.round(r.xp)+' XP','#16c98a',true);if(matNames.length)floatText(player.x,player.y-28,matNames.join(' '),'#9ff4ff',true);while(player.xp>=player.xpNext){player.xp-=player.xpNext;player.level++;player.xpNext=Math.floor(player.xpNext*1.4+5);if(player.level>=10)unlockAchievement('level10');pendingLevelUpCount++;}if(pendingLevelUpCount>0&&state==='playing'){pendingLevelUpCount--;triggerLevelUp(false);}questSystem.completed++;const tid=setTimeout(()=>{__npQuestTimers.delete(tid);__npReplaceCompletedQuest(q);},1200);__npQuestTimers.add(tid);}}
 // Replace a finished quest with a fresh one and refill the side-quest slots.
 // Extracted so restoreRunSnapshot() can finish a replacement that was still
 // pending when the run was saved - the rewards were already granted inside
@@ -5811,33 +6007,112 @@ function __npReplaceCompletedQuest(q){
   if(questSystem.side.length<2){const sq=__npCleanRestoredQuest(generateSideQuest(),false);if(sq)questSystem.side.push(sq);}
   updateQuestUI();
 }
+// The quest widget used to tear down and rebuild ~18 DOM nodes on EVERY kill that
+// advanced a quest. killEnemy() -> trackQuestEvent() -> updateQuestUI() runs once
+// per enemy death, so a chain-lightning or nova burst that cleared a dozen
+// enemies paid a dozen full subtree rebuilds inside a single frame.
+//
+// The renderer now (a) keeps one persistent card per slot and writes only the
+// fields whose computed signature changed, and (b) returns without touching the
+// DOM at all when nothing about the visible quests changed (the common case for
+// the second and later kills of a burst, which only move one progress number).
+// Cards are reused, never re-created, while the quest list length is stable.
+const __npQuestCardPool=[];
+let __npQuestRenderSignature='';
+function __npQuestCardSignature(q){
+  const total=Number(q.total)||1;
+  const progress=Math.max(0,Math.min(total,Number(q.progress)||0));
+  const reward=q.reward&&typeof q.reward==='object'?q.reward:{};
+  const xp=Number.isFinite(Number(reward.xp))?Math.round(Number(reward.xp)):0;
+  const mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
+  let matText='';
+  for(const id of Object.keys(MATERIALS)){const amount=Number(mats[id]);if(Object.prototype.hasOwnProperty.call(mats,id)&&Number.isFinite(amount)&&amount>0)matText+='|'+id+':'+amount;}
+  return[q.id,q.main?'M':'S',__npQuestLabel(q),progress,total,Math.round(Math.max(0,Math.min(100,progress/total*100))),xp,matText].join('~');
+}
+function __npAcquireQuestCard(slot){
+  let card=__npQuestCardPool[slot];
+  if(card)return card;
+  const root=document.createElement('div');
+  const title=document.createElement('div');title.className='qTitle';
+  const meta=document.createTextNode('');
+  const bar=document.createElement('div');bar.className='qBarWrap';
+  const fill=document.createElement('div');fill.className='qBarFill';bar.appendChild(fill);
+  const reward=document.createElement('div');reward.className='qReward';
+  root.appendChild(title);root.appendChild(meta);root.appendChild(bar);root.appendChild(reward);
+  card={root,title,meta,bar,fill,reward,key:'',rewardShown:false};
+  __npQuestCardPool[slot]=card;
+  return card;
+}
+function __npQuestRewardText(q){
+  const reward=q.reward&&typeof q.reward==='object'?q.reward:{},mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
+  const parts=[];const xp=Number(reward.xp);
+  if(Number.isFinite(xp)&&xp>0)parts.push('+'+Math.round(xp)+' XP');
+  for(const id of Object.keys(MATERIALS)){
+    if(!Object.prototype.hasOwnProperty.call(mats,id))continue;
+    const amount=Number(mats[id]);
+    if(Number.isFinite(amount)&&amount>0)parts.push(TT(MATERIALS[id].name)+' +'+amount);
+  }
+  return parts.join(' \u00b7 ');
+}
 function updateQuestUI(){
-  const el=document.getElementById('questWidget');if(!el)return;el.textContent='';
-  const items=[];if(questSystem.main)items.push(questSystem.main);if(Array.isArray(questSystem.side))items.push(...questSystem.side);
-  for(const q of items){
-    if(!q||q.completed)continue;
-    const rawTotal=Number(q.total),total=Number.isFinite(rawTotal)&&rawTotal>0?rawTotal:1;
-    const rawProgress=Number(q.progress),progress=Number.isFinite(rawProgress)?Math.max(0,Math.min(total,rawProgress)):0;
-    const pct=Math.max(0,Math.min(100,(progress/total)*100));
-    const div=document.createElement('div');div.className='questCard'+(q.main?' main':'');
-    const title=document.createElement('div');title.className='qTitle';title.textContent=typeof q.title==='string'?q.title:'MISSION';div.appendChild(title);
-    div.appendChild(document.createTextNode((q.main?'MAIN':'SIDE')+' · '+progress+'/'+total));
-    const bar=document.createElement('div');bar.className='qBarWrap';const fill=document.createElement('div');fill.className='qBarFill';fill.style.width=pct+'%';bar.appendChild(fill);div.appendChild(bar);
-    const reward=q.reward&&typeof q.reward==='object'?q.reward:{},mats=reward.mats&&typeof reward.mats==='object'&&!Array.isArray(reward.mats)?reward.mats:{};
-    const rw=[],xp=Number(reward.xp);if(Number.isFinite(xp)&&xp>0)rw.push('+'+Math.round(xp)+' XP');
-    for(const[id,n] of Object.entries(mats)){const amount=Number(n);if(Object.prototype.hasOwnProperty.call(MATERIALS,id)&&Number.isFinite(amount)&&amount>0)rw.push(TT(MATERIALS[id].name)+' +'+amount);}
-    if(rw.length){const rewardEl=document.createElement('div');rewardEl.className='qReward';rewardEl.textContent=rw.join(' · ');div.appendChild(rewardEl);}
-    el.appendChild(div);
+  const el=document.getElementById('questWidget');if(!el)return;
+  const items=[];
+  if(questSystem.main)items.push(questSystem.main);
+  if(Array.isArray(questSystem.side))for(const q of questSystem.side)items.push(q);
+  const visible=items.filter(q=>q&&!q.completed);
+  // Language changes alter every label without changing any progress value, so
+  // the current locale is part of the signature rather than a separate flag.
+  const signature=currentLang+'|'+visible.map(__npQuestCardSignature).join(';');
+  if(signature===__npQuestRenderSignature)return;
+  __npQuestRenderSignature=signature;
+  // Drop stale cards first so ordering stays main, side[0], side[1].
+  while(el.childNodes.length>visible.length)el.removeChild(el.lastChild);
+  for(let i=0;i<visible.length;i++){
+    const q=visible[i],card=__npAcquireQuestCard(i);
+    if(card.root.parentNode!==el){
+      if(el.childNodes.length>i&&el.childNodes[i]!==card.root)el.insertBefore(card.root,el.childNodes[i]);
+      else el.appendChild(card.root);
+    }
+    const cls='questCard'+(q.main?' main':'');
+    if(card.root.className!==cls)card.root.className=cls;
+    const label=__npQuestLabel(q);
+    if(card.title.textContent!==label)card.title.textContent=label;
+    const progress=Math.max(0,Math.min(Number(q.total)||1,Number(q.progress)||0));
+    const metaText=(q.main?L('QUEST_MAIN'):L('QUEST_SIDE'))+' \u00b7 '+progress+'/'+(Number(q.total)||1);
+    if(card.meta.nodeValue!==metaText){
+      if(!card.meta.parentNode)card.root.insertBefore(card.meta,card.bar);
+      card.meta.nodeValue=metaText;
+    }else if(!card.meta.parentNode)card.root.insertBefore(card.meta,card.bar);
+    const pct=Math.max(0,Math.min(100,(progress/(Number(q.total)||1))*100));
+    const width=pct+'%';
+    if(card.fill.style.width!==width)card.fill.style.width=width;
+    const rewardText=__npQuestRewardText(q);
+    if(rewardText){
+      if(!card.rewardShown){card.root.appendChild(card.reward);card.rewardShown=true;}
+      if(card.reward.textContent!==rewardText)card.reward.textContent=rewardText;
+    }else if(card.rewardShown){card.root.removeChild(card.reward);card.rewardShown=false;}
   }
 }
 function setQuestPanelOpen(open){const el=document.getElementById('questWidget'),btn=document.getElementById('questToggle');if(!el||!btn)return;el.classList.toggle('open',!!open);btn.textContent=open?'>':'<';btn.setAttribute('aria-expanded',open?'true':'false');}
-function initQuestSystem(){__npClearQuestTimers();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
+// A new run may roll the same quest ids/progress as the run it replaces, which
+// would match the cached render signature and leave the widget showing stale
+// reward copy. Invalidate the signature and empty the widget on every reset.
+function __npResetQuestRender(){
+  __npQuestRenderSignature='';
+  const el=document.getElementById('questWidget');
+  if(el)el.textContent='';
+}
+function initQuestSystem(){__npClearQuestTimers();__npResetQuestRender();questSystem={main:generateQuest(),side:[generateSideQuest(),generateSideQuest()].filter(Boolean),completed:0,nextId:0};updateQuestUI();}
 
 const ARTIFACTS_DATA = {
-  mutated: { id: 'mutated', nm: 'MUTATED CORE', ds: '+15% Max HP', buff: p => { p.maxHp *= 1.15; p.hp = p.maxHp; } },
-  sahara: { id: 'sahara', nm: 'SAHARA EYE', ds: '+15% Movement Speed', buff: p => { p.speed *= 1.15; } }
+  mutated: { id: 'mutated', nameKey: 'ART_MUTATED_NAME', descKey: 'ART_MUTATED_DESC', icon: '\u2623\ufe0f', buff: p => { p.maxHp *= 1.15; p.hp = p.maxHp; } },
+  sahara: { id: 'sahara', nameKey: 'ART_SAHARA_NAME', descKey: 'ART_SAHARA_DESC', icon: '\u{1F3DC}\ufe0f', buff: p => { p.speed *= 1.15; } }
 };
-
+// Kept for any caller that still reads a fixed-locale name; the panel and the
+// unlock banner render through __npArtifactName/__npArtifactDesc instead so the
+// artifact codex follows the language toggle like the rest of the meta UI.
+function __npArtifactName(art){return art&&art.nameKey?L(art.nameKey):'';}
+function __npArtifactDesc(art){return art&&art.descKey?L(art.descKey):'';}
 function __npSanitizeUnlockedArtifacts(raw){
   if(!Array.isArray(raw))return[];
   const ids=Object.keys(ARTIFACTS_DATA),unlocked=[];
@@ -5859,7 +6134,7 @@ function unlockArtifact(mapId){
   if(!unlocked.includes(mapId)){
     unlocked.push(mapId);
     saveJSON('np_artifacts', unlocked);
-    showBanner(`UNLOCK ARTIFACT: ${art.nm} ${art.ds}`, '#ffd000');
+    showBanner(L('ART_UNLOCK_BANNER')+': '+__npArtifactName(art)+' '+__npArtifactDesc(art), '#ffd000');
     return true;
   }
   return false;
@@ -5877,19 +6152,27 @@ function applyArtifacts(){
 function renderArtifacts(){
   const grid = document.getElementById('artifactGrid');
   if(!grid) return;
-  grid.innerHTML = '';
   const unlocked = getUnlockedArtifacts();
-  Object.values(ARTIFACTS_DATA).forEach(art => {
+  const list=Object.values(ARTIFACTS_DATA);
+  // textContent-only rebuild: the previous implementation interpolated the
+  // catalog strings into innerHTML, which meant any future artifact copy sourced
+  // from storage or a remote profile became an injection sink.
+  grid.textContent='';
+  const header=document.getElementById('artifactProgress');
+  if(header){const text=unlocked.length+'/'+list.length;const label=L('ART_PROGRESS').replace('{0}',String(unlocked.length)).replace('{1}',String(list.length));const next=label+' \u00b7 '+text;if(header.textContent!==next)header.textContent=next;}
+  for(const art of list){
     const isUnlocked = unlocked.includes(art.id);
     const card = document.createElement('div');
-    card.className = `artifactCard ${isUnlocked ? '' : 'locked'}`;
-    card.innerHTML = `<span class="artIco">${art.id==='mutated'?'☣️':'🏜️'}</span>
-                      <div class="artNm">${art.nm}</div>
-                      <div class="artDs">${art.ds}</div>`;
+    card.className = 'artifactCard'+(isUnlocked ? '' : ' locked');
+    card.dataset.artifactId = art.id;
+    const ico=document.createElement('span');ico.className='artIco';ico.textContent=art.icon;
+    const name=document.createElement('div');name.className='artNm';name.textContent=__npArtifactName(art);
+    const desc=document.createElement('div');desc.className='artDs';desc.textContent=__npArtifactDesc(art);
+    const state=document.createElement('div');state.className='artState';state.textContent=TT(isUnlocked?'OWNED':'LOCKED');
+    card.appendChild(ico);card.appendChild(name);card.appendChild(desc);card.appendChild(state);
     grid.appendChild(card);
-  });
+  }
 }
-
 function newGame(opts){
   runId++;
   window.__advTwisters = undefined;
@@ -5927,7 +6210,18 @@ function newGame(opts){
   initQuestSystem();
   particles=[];bullets=[];ebullets=[];enemies=[];orbs=[];ghosts=[];slashes=[];shocks=[];floaters=[];tracers=[];hazards=[];pickups=[];turrets=[];bossLasers=[];enemyListVersion++;
   // Clear object pools to avoid carrying stale references / heavy state across runs
-  bulletPool.length=0;particlePool.length=0;orbPool.length=0;
+  // — all five of them. ebulletPool and ghostPool were missed, so a peak-sized
+  // enemy-bullet/afterimage allocation (measured: 30 objects) was retained by the
+  // menu-to-menu boundary forever instead of being released with the run. The
+  // reused objects are safe either way (enemyShot() writes every field it owns),
+  // so this is a memory/hygiene fix, not a correctness one.
+  bulletPool.length=0;particlePool.length=0;orbPool.length=0;ebulletPool.length=0;ghostPool.length=0;
+  // enemies=[] drops the entity list but spatialGrid still links the old objects
+  // through _gnext, so gridQuery()/nearestEnemy() would report enemies that are
+  // not in this run until the first update() rebuilds it — and update() is
+  // skipped entirely while an ad interstitial is up. Verified before the fix:
+  // checkGridIntegrity() reported entries>0 with alive=0 after newGame().
+  clearGrid();
   // Reset boss-skill pending pool and reroll counter for new run.
   pendingBossPool=[];lastOfferFromPool=[];rerollCount=0;
   // Clear any active form wipe.
@@ -7516,7 +7810,20 @@ function firePlasmaStorm(){
 const STREAK_NAMES=['','','DOUBLE KILL','TRIPLE KILL','QUADRA KILL','PENTA KILL','MEGA KILL','ULTRA KILL','GODLIKE'];
 const STREAK_COLORS=['','','#1fb6c9','#16c98a','#ffd000','#ff7b00','#ff2b2b','#ff00ff','#fff'];
 function showStreak(){const idx=Math.min(streakCount,8);if(idx<3)return;const name=STREAK_NAMES[idx]||'GODLIKE',col=STREAK_COLORS[idx]||'#fff';const el=__npStreakEl;if(el){el.textContent=name;el.style.color=col;el.style.fontSize=(28+idx*9)+'px';el.style.textShadow=`0 0 ${8+idx*5}px ${col},0 0 ${20+idx*8}px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}SFX.streak(idx-2);shake(3+idx*2);if(idx>=8){burst(player.x,player.y,'#ff00ff',60,14,80);ring(player.x,player.y,'#ff00ff',10,400,35);streakCount=0;streakTimer=0;}}
-function showBanner(txt,col){const el=__npBannerEl;if(el){el.textContent=txt;el.style.color=col;el.style.textShadow=`0 0 12px ${col},0 0 28px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}SFX.banner();shake(6);}
+// showBanner() used to paint its argument verbatim, so unlike floatText() it
+// bypassed the Vietnamese table entirely: 11 hardcoded banners ('MINI-BOSS
+// APPEARED!', 'NANO REVIVE!', the combo reward trio, …) rendered in English in a
+// vi session. Call sites that already pass TT(x) are unaffected because VI_TEXT
+// is keyed on English source strings, so a second lookup is a miss.
+function showBanner(txt,col){
+  txt=trBannerText(txt);
+  const el=__npBannerEl;
+  if(el){el.textContent=txt;el.style.color=col;el.style.textShadow=`0 0 12px ${col},0 0 28px ${col}`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+  // The animated banner is not exposed to assistive tech; mirror it into the
+  // polite live region so a non-visual player still hears wave/boss/revive cues.
+  try{if(typeof announceGameplay==='function')announceGameplay(txt);}catch(_){}
+  SFX.banner();shake(6);
+}
 function addStreak(){streakCount++;streakTimer=1200;aceWindow=500;aceKills++;if(aceKills>10){showBanner('A C E  ·  S W E E P','#ff2b2b');aceKills=0;burst(player.x,player.y,'#ff2b2b',40,10,60);}showStreak();}
 
 function dim(s){return Math.pow(0.72,s);}
@@ -8010,6 +8317,10 @@ function startUFOEvacuation(){
   if(!player)return; // defensive: player must exist
   bossActive=false;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
   enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;enemyListVersion++;releaseBullets(bullets);bullets.length=0;releaseEBullets(ebullets);ebullets.length=0;
+  // update() returns early for the whole evacuation, so the normal end-of-frame
+  // rebuild never runs: without this the grid keeps every cleared enemy alive to
+  // queries until the next non-UFO frame.
+  clearGrid();
   if(bossLasers)bossLasers.length=0; // clear boss lasers so they don't persist during evacuation
   player.iframe=9999;player.speed=0;
   window.__advUFOState={x:player.x,y:player.y-600,t:0,phase:'approaching'};
@@ -12694,6 +13005,13 @@ try {
       // The exact gameplay-text translator floatText uses — lets i18n tests
       // assert a translated string without digging floaters out of the render.
       trForTest(s){return typeof trGameplayText==='function'?trGameplayText(s):s;},
+      // Banner translation + live-region announcement, so the i18n/accessibility
+      // regressions assert the rendered DOM instead of re-implementing the lookup.
+      bannerTextForTest(txt){if(typeof showBanner!=='function')return null;showBanner(txt,'#ffffff');const el=document.getElementById('banner');return el?el.textContent:null;},
+      announceTextForTest(){const el=document.getElementById('npAnnouncer');return el?el.textContent:null;},
+      questLabelForTest(id){return typeof __npQuestLabel==='function'?__npQuestLabel({id,title:id}):null;},
+      streakStripForTest(){const el=document.getElementById('dailyContractStreakStrip');if(!el)return null;return Array.from(el.children).map(c=>({date:c.dataset.date,done:c.classList.contains('done'),today:c.classList.contains('today'),label:c.getAttribute('aria-label')}));},
+      poolClearProbe(){return typeof window.__npPoolSizes==='function'?window.__npPoolSizes():null;},
       // Re-render the reroll cost label and read it back (i18n regression for
       // the raw 'GOLD' that used to leak into the vi UI).
       rerollCostLabelForTest(){if(typeof updRerollBtn==='function')updRerollBtn();const el=document.getElementById('rerollCost');return el?el.textContent:'';},
@@ -12702,7 +13020,11 @@ try {
       // production controls or relying on a simulated enemy kill.
       tickCombo(dt){if(typeof tickCombo==='function')tickCombo(dt);},
       setComboState(count,timer){if(!Number.isFinite(count)||!Number.isFinite(timer))return false;comboState.count=Math.max(0,Math.floor(count));comboState.timer=Math.max(0,timer);return true;},
-      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};if(questSystem.side.length)questSystem.side[0]=q;else questSystem.side.push(q);updateQuestUI();return true;},
+      // The second side slot is pinned to a non-combo quest: QUEST_POOL can roll
+      // 'combo_reach' for it, and then the test cannot tell its probe card apart
+      // from an unrelated identically-titled card. That collision made the combo
+      // regression intermittently fail on roughly one run in five.
+      setComboQuestProbe(total){if(!questSystem||!Array.isArray(questSystem.side)||!Number.isSafeInteger(total)||total<2)return false;const q={id:'combo_reach',type:'combo',target:'reach',title:'COMBO CHAIN',total,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};const filler={id:'pickup_mat',type:'pickup',target:'material',title:'MATERIAL SCAVENGER',total:999,progress:0,completed:false,main:false,reward:{xp:0,mats:{}}};questSystem.side=[q,filler];updateQuestUI();return true;},
       getPlayer(){return player;},
       // Controlled input for HUD regression tests; no gameplay code uses this.
       setKillCountForTest(kills){if(!stats||!Number.isSafeInteger(kills)||kills<0)return false;stats.kills=kills;return true;},
@@ -12863,6 +13185,17 @@ try {
       poolAliasing(){return typeof window.__npPoolAliasing==='function'?window.__npPoolAliasing():null;},
       poolOverlap(){return typeof window.__npPoolLiveOverlap==='function'?window.__npPoolLiveOverlap():null;},
       poolSizes(){return typeof window.__npPoolSizes==='function'?window.__npPoolSizes():null;},
+      // XP-orb producer for pool-release regressions: the only in-game orb source
+      // is a kill, which makes a deterministic "live orbs at save time" fixture
+      // otherwise depend on the spawn/drop RNG.
+      // Quest-event driver: a kill burst has to be reproducible without spawning
+      // and killing real enemies, which would tie the assertion to the spawn RNG.
+      trackQuestEventForTest(type,payload){if(typeof trackQuestEvent!=='function')return false;trackQuestEvent(type,payload);return true;},
+      // Daily-contract state probes for the streak-history regression.
+      dailyContractId(){return dailyContract&&dailyContract.contract?dailyContract.contract.id:null;},
+      reloadDailyContract(){dailyContract=__npReadDailyContract();return dailyContract?{date:dailyContract.date,id:dailyContract.contract.id,progress:dailyContract.progress,complete:dailyContract.complete,days:dailyContract.completedDates.length}:null;},
+      renderDailyContract(){if(typeof renderDailyContract==='function')renderDailyContract();return true;},
+      spawnOrbForTest(x,y,val){if(typeof getOrb!=='function'||!Array.isArray(orbs))return null;const o=getOrb();o.x=x;o.y=y;o.val=Number(val)||1;orbs.push(o);return o;},
       poolStats(){return typeof window.__npPoolStats==='function'?window.__npPoolStats():null;},
       poolStatsReset(){return typeof window.__npPoolStatsReset==='function'?window.__npPoolStatsReset():null;},
       checkQuestComplete(q){if(typeof checkQuestComplete==='function')checkQuestComplete(q);},

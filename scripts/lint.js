@@ -240,6 +240,51 @@ function checkWorkflowYamlAndDeployGate() {
   }
   return problems;
 }
+// ---------------------------------------------------------------------------
+// Localized accessible-name guard.
+//
+// Static markup carries data-aria-key instead of a hard-coded English aria-label.
+// A key that is missing from either LANG table silently falls back to English via
+// L(), so the Vietnamese UI degrades invisibly and no runtime test notices. This
+// check makes that class of regression a lint failure.
+// ---------------------------------------------------------------------------
+function checkLocalizedAriaLabels() {
+  const problems = [];
+  const langBlock = html.match(/const LANG=\{([\s\S]*?)\n\};/);
+  if (!langBlock) return ['LANG table missing from index.html'];
+  const enBlock = langBlock[1].match(/en:\{([\s\S]*?)\n  \},/);
+  const viBlock = langBlock[1].match(/vi:\{([\s\S]*?)\n  \}/);
+  if (!enBlock || !viBlock) return ['LANG.en or LANG.vi block not found in index.html'];
+  const keysOf = (body) => new Set([...body.matchAll(/([A-Za-z_][\w]*)\s*:/g)].map((m) => m[1]));
+  const enKeys = keysOf(enBlock[1]);
+  const viKeys = keysOf(viBlock[1]);
+  const tagged = [...html.matchAll(/data-aria-key=["']([^"']+)["']/g)].map((m) => m[1]);
+  if (tagged.length === 0) return ['no data-aria-key attributes in the markup'];
+  const unknown = [...new Set(tagged)].filter((k) => !enKeys.has(k) || !viKeys.has(k));
+  if (unknown.length) problems.push(`data-aria-key(s) missing from a LANG table: ${unknown.join(', ')}`);
+  // A static aria-label with no data-aria-key is an unlocalizable string: it is
+  // rendered to a Vietnamese screen-reader user in English forever.
+  const untagged = [...html.matchAll(/aria-label=["']([^"']+)["'](?![^>]*data-aria-key)/g)]
+    .map((m) => m[1])
+    // Labels written by JS at runtime carry no static data-aria-key by design.
+    .filter((label) => !/^\$\{|aria:/i.test(label));
+  const markupUntagged = untagged.filter((label) => {
+    // Keep only labels that appear on an element in the static document, not
+    // inside the game script (where JS assigns them per locale).
+    const at = html.indexOf(`aria-label="${label}"`);
+    if (at < 0) return false;
+    const scriptStart = html.indexOf('<script>(() => {');
+    return at < scriptStart;
+  });
+  if (markupUntagged.length) {
+    problems.push(`static aria-label without data-aria-key: ${[...new Set(markupUntagged)].join(' | ')}`);
+  }
+  return problems;
+}
+const ARIA_PROBLEMS = checkLocalizedAriaLabels();
+if (ARIA_PROBLEMS.length) ARIA_PROBLEMS.forEach(fail);
+else ok('every static accessible name is localized through a LANG key');
+
 const DEPLOY_PROBLEMS = checkWorkflowYamlAndDeployGate();
 const UNIT_TESTS = countUnitTests();
 const SMOKE_CHECKS = countSmokeChecks();

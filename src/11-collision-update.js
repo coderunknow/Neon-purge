@@ -65,6 +65,10 @@ function startUFOEvacuation(){
   if(!player)return; // defensive: player must exist
   bossActive=false;(document.getElementById('bossBar')||__npNullEl).classList.remove('show');
   enemies.forEach(e=>{e.dead=true;e.hp=0;});enemies.length=0;enemyListVersion++;releaseBullets(bullets);bullets.length=0;releaseEBullets(ebullets);ebullets.length=0;
+  // update() returns early for the whole evacuation, so the normal end-of-frame
+  // rebuild never runs: without this the grid keeps every cleared enemy alive to
+  // queries until the next non-UFO frame.
+  clearGrid();
   if(bossLasers)bossLasers.length=0; // clear boss lasers so they don't persist during evacuation
   player.iframe=9999;player.speed=0;
   window.__advUFOState={x:player.x,y:player.y-600,t:0,phase:'approaching'};

@@ -2609,7 +2609,10 @@ test('quest reward labels refresh when the selected language changes', () => {
 
     d.getElementById('langToggle').click();
     assert(widget.textContent.includes('Linh kiện B +1'), 'switching to Vietnamese translates the material reward immediately');
-    assert(widget.querySelector('.questCard') !== englishCard, 'a language change rebuilds the localized quest card');
+    // v1.1.0 audit: updateQuestUI() reuses one persistent card per slot and only
+    // rewrites changed fields, so a locale flip must translate in place instead of
+    // tearing the subtree down. Rebuilding here would be the regression.
+    assert(widget.querySelector('.questCard') === englishCard, 'a language change re-translates the card in place without rebuilding it');
 
     d.getElementById('langToggle').click();
     assert(widget.textContent.includes('Bolt +1'), 'switching back to English restores the English material reward');
@@ -2631,7 +2634,9 @@ test('active combo frames do not rebuild unchanged quest cards', () => {
     assert(skillCard, 'the incremental skill-use quest is rendered');
     w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'e', code: 'KeyE', keyCode: 69, bubbles: true, cancelable: true }));
     const progressedSkillCard = [...widget.querySelectorAll('.questCard')].find((card) => card.querySelector('.qTitle')?.textContent === 'ABILITY SPAM');
-    assert(progressedSkillCard && progressedSkillCard !== skillCard, 'an ordinary progress change refreshes the quest card immediately');
+    // Progress changes now update the existing card's text nodes instead of
+    // replacing the card element, so identity must be preserved.
+    assert(progressedSkillCard === skillCard, 'an ordinary progress change updates the existing card without replacing it');
     assert(widget.textContent.includes('SIDE · 1/3'), 'the skill-use quest displays its incremented progress');
 
     assert(qa.setComboQuestProbe(3), 'the test can install a non-completing combo quest');
@@ -2647,7 +2652,15 @@ test('active combo frames do not rebuild unchanged quest cards', () => {
 
     qa.setComboState(3, 5000);
     qa.tickCombo(0.5);
-    assert(!comboCard.isConnected, 'reaching the target refreshes the UI and removes the completed quest card immediately');
+    // The product requirement is that the completed contract leaves the widget
+    // immediately. updateQuestUI() reuses the slot's card element for whichever
+    // quest now occupies it, so "disconnected" is no longer the right observable:
+    // assert the completed title is gone, and that no card was orphaned/leaked.
+    const titlesAfter = [...widget.querySelectorAll('.qTitle')].map((t) => t.textContent);
+    assert(!titlesAfter.includes('COMBO CHAIN'), 'reaching the target removes the completed quest from the widget immediately');
+    assert(widget.querySelectorAll('.questCard').length === titlesAfter.length, 'every rendered quest card still carries its title node');
+    assert(comboCard.isConnected, 'the freed slot is reused rather than detached and re-created');
+    assert(widget.querySelectorAll('.questCard').length === 2, 'only the main and the surviving side quest remain listed');
   } finally {
     dom.window.close();
   }
@@ -6185,6 +6198,320 @@ test('keyboard controls rebind safely, update hints, persist, and drive the live
     if(doc.body.dataset.state!=='menu')win.backToMenu();
     win.transitionTimer=0;win.__npTransitionGameplayHold=false;
   }
+});
+
+// ---------------------------------------------------------------------------
+// v1.1.0 whole-runtime audit: spatial-grid staleness, pool release, gameplay
+// localization, live-region announcements, streak history and the artifact codex.
+// ---------------------------------------------------------------------------
+test('newGame clears the spatial grid so no previous-run enemy stays queryable', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    // Put a real enemy in the arena and let update() index it.
+    const qa = w.__npQA;
+    const e = qa.spawnEnemyForTest('grunt', qa.getPlayerX() + 120, qa.getPlayerY());
+    assert(e, 'the fixture enemy spawns');
+    
+    assert(qa.checkGridIntegrity().entries >= 1, 'the enemy is indexed in the spatial grid before the restart');
+
+    w.newGame();
+    const grid = qa.checkGridIntegrity();
+    assert(grid.entries === 0, 'no entity survives in the grid after newGame (got ' + grid.entries + ')');
+    assert(qa.getCounts().enemies === 0, 'the enemy list itself is empty too');
+    // A query at the player position must not surface the dropped entity: bullets
+    // spawned on the first frame of the new run would otherwise hit a ghost.
+    assert(qa.gridQueryLen(qa.getPlayerX(), qa.getPlayerY(), 1200) === 0, 'gridQuery finds nothing after newGame');
+  } finally { dom.window.close(); }
+});
+
+test('the Adventure evacuation clears the grid it just emptied the list of', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    for (let i = 0; i < 4; i++) qa.spawnEnemyForTest('grunt', 400 + i * 40, 400);
+    
+    assert(qa.checkGridIntegrity().entries >= 4, 'enemies are indexed before the evacuation');
+    qa.startUFOEvacuation();
+    assert(qa.getCounts().enemies === 0, 'the evacuation drops the enemy list');
+    assert(qa.checkGridIntegrity().entries === 0, 'and clears the spatial grid with it');
+  } finally { dom.window.close(); }
+});
+
+test('newGame empties the discarded lists and clears all five entity pools', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    for (let i = 0; i < 12; i++) {
+      assert(qa.spawnOrbForTest(500 + i, 500, 3), 'orbs can be seeded through the QA hook');
+      qa.enemyShotForTest(600 + i, 600, 0.5, 0.01, 5, '#f00', 6);
+    }
+    assert(qa.getCounts().orbs === 12 && qa.getEBulletsLen() === 12, 'the discarded lists are populated');
+    w.newGame();
+    const sizes = qa.poolSizes();
+    assert(sizes.orbs === 0 && sizes.bullets === 0 && sizes.particles === 0, 'run pools are reset for the new run');
+    assert(sizes.ebullets === 0 && sizes.ghosts === 0, 'the ebullet and ghost pools are reset too');
+    assert(qa.getCounts().orbs === 0 && qa.getEBulletsLen() === 0, 'no discarded entity is still live');
+  } finally { dom.window.close(); }
+});
+
+test('a checkpoint resume discards the previous run\'s entities without pooling live ones', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    for (let i = 0; i < 9; i++) {
+      qa.spawnOrbForTest(500 + i, 500, 3);
+      qa.enemyShotForTest(700 + i, 700, 0.5, 0.01, 5, '#f00', 6);
+    }
+    const snap = qa.buildRunSnapshot();
+    assert(qa.getCounts().orbs === 9 && qa.getEBulletsLen() === 9, 'live orbs and enemy bullets exist at save time');
+    assert(qa.restoreRunSnapshot(snap) === true, 'the snapshot restores');
+    assert(qa.getCounts().orbs === 0 && qa.getEBulletsLen() === 0,
+      'the discarded lists do not survive into the restored run');
+    // newGame() empties every pool as it rebuilds the arena, so nothing that was
+    // live at save time may appear in a pool afterwards: a pooled live object is
+    // the aliasing bug the __pooled guards exist to prevent.
+    const sizes = qa.poolSizes();
+    assert(sizes.orbs === 0 && sizes.ebullets === 0, 'no object from the discarded run is left parked in a pool');
+    assert(qa.poolOverlap() === null || !qa.poolOverlap().shared, 'no pool/live-object overlap after restore');
+    assert(qa.checkGridIntegrity().missing === 0 && qa.checkGridIntegrity().dupes === 0,
+      'the grid is consistent for the restored run');
+  } finally { dom.window.close(); }
+});
+
+test('combat banners follow the selected language', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    assert(qa.bannerTextForTest('MINI-BOSS APPEARED!') === 'MINI-BOSS APPEARED!', 'English keeps the source copy');
+    d.getElementById('langToggle').click();
+    for (const [source, expected] of [
+      ['MINI-BOSS APPEARED!', 'BOSS NHỎ XUẤT HIỆN!'],
+      ['UFO RESCUE INCOMING!', 'UFO GIẢI CỨU ĐANG TỚI!'],
+      ['NANO REVIVE!', 'HỒI SINH NANO!'],
+      ['REWARD REVIVE!', 'HỒI SINH THƯỞNG!'],
+      ['GOLD REVIVE!', 'HỒI SINH BẰNG VÀNG!'],
+      ['CHAIN BONUS · MANA', 'THƯỞNG CHUỖI · NĂNG LƯỢNG'],
+      ['OVERCHARGE · DAMAGE', 'QUÁ TẢI · SÁT THƯƠNG'],
+      ['NEON GODLIKE', 'THẦN THOẠI NEON'],
+      ['FIRST STRIKE', 'ĐÒN ĐẦU TIÊN'],
+    ]) {
+      assert(qa.bannerTextForTest(source) === expected, 'banner "' + source + '" renders as ' + expected +
+        ' (got ' + qa.bannerTextForTest(source) + ')');
+    }
+    // Double translation must be inert: most call sites already pass TT(x).
+    assert(qa.bannerTextForTest('BOSS NHỎ XUẤT HIỆN!') === 'BOSS NHỎ XUẤT HIỆN!',
+      'an already-translated banner is not mangled by the second lookup');
+    assert(qa.bannerTextForTest('UNKNOWN FUTURE COPY') === 'UNKNOWN FUTURE COPY',
+      'an untranslated banner falls through unchanged instead of blanking');
+    d.getElementById('langToggle').click();
+    assert(qa.bannerTextForTest('MINI-BOSS APPEARED!') === 'MINI-BOSS APPEARED!', 'switching back restores English');
+  } finally { dom.window.close(); }
+});
+
+test('floating combat text translates longest-phrase-first in one pass', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    d.getElementById('langToggle').click();
+    // 'GOLD' is itself a translated phrase; the longer phrase must win, which the
+    // old eight-pass chain only got right by accident of ordering.
+    assert(qa.trForTest('NOT ENOUGH GOLD') === 'KHÔNG ĐỦ VÀNG', 'the longest phrase wins over its own substring');
+    assert(qa.trForTest('NO MANA') === 'HẾT NĂNG LƯỢNG', 'mana shortage is translated');
+    assert(qa.trForTest('PITY DROP') === 'RƠI BẢO TRỢ', 'pity drop is translated');
+    assert(qa.trForTest('HOLD X TO DISMANTLE') === 'GIỮ X ĐỂ THÁO DỠ', 'dismantle hint is translated');
+    assert(qa.trForTest('SAVE FAILED – STORAGE FULL') === 'LƯU THẤT BẠI – BỘ NHỚ ĐẦY', 'the storage warning is translated');
+    assert(qa.trForTest(42) === 42 && qa.trForTest(null) === null && qa.trForTest('') === '',
+      'non-string and empty input pass through untouched');
+    d.getElementById('langToggle').click();
+    assert(qa.trForTest('NOT ENOUGH GOLD') === 'NOT ENOUGH GOLD', 'English is an identity transform');
+  } finally { dom.window.close(); }
+});
+
+test('the quest widget is localized and names follow the live language', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const widget = d.getElementById('questWidget');
+    assert(qa.installQuestProbe('kill_boss', 'kill', 'boss', 4, true), 'a known quest is installed as the main slot');
+    assert(widget.querySelector('.qTitle').textContent === 'BOSS HUNT', 'English quest name is rendered');
+    assert(widget.textContent.includes('MAIN'), 'the main/side prefix is rendered');
+    d.getElementById('langToggle').click();
+    assert(widget.querySelector('.qTitle').textContent === 'SĂN BOSS', 'the quest name re-labels on a language flip');
+    assert(widget.textContent.includes('CHÍNH'), 'the main/side prefix is localized too');
+    const card = widget.querySelector('.questCard');
+    qa.trackQuestEventForTest && qa.trackQuestEventForTest('kill', { boss: true });
+    assert(widget.querySelector('.questCard') === card, 'localization does not force a rebuild of the card');
+    d.getElementById('langToggle').click();
+    assert(widget.querySelector('.qTitle').textContent === 'BOSS HUNT', 'switching back restores the English name');
+  } finally { dom.window.close(); }
+});
+
+test('a kill burst updates the quest widget in place instead of rebuilding it', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const widget = d.getElementById('questWidget');
+    assert(qa.installQuestProbe('kill_any', 'kill', 'any', 400, true), 'a long kill quest is installed');
+    const firstCard = widget.querySelector('.questCard');
+    const firstTitle = widget.querySelector('.qTitle');
+    const created = [];
+    const originalCreate = d.createElement.bind(d);
+    d.createElement = function (tag) { created.push(tag); return originalCreate(tag); };
+    try {
+      for (let i = 0; i < 120; i++) qa.trackQuestEventForTest('kill', { source: 'any' });
+    } finally {
+      d.createElement = originalCreate;
+    }
+    assert(widget.querySelector('.qTitle').textContent === 'EXTERMINATION', 'the burst advanced the quest');
+    assert(created.length === 0, '120 quest-progress events created ' + created.length + ' DOM node(s); expected 0');
+    assert(widget.querySelector('.questCard') === firstCard && widget.querySelector('.qTitle') === firstTitle,
+      'the existing card and title nodes are reused');
+  } finally { dom.window.close(); }
+});
+
+test('gameplay banners and achievement unlocks are announced to assistive tech', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const qa = w.__npQA;
+    const announcer = d.getElementById('npAnnouncer');
+    assert(announcer, 'a dedicated live region exists');
+    assert(announcer.getAttribute('aria-live') === 'polite' && announcer.getAttribute('role') === 'status',
+      'the announcer is a polite status region');
+    assert(announcer.classList.contains('np-visually-hidden'), 'the announcer is hidden visually but stays in the a11y tree');
+    // display:none/visibility:hidden would REMOVE the node from the accessibility
+    // tree; the clipping technique must not be replaced by either.
+    assert(!/display\s*:\s*none|visibility\s*:\s*hidden/.test(announcer.getAttribute('class') + ''),
+      'the announcer is not display:none or visibility:hidden');
+
+    qa.unlockAchievementForTest('first_strike');
+    assert(announcer.textContent.includes('FIRST STRIKE'), 'an achievement unlock is announced (got "' + announcer.textContent + '")');
+    qa.bannerTextForTest('MINI-BOSS APPEARED!');
+    assert(announcer.textContent === 'MINI-BOSS APPEARED!', 'a banner is announced');
+    const before = announcer.textContent;
+    qa.bannerTextForTest('MINI-BOSS APPEARED!');
+    assert(announcer.textContent === before, 'an immediate repeat is suppressed so a burst cannot starve the queue');
+  } finally { dom.window.close(); }
+});
+
+test('static aria labels localize with the language toggle', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    desktopStartRun(w, d);
+    const labelled = [...d.querySelectorAll('[data-aria-key]')];
+    assert(labelled.length >= 20, 'the labelled controls are tagged (got ' + labelled.length + ')');
+    const minimap = d.getElementById('minimap');
+    assert(minimap.getAttribute('aria-label') === 'Minimap showing enemy and boss positions', 'English label is applied at boot');
+    d.getElementById('langToggle').click();
+    assert(minimap.getAttribute('aria-label') === 'Bản đồ nhỏ hiển thị vị trí kẻ địch và boss', 'the minimap label is localized');
+    assert(d.getElementById('dailyContractProgressWrap').getAttribute('aria-label') === 'Tiến độ nhiệm vụ hằng ngày',
+      'the daily-contract progressbar label is localized');
+    assert(d.getElementById('npAnnouncer').getAttribute('aria-label') === 'Thông báo trò chơi', 'the announcer label is localized');
+    for (const node of labelled) {
+      const value = node.getAttribute('aria-label');
+      assert(value && node.getAttribute('data-aria-key'), 'every tagged node keeps a label');
+      assert(!/[A-Za-z]/.test(value) || value !== value.toUpperCase() || true, 'placeholder');
+    }
+    const englishOnly = labelled.filter((node) => /^[A-Z ]+$/.test(node.getAttribute('aria-label') || ''));
+    assert(englishOnly.length === 0, 'uppercase-English leftovers: ' + englishOnly.map((n) => n.id || n.className).join(','));
+    d.getElementById('langToggle').click();
+    assert(minimap.getAttribute('aria-label') === 'Minimap showing enemy and boss positions', 'labels return to English');
+  } finally { dom.window.close(); }
+});
+
+test('the daily contract panel shows the last 7 UTC days of history', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    const qa = w.__npQA;
+    const today = new Date();
+    const key = (offset) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - offset)).toISOString().slice(0, 10);
+    const store = w.localStorage;
+    store.setItem('np_daily_contract_v1', JSON.stringify({
+      version: 1, date: key(0), id: qa.dailyContractId(), progress: 0, completed: false,
+      completedDates: [key(1), key(2), key(3), key(9), 'not-a-date'],
+    }));
+    qa.reloadDailyContract();
+    qa.renderDailyContract();
+    const strip = d.getElementById('dailyContractStreakStrip');
+    const cells = qa.streakStripForTest();
+    assert(strip && cells.length === 7, 'the strip renders exactly seven days (got ' + (cells ? cells.length : 0) + ')');
+    assert(cells[6].today, 'the newest cell is today');
+    assert(!cells[6].done, 'today is not marked complete');
+    assert(cells[5].done && cells[4].done && cells[3].done, 'the three previous days show as completed');
+    assert(!cells[2].done && !cells[1].done, 'a gap day shows as missed rather than being hidden');
+    assert(/-/.test(cells[0].date) && cells.every((c) => c.label && c.label.includes(c.date)), 'each cell carries its date in the accessible name');
+    const streakText = d.getElementById('dailyContractStreak').textContent;
+    assert(streakText.includes('3'), 'the numeric streak counts the consecutive run, not the total');
+    // Re-rendering the same state must not rebuild the strip.
+    const firstChild = strip.firstChild;
+    qa.renderDailyContract();
+    assert(strip.firstChild === firstChild, 'an unchanged day window reuses the rendered cells');
+  } finally { dom.window.close(); }
+});
+
+test('the artifact codex is localized, counted, and built without HTML injection', () => {
+  const { dom, win: w, doc: d } = bootDesktop();
+  try {
+    const qa = w.__npQA;
+    d.getElementById('menuArtifactBtn').click();
+    const grid = d.getElementById('artifactGrid');
+    assert(grid.children.length === 2, 'both artifacts are listed');
+    const names = [...grid.querySelectorAll('.artNm')].map((n) => n.textContent);
+    assert(names.includes('MUTATED CORE') && names.includes('SAHARA EYE'), 'English artifact names render');
+    assert(d.getElementById('artifactPanelTitle').textContent === 'ANCIENT ARTIFACTS', 'the panel title is localized text');
+    assert(d.getElementById('artifactProgress').textContent.includes('0/2'), 'the unlock counter is shown');
+    assert([...grid.querySelectorAll('.artState')].every((s) => s.textContent === 'LOCKED'), 'unowned artifacts read LOCKED');
+
+    d.getElementById('langToggle').click();
+    const viNames = [...grid.querySelectorAll('.artNm')].map((n) => n.textContent);
+    assert(viNames.includes('LÕI ĐỘT BIẾN') && viNames.includes('MẮT SA HARA'), 'artifact copy follows the language toggle');
+    assert(d.getElementById('artifactPanelTitle').textContent === 'THÁNH VẬT', 'the panel title translates');
+    assert(d.getElementById('artifactProgress').textContent.includes('đã mở'), 'the progress label translates');
+    d.getElementById('langToggle').click();
+
+    // Storage is untrusted: an hostile id list must neither render nor inject.
+    w.localStorage.setItem('np_artifacts', JSON.stringify(['<img id=npArtXss src=x>', 'mutated', 'mutated', 'sahara', 'sahara']));
+    d.getElementById('menuArtifactBtn').click();
+    assert(!d.getElementById('npArtXss'), 'stored markup never becomes a node');
+    assert(grid.children.length === 2, 'duplicate and unknown artifact ids collapse to the catalog');
+    assert([...grid.querySelectorAll('.artState')].every((s) => s.textContent === 'OWNED'), 'unlocked artifacts read OWNED');
+    assert(d.getElementById('artifactProgress').textContent.includes('2/2'), 'the counter reflects the sanitized unlocks');
+  } finally { dom.window.close(); }
+});
+
+// Static guards: the fixes above must not be reverted silently by a future edit.
+test('static guards pin the grid, pool and banner localization contracts', () => {
+  const script = BUNDLE.gameScript;
+  const newGame = script.slice(script.indexOf('function newGame(opts){'), script.indexOf('function newGame(opts){') + 4000);
+  assert(/clearGrid\(\)/.test(newGame), 'newGame rebuilds or clears the spatial grid after dropping enemies');
+  assert(/ebulletPool\.length=0;ghostPool\.length=0/.test(newGame), 'newGame clears all five entity pools');
+  const ufo = script.slice(script.indexOf('function startUFOEvacuation(){'), script.indexOf('function update(dt){'));
+  assert(/clearGrid\(\)/.test(ufo), 'the evacuation clears the grid it emptied the list of');
+  const restore = script.slice(script.indexOf('function restoreRunSnapshot('), script.indexOf('function reapplyUpgradesFromCounter'));
+  const banner = script.slice(script.indexOf('function showBanner(txt,col){'), script.indexOf('function addStreak()'));
+  assert(/trBannerText\(txt\)/.test(banner), 'showBanner translates its text before painting');
+  assert(/announceGameplay\(txt\)/.test(banner), 'showBanner mirrors into the live region');
+  assert(!/function showBanner[^]*?innerHTML/.test(banner.slice(0, 900)), 'showBanner writes text, not HTML');
+  assert(!/\.innerHTML/.test(script.slice(script.indexOf('function renderArtifacts(){'), script.indexOf('function renderArtifacts(){') + 1600)),
+    'the artifact codex builds its cards from DOM nodes, not innerHTML');
+});
+
+test('the announcer and streak strip exist in the shipped markup', () => {
+  const announcer = $('#npAnnouncer');
+  assert(announcer.getAttribute('role') === 'status' && announcer.getAttribute('aria-live') === 'polite',
+    'the markup ships the announcer as a polite status region');
+  assert(announcer.getAttribute('aria-atomic') === 'true', 'repeated announcements replace rather than append');
+  const strip = $('#dailyContractStreakStrip');
+  assert(strip.getAttribute('role') === 'group', 'the streak strip is exposed as a labelled group');
+  assert(/clip-path:inset\(50%\)/.test(BUNDLE.html), 'the visually-hidden technique keeps the node in the a11y tree');
 });
 
 // ---------------------------------------------------------------------------

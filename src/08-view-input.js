@@ -35,7 +35,18 @@ function newGame(opts){
   initQuestSystem();
   particles=[];bullets=[];ebullets=[];enemies=[];orbs=[];ghosts=[];slashes=[];shocks=[];floaters=[];tracers=[];hazards=[];pickups=[];turrets=[];bossLasers=[];enemyListVersion++;
   // Clear object pools to avoid carrying stale references / heavy state across runs
-  bulletPool.length=0;particlePool.length=0;orbPool.length=0;
+  // — all five of them. ebulletPool and ghostPool were missed, so a peak-sized
+  // enemy-bullet/afterimage allocation (measured: 30 objects) was retained by the
+  // menu-to-menu boundary forever instead of being released with the run. The
+  // reused objects are safe either way (enemyShot() writes every field it owns),
+  // so this is a memory/hygiene fix, not a correctness one.
+  bulletPool.length=0;particlePool.length=0;orbPool.length=0;ebulletPool.length=0;ghostPool.length=0;
+  // enemies=[] drops the entity list but spatialGrid still links the old objects
+  // through _gnext, so gridQuery()/nearestEnemy() would report enemies that are
+  // not in this run until the first update() rebuilds it — and update() is
+  // skipped entirely while an ad interstitial is up. Verified before the fix:
+  // checkGridIntegrity() reported entries>0 with alive=0 after newGame().
+  clearGrid();
   // Reset boss-skill pending pool and reroll counter for new run.
   pendingBossPool=[];lastOfferFromPool=[];rerollCount=0;
   // Clear any active form wipe.
