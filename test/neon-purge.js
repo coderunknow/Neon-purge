@@ -6661,6 +6661,17 @@ test('the streak strip renders tampered completion history safely', () => {
         label + ': sanitizer kept ' + (reloaded && reloaded.days) + ' dates, expected ' + expectedDays);
       const cells = w.__npQA.streakStripForTest();
       assert(cells && cells.length === 7, label + ': always renders seven cells');
+      // A missed cell shows its day of month. `% 10` used to render here, which turned
+      // the 10th, 20th and 30th into "0" and made 1/11/21 indistinguishable — a
+      // misleading history, not just an ugly one. The cell text is the contract.
+      const nodeText = [...d.querySelectorAll('#dailyContractStreakStrip .npStreakDay')]
+        .map((n) => n.textContent);
+      cells.forEach((cell, i) => {
+        const expectedDay = String(Number(cell.date.slice(8)));
+        assert(cell.done ? nodeText[i] === '\u2713' : nodeText[i] === expectedDay,
+          label + ': cell for ' + cell.date + ' shows "' + nodeText[i] + '", expected "'
+            + (cell.done ? 'check mark' : expectedDay) + '"');
+      });
       assert(cells.filter((c) => c.today).length === 1, label + ': exactly one cell is today');
       assert(cells.filter((c) => c.done).length === expectedDone,
         label + ': expected ' + expectedDone + ' completed cells, got ' + cells.filter((c) => c.done).length);

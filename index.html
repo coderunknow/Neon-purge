@@ -4332,7 +4332,10 @@ function renderDailyStreakStrip(){
     const cell=document.createElement('span');
     cell.className='npStreakDay'+(day.completed?' done':'')+(day.today?' today':'');
     cell.dataset.date=day.key;
-    cell.textContent=day.completed?'\u2713':String(day.dayOfMonths%10);
+    // dayOfMonths is getUTCDate(), already 1-31 with no leading zero, so it renders
+    // as-is. An earlier %10 here collapsed the 10th, 20th and 30th to "0" (and made
+    // 1/11/21 indistinguishable), which silently misrepresented the history.
+    cell.textContent=day.completed?'\u2713':String(day.dayOfMonths);
     cell.setAttribute('aria-label',day.key+' \u00b7 '+(day.completed?doneLabel:missedLabel)+(day.today?' \u00b7 '+todayLabel:''));
     strip.appendChild(cell);
   }
