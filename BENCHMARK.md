@@ -2329,3 +2329,41 @@ regression or an improvement. These are jsdom/Node logic-and-DOM proxies, not br
 FPS, paint, GPU, input-latency, device memory or battery measurements. The full-run
 DOM-churn count was unchanged at 2.033 ops/frame; the avoided setting-attribute writes
 are event-driven and not represented in this combat-frame metric.
+
+## Fresh whole-project audit — frozen pre-change baseline (`63886a4`, 2026-12-14 UTC)
+
+Before changing source, the immediately preceding valid run was a fresh 30-pair same-bundle
+A/A calibration at commit `63886a48be17edbce1312ac6ea3e377301427782`. The measured
+`index.html` bytes match that commit exactly (SHA-256
+`eb35edbc9e8b35443c23246e62dc1800e3ca2ffca69c92d368dcb82a985dd38a`). Raw report and
+paired analysis are `benchmarks/run-aa-63886a4-preaudit-20261214.json` and
+`benchmarks/run-aa-63886a4-preaudit-20261214-stats.json`. This is the current audit's
+frozen baseline; older sections above remain historical and are not substitutes.
+
+Configuration: 30 fresh-process paired repetitions; alternating AB/BA order; seed
+`20261214`; 300 menu frames, 600 combat frames, 15 lifecycle cycles; 16 ms step; 60
+warmup frames; Hard Classic; deterministic DOM-churn seed `20261210`. Environment:
+Node `v22.22.3`, Intel Xeon @ 2.60 GHz, 2 cores, 3.8 GB RAM, Linux `6.1.158+`.
+
+The descriptive best verified value is the minimum across the 30 baseline repetitions
+(lower is better); medians remain the primary robust summary. Preserve the raw JSON for
+verification and re-analysis.
+
+| Metric | Median | Best verified value |
+|---|---:|---:|
+| Boot (ms) | 550.113029 | 504.614988 |
+| Menu mean / median / p95 / p99 / max (ms) | 0.125249 / 0.117329 / 0.184312 / 0.281070 / 1.365719 | 0.107622 / 0.110774 / 0.154341 / 0.182510 / 0.246879 |
+| Combat mean / median / p95 / p99 / max (ms) | 0.252565 / 0.222434 / 0.438822 / 0.852858 / 9.102119 | 0.243153 / 0.213681 / 0.393022 / 0.689474 / 8.406187 |
+| Cycle mean / median / max (ms) | 15.356781 / 14.788684 / 20.171822 | 13.699693 / 13.555511 / 17.235993 |
+| Death mean / median / max (ms) | 0.128360 / 0.206172 / 0.704351 | 0.119899 / 0.201988 / 0.288219 |
+| Heap growth / heap used (MB) | 5.576088 / 61.502850 | −8.104034 / 55.645714 |
+| RSS (MB) | 148.712891 | 141.933594 |
+| Combat frames >16.67 ms | 0 | 0 |
+| Exact DOM operations/frame | 2.033333 | 2.033333 (deterministic) |
+
+The A/A control found no statistically detectable difference in any of its seven paired
+metrics (all 95% CIs included zero; all `p >= 0.0987`). It calibrates noise; it is not
+evidence of a code-change speedup. The A/B comparison for this audit must use the exact
+frozen baseline bytes and configuration above, retain every run, and report paired
+intervals and all seven metrics without selecting favorable outcomes. These Node/jsdom
+measurements do not represent browser FPS, paint, GPU cost, input latency, or battery use.

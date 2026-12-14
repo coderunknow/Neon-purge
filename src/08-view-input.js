@@ -157,9 +157,88 @@ const mobileInput={moveX:0,moveY:0,aimX:1,aimY:0,aimActive:false,fire:false};
 const comboState={count:0,timer:0,flash:0,display:0,shownBanners:new Set()};
 let waveDmgTaken=0;
 let currentHowtoMode='';
+let __npKeybindCaptureAction=null,__npKeyBindingStatusKey='';
 
-function refreshHowto(){const el=document.getElementById('howto');if(!el)return;
-  const next=mobileMode?L('HINT_MOBILE'):L('HINT_PC');if(next!==currentHowtoMode){el.innerHTML=next;currentHowtoMode=next;}}
+function __npKeyBindingLabel(id){
+  const action=__npKeyBindingActions.find(item=>item.id===id),code=action&&keyBindings[action.id];
+  if(code==='Space')return'SPACE';
+  if(code==='ArrowUp')return'↑';if(code==='ArrowDown')return'↓';if(code==='ArrowLeft')return'←';if(code==='ArrowRight')return'→';
+  if(code&&code.startsWith('Key'))return code.slice(3);
+  if(code&&code.startsWith('Digit'))return code.slice(5);
+  return'';
+}
+function __npFormatKeyHintHtml(html){
+  if(typeof html!=='string')return'';
+  const label=id=>__npKeyBindingLabel(id);
+  const move=['moveUp','moveLeft','moveDown','moveRight'].map(label).join('/');
+  const weapons=['weaponToggle','weapon1','weapon2','weapon3','weapon4'].map(label).join('/');
+  const skills=['skill1','skill2','skill3','skill4','skill5'].map(label).join('/');
+  const replace=(text,value)=>{html=html.split('<b>'+text+'</b>').join('<b>'+value+'</b>');};
+  replace('WASD/Arrows',move+'/Arrows');replace('WASD/Mũi tên',move+'/Mũi tên');replace('WASD',move);replace('SPACE',label('dash'));
+  replace('Q/1-4',weapons);replace('Q/1/2/3/4',weapons);replace('E/R/F/G/T',skills);
+  for(const [id,old] of [['autoFire','O'],['autoTarget','V'],['skill1','E'],['skill2','R'],['skill3','F'],['skill4','G'],['skill5','T'],['shop','B'],['craft','K']])replace(old,label(id));
+  for(const [id,name] of [['skill1','TIME FRACTURE'],['skill2','NOVA BURST'],['skill3','PHANTOM RUSH'],['skill4','ORBITAL SHIELD'],['skill5','PLASMA STORM']]){
+    html=html.replace(new RegExp('<b>[^<]* · '+name+'</b>','g'),'<b>'+label(id)+' · '+name+'</b>');
+  }
+  html=html.replace(/<b>[^<]* · SHOP<\/b>/g,'<b>'+label('shop')+' · SHOP</b>');
+  html=html.replace(/<b>[^<]* · CRAFT<\/b>/g,'<b>'+label('craft')+' · CRAFT</b>');
+  return html;
+}
+function __npBuildKeyHints(){
+  const key=id=>'<b>'+__npKeyBindingLabel(id)+'</b>',move=['moveUp','moveLeft','moveDown','moveRight'].map(__npKeyBindingLabel).join('/');
+  const weapons=['weaponToggle','weapon1','weapon2','weapon3','weapon4'].map(__npKeyBindingLabel).join('/');
+  const skills=['skill1','skill2','skill3','skill4','skill5'].map(__npKeyBindingLabel);
+  if(currentLang==='vi')return'<span class="hint">'+key('moveUp')+'/'+key('moveLeft')+'/'+key('moveDown')+'/'+key('moveRight')+' Di chuyển</span><span class="hint"><b>LMB</b> Bắn</span><span class="hint"><b>'+__npKeyBindingLabel('dash')+'</b> Dash</span><span class="hint"><b>'+weapons+'</b> Vũ khí</span><span class="hint sk"><b>'+skills[0]+'</b> Time Fracture</span><span class="hint sk"><b>'+skills[1]+'</b> Nova Burst</span><span class="hint sk"><b>'+skills[2]+'</b> Phantom Rush</span><span class="hint sk"><b>'+skills[3]+'</b> Orbital Shield</span><span class="hint sk"><b>'+skills[4]+'</b> Plasma Storm</span><span class="hint"><b>'+__npKeyBindingLabel('shop')+'</b> Shop</span><span class="hint"><b>'+__npKeyBindingLabel('craft')+'</b> Chế tạo</span><span class="hint"><b>TAB</b> Chỉ số</span><span class="hint"><b>ESC</b> Tạm dừng</span>';
+  return'<span class="hint"><b>'+move+'</b> Move</span><span class="hint"><b>LMB</b> Attack</span><span class="hint"><b>'+__npKeyBindingLabel('dash')+'</b> Dash</span><span class="hint"><b>'+weapons+'</b> Weapon</span><span class="hint sk"><b>'+skills[0]+'</b> Time Fracture</span><span class="hint sk"><b>'+skills[1]+'</b> Nova Burst</span><span class="hint sk"><b>'+skills[2]+'</b> Phantom Rush</span><span class="hint sk"><b>'+skills[3]+'</b> Orbital Shield</span><span class="hint sk"><b>'+skills[4]+'</b> Plasma Storm</span><span class="hint"><b>'+__npKeyBindingLabel('shop')+'</b> Shop</span><span class="hint"><b>'+__npKeyBindingLabel('craft')+'</b> Craft</span><span class="hint"><b>TAB</b> Stats</span><span class="hint"><b>ESC</b> Pause</span>';
+}
+function refreshKeyHints(){
+  const howto=document.getElementById('howto');
+  if(howto){const next=mobileMode?L('HINT_MOBILE'):__npFormatKeyHintHtml(L('HINT_PC'));if(howto.innerHTML!==next)howto.innerHTML=next;currentHowtoMode=next;}
+  const hints=document.getElementById('hints'),hintHtml=__npBuildKeyHints();if(hints&&hints.innerHTML!==hintHtml)hints.innerHTML=hintHtml;
+  const skillInfo=document.getElementById('skillInfo');if(skillInfo&&skillInfo.innerHTML){const next=__npFormatKeyHintHtml(skillInfo.innerHTML);if(skillInfo.innerHTML!==next)skillInfo.innerHTML=next;}
+  for(let i=0;i<5;i++){
+    const el=document.getElementById('sk'+i);if(!el)continue;
+    const id='skill'+(i+1),label=__npKeyBindingLabel(id),skillName=['TIME FRACTURE','NOVA BURST','PHANTOM RUSH','ORBITAL SHIELD','PLASMA STORM'][i],title=skillName+' ('+label+')',aria=L('CONTROL_SKILL_'+(i+1))+' ('+label+')';
+    const kb=el.querySelector('.kb');if(kb&&kb.textContent!==label)kb.textContent=label;
+    if(el.title!==title)el.title=title;if(el.getAttribute('aria-label')!==aria)el.setAttribute('aria-label',aria);
+  }
+  const slots=[['slotGun','weapon1','GUN'],['slotSword','weapon2','SWORD'],['slotRocket','weapon3','ROCKET LAUNCHER'],['slotRail','weapon4','RAILGUN']];
+  for(const [id,bind,name] of slots){const el=document.getElementById(id);if(!el)continue;const key=__npKeyBindingLabel(bind),k=el.querySelector('.k'),aria='Equip '+name+' (slot '+key+')';if(k&&k.textContent!==key)k.textContent=key;if(el.getAttribute('aria-label')!==aria)el.setAttribute('aria-label',aria);}
+  const tut=document.getElementById('tutorialPanel');if(tut&&tut.classList.contains('show')&&typeof renderTutorialPanel==='function')renderTutorialPanel();
+}
+function refreshHowto(){refreshKeyHints();}
+function refreshKeyBindingsUI(){
+  const list=document.getElementById('keyBindingList');if(!list)return;
+  const panel=document.getElementById('keyBindingsPanel'),toggle=document.getElementById('controlsToggle');
+  // Keep the settings menu light at boot: the 19 binding rows are only needed
+  // after the user opens the disclosure. Labels and disclosure state below are
+  // still synchronized while closed; opening it builds the rows once.
+  if(list.dataset.built!=='1'&&(!panel||!panel.hidden)){
+    const fragment=document.createDocumentFragment();
+    for(const action of __npKeyBindingActions){
+      const row=document.createElement('div');row.className='keyBindingRow';row.dataset.bindingRow=action.id;
+      const label=document.createElement('span');label.className='keyBindingLabel';label.textContent=L(action.label);
+      const button=document.createElement('button');button.type='button';button.className='togBtn keyBindingButton';button.dataset.bindAction=action.id;
+      row.appendChild(label);row.appendChild(button);fragment.appendChild(row);
+    }
+    list.replaceChildren(fragment);list.dataset.built='1';
+  }
+  if(list.dataset.built==='1')for(const action of __npKeyBindingActions){
+    const row=list.querySelector('[data-binding-row="'+action.id+'"]'),button=row&&row.querySelector('button'),label=row&&row.querySelector('.keyBindingLabel');if(!button)continue;
+    if(label&&label.textContent!==L(action.label))label.textContent=L(action.label);
+    const capturing=__npKeybindCaptureAction===action.id,key=capturing?L('PRESS_A_KEY'):__npKeyBindingLabel(action.id);
+    const accessible=L(action.label)+': '+key;
+    if(button.textContent!==key)button.textContent=key;
+    if(button.getAttribute('aria-label')!==accessible)button.setAttribute('aria-label',accessible);
+    __npSetPressedState(button,capturing);row.classList.toggle('capturing',capturing);
+  }
+  const title=document.getElementById('keyBindingTitle');if(title)title.textContent=L('KEYBOARD_CONTROLS');
+  const help=document.getElementById('keyBindingHelp');if(help)help.textContent=L('KEY_BINDING_HELP');
+  const fixed=document.getElementById('fixedControlsHint');if(fixed)fixed.textContent=L('FIXED_KEYS');
+  const reset=document.getElementById('resetKeyBindingsBtn');if(reset)reset.textContent=L('RESTORE_DEFAULTS');
+  const status=document.getElementById('keyBindingStatus');if(status)status.textContent=__npKeyBindingStatusKey?L(__npKeyBindingStatusKey):'';
+  if(toggle){toggle.textContent=L('EDIT_CONTROLS');toggle.setAttribute('aria-expanded',panel&&!panel.hidden?'true':'false');}
+}
 function __npSetPressedState(el,pressed){if(!el)return;const value=pressed?'true':'false';if(el.getAttribute('aria-pressed')!==value)el.setAttribute('aria-pressed',value);}
 function updateMobileLabel(){const b=document.getElementById('mobileToggle');if(b){b.textContent=TT(mobileMode?'MOBILE ON':'MOBILE OFF');b.classList.toggle('on',mobileMode);__npSetPressedState(b,mobileMode);}}
 function syncElementDisplays() {
@@ -358,7 +437,7 @@ function cycleAutoTargetMode(){
 }
 function saveSettings(){
   if(__npSuppressAutoSave) return;
-  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity,shipClass};
+  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,highContrast,keyBindings:Object.assign({},keyBindings),vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity,shipClass};
   // FEATURE: remember the last-chosen difficulty and game mode across sessions.
   // The difficulty CHOICE is tracked separately from the active run difficulty:
   // startFreshRun() forces NORMAL for Adventure, and saving the run value would
@@ -389,7 +468,7 @@ for(const v of [30,60,90,120]){
   const b=document.getElementById('fpsCap'+v);if(!b)continue;
   b.onclick=()=>setFpsCap(v);
 }
-function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));try{if(typeof requestResize==='function')requestResize();}catch(_){}/* native Chrome embedded-sizing API; throws outside an embedded context */const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
+function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.body.classList.toggle('high-contrast',highContrast);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));try{if(typeof requestResize==='function')requestResize();}catch(_){}/* native Chrome embedded-sizing API; throws outside an embedded context */const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
 function updateSettingsButtons(){
   const lpBtn=document.getElementById('mobileLowPerfToggle');if(lpBtn){lpBtn.textContent=TT(mobileLowPerf?'LOW PERF ON':'LOW PERF OFF');lpBtn.classList.toggle('on',mobileLowPerf);lpBtn.style.display=mobileMode?'inline-block':'none';__npSetPressedState(lpBtn,mobileLowPerf);}
   const mS=document.getElementById('mCombatSettingsRow');if(mS){mS.style.display=mobileMode?'flex':'none';}
@@ -401,11 +480,12 @@ function updateSettingsButtons(){
   const targetToggle=document.getElementById('autoTargetToggle');if(targetToggle){targetToggle.textContent=TT('TARGET: '+autoTargetMode.toUpperCase());targetToggle.classList.toggle('on',autoTargetMode!=='nearest');}
   const st=document.getElementById('screenShakeToggle');if(st){st.textContent=TT(screenShakeEnabled?'SHAKE ON':'SHAKE OFF');st.classList.toggle('on',screenShakeEnabled);__npSetPressedState(st,screenShakeEnabled);}
   const mt=document.getElementById('motionToggle');if(mt){mt.textContent=TT(reduceMotion?'MOTION REDUCED':'MOTION ON');mt.classList.toggle('on',!reduceMotion);__npSetPressedState(mt,reduceMotion);}
+  const hc=document.getElementById('highContrastToggle');if(hc){hc.textContent=L(highContrast?'HIGH_CONTRAST_ON':'HIGH_CONTRAST_OFF');hc.classList.toggle('on',highContrast);__npSetPressedState(hc,highContrast);}
   const ct=document.getElementById('colorToggle');if(ct){ct.textContent=TT('COLOR')+' '+Math.round(colorIntensity*100)+'%';ct.classList.toggle('on',colorIntensity>=1);}
   const tt=document.getElementById('textToggle');if(tt){tt.textContent=TT('TEXT')+' '+Math.round(textScale*100)+'%';tt.classList.toggle('on',textScale>1);}
   const lb=document.getElementById('langToggle');if(lb){lb.textContent=''+currentLang.toUpperCase();lb.classList.toggle('on',currentLang==='vi');__npSetPressedState(lb,currentLang==='vi');}
   const vs=document.getElementById('volSlider');if(vs)vs.value=Math.round(vol*100);const ss=document.getElementById('sfxSlider');if(ss)ss.value=Math.round(sfxVol*100);updMusicBtn();renderMusicControls();updateMobileLabel();
-  updateFpsCapButtons();
+  updateFpsCapButtons();refreshKeyBindingsUI();
 }
 window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();
 

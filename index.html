@@ -2565,6 +2565,24 @@ body[data-orientation="landscape"][data-layout="tight"] .menuExtra,
 body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   display: none !important;
 }
+  #keyBindingsPanel{width:min(760px,94vw);margin:4px 0 12px;padding:12px;border:1px solid rgba(31,182,201,.35);border-radius:12px;background:rgba(4,2,14,.94);pointer-events:auto;}
+  #keyBindingsPanel[hidden]{display:none!important;}
+  #keyBindingHelp,#fixedControlsHint{color:#9fb0c5;font-size:11px;line-height:1.5;text-align:center;margin:4px auto 10px;max-width:660px;}
+  #keyBindingList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;}
+  .keyBindingRow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:5px 7px;border:1px solid rgba(255,255,255,.12);border-radius:7px;background:rgba(15,10,35,.7);}
+  .keyBindingLabel{font-size:10px;letter-spacing:1px;color:#dbe8f5;overflow-wrap:anywhere;}
+  .keyBindingButton{min-width:78px;padding:6px 10px;font-size:11px;letter-spacing:1px;}
+  .keyBindingButton[aria-pressed="true"]{border-color:#ffd000;color:#ffd000;background:#140e00;}
+  .keyBindingFooter{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:10px;}
+  #keyBindingStatus{min-height:18px;margin-top:6px;color:#ffd000;font-size:11px;text-align:center;letter-spacing:1px;}
+  @media(max-width:520px){#keyBindingList{grid-template-columns:1fr}.keyBindingRow{padding:4px 6px}.keyBindingLabel{font-size:10px}}
+  body.high-contrast #howto,body.high-contrast #hints .hint,body.high-contrast #skillInfo,body.high-contrast .settingHint,body.high-contrast #pauseStats,body.high-contrast #pauseDetailedStats,body.high-contrast .musicStatus,body.high-contrast #keyBindingHelp,body.high-contrast #fixedControlsHint,body.high-contrast .keyBindingLabel,body.high-contrast #keyBindingStatus,body.high-contrast .statCell,body.high-contrast .card .ds,body.high-contrast .recipe .rDs,body.high-contrast .shopItem .sDs{color:#fff!important;text-shadow:none!important;opacity:1!important;}
+  body.high-contrast #howto b,body.high-contrast #hints b,body.high-contrast #skillInfo b{color:#fff!important;}
+  body.high-contrast .menuBtn,body.high-contrast .togBtn,body.high-contrast .musicTrackBtn,body.high-contrast .gfxBtn,body.high-contrast .recipe,body.high-contrast .shopItem,body.high-contrast .card,body.high-contrast .keyBindingRow,body.high-contrast .keyBindingButton{color:#fff!important;background:#000!important;border-color:#fff!important;text-shadow:none!important;box-shadow:none!important;}
+  body.high-contrast .gfxBtn.sel,body.high-contrast .musicTrackBtn.sel,body.high-contrast .keyBindingButton[aria-pressed="true"]{color:#000!important;background:#fff!important;border-color:#fff!important;}
+  body.high-contrast #skillInfo,body.high-contrast #pauseDetailedStats,body.high-contrast #keyBindingsPanel,body.high-contrast .musicPanel{background:#000!important;border-color:#fff!important;}
+  body.high-contrast #weapon .wslot,body.high-contrast #skills .skill,body.high-contrast #mobileUI .mBtn,body.high-contrast #hudBtns .togBtn,body.high-contrast .bar-wrap{border-color:#fff!important;}
+  body.high-contrast :focus-visible{outline:3px solid #fff!important;outline-offset:3px!important;box-shadow:0 0 0 3px #000!important;}
 </style>
 <script>
 /*   CrazyGames:  URL chứa "crazygames" hoặc hostname tương ứng
@@ -2804,6 +2822,20 @@ body[data-orientation="landscape"][data-layout="ultra-compact"] .menuExtra {
   <div class="audioRow">
     <button class="togBtn" id="colorToggle">COLOR 100%</button>
     <button class="togBtn" id="textToggle">TEXT 100%</button>
+    <button class="togBtn" id="highContrastToggle" aria-pressed="false">HIGH CONTRAST OFF</button>
+  </div>
+  <div class="audioRow">
+    <button class="togBtn" id="controlsToggle" type="button" aria-expanded="false" aria-controls="keyBindingsPanel">EDIT CONTROLS</button>
+  </div>
+  <div id="keyBindingsPanel" hidden>
+    <div id="keyBindingTitle" class="musicPanelTitle">KEYBOARD CONTROLS</div>
+    <div id="keyBindingHelp">Letters, numbers, arrows and Space are supported. Escape, Tab and R stay reserved.</div>
+    <div id="keyBindingList"></div>
+    <div class="keyBindingFooter">
+      <div id="fixedControlsHint"></div>
+      <button class="togBtn" id="resetKeyBindingsBtn" type="button">RESTORE DEFAULTS</button>
+    </div>
+    <div id="keyBindingStatus" role="status" aria-live="polite"></div>
   </div>
   <div class="settingHint">Settings, accessibility and shop/profile progress are saved locally.</div>
   <div class="audioRow">
@@ -3893,6 +3925,46 @@ const offscreenArrows=[];let __npOffscreenArrowCount=0;
 const __npNovaScratch={x:0,y:0};
 
 const STORE={settings:'np_settings_v3',shop:'np_shopOwned_v3',gold:'np_gold_v3',highscore:'np_highscore',achieve:'np_achieve',daily:'np_daily_contract_v1'};
+const __npKeyBindingActions=Object.freeze([
+  Object.freeze({id:'moveUp',key:'w',defaultCode:'KeyW',label:'CONTROL_MOVE_UP'}),
+  Object.freeze({id:'moveDown',key:'s',defaultCode:'KeyS',label:'CONTROL_MOVE_DOWN'}),
+  Object.freeze({id:'moveLeft',key:'a',defaultCode:'KeyA',label:'CONTROL_MOVE_LEFT'}),
+  Object.freeze({id:'moveRight',key:'d',defaultCode:'KeyD',label:'CONTROL_MOVE_RIGHT'}),
+  Object.freeze({id:'dash',key:' ',defaultCode:'Space',label:'CONTROL_DASH'}),
+  Object.freeze({id:'weaponToggle',key:'q',defaultCode:'KeyQ',label:'CONTROL_CYCLE_WEAPON'}),
+  Object.freeze({id:'weapon1',key:'1',defaultCode:'Digit1',label:'CONTROL_WEAPON_GUN'}),
+  Object.freeze({id:'weapon2',key:'2',defaultCode:'Digit2',label:'CONTROL_WEAPON_SWORD'}),
+  Object.freeze({id:'weapon3',key:'3',defaultCode:'Digit3',label:'CONTROL_WEAPON_ROCKET'}),
+  Object.freeze({id:'weapon4',key:'4',defaultCode:'Digit4',label:'CONTROL_WEAPON_RAIL'}),
+  Object.freeze({id:'autoFire',key:'o',defaultCode:'KeyO',label:'CONTROL_AUTO_FIRE'}),
+  Object.freeze({id:'autoTarget',key:'v',defaultCode:'KeyV',label:'CONTROL_TARGET_PRIORITY'}),
+  Object.freeze({id:'skill1',key:'e',defaultCode:'KeyE',label:'CONTROL_SKILL_1'}),
+  Object.freeze({id:'skill2',key:'r',defaultCode:'KeyR',label:'CONTROL_SKILL_2'}),
+  Object.freeze({id:'skill3',key:'f',defaultCode:'KeyF',label:'CONTROL_SKILL_3'}),
+  Object.freeze({id:'skill4',key:'g',defaultCode:'KeyG',label:'CONTROL_SKILL_4'}),
+  Object.freeze({id:'skill5',key:'t',defaultCode:'KeyT',label:'CONTROL_SKILL_5'}),
+  Object.freeze({id:'shop',key:'b',defaultCode:'KeyB',label:'CONTROL_SHOP'}),
+  Object.freeze({id:'craft',key:'k',defaultCode:'KeyK',label:'CONTROL_CRAFT'}),
+]);
+const __npKeyBindingAllowedCodes=Object.freeze([
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(letter=>'Key'+letter),
+  ...'0123456789'.split('').map(number=>'Digit'+number),
+  'ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'
+]);
+const __npKeyBindingDefaults=Object.freeze(Object.fromEntries(__npKeyBindingActions.map(action=>[action.id,action.defaultCode])));
+function __npDefaultKeyBindings(){return Object.assign({},__npKeyBindingDefaults);}
+function __npSanitizeKeyBindings(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return __npDefaultKeyBindings();
+  const out={},used=new Set();
+  for(const action of __npKeyBindingActions){
+    if(!Object.prototype.hasOwnProperty.call(raw,action.id))return __npDefaultKeyBindings();
+    const code=raw[action.id];
+    if(typeof code!=='string'||!__npKeyBindingAllowedCodes.includes(code)||used.has(code))return __npDefaultKeyBindings();
+    if(code==='KeyR'&&action.id!=='skill2')return __npDefaultKeyBindings();
+    used.add(code);out[action.id]=code;
+  }
+  return out;
+}
 const __npShipClassIds=Object.freeze(['balanced','scout','vanguard','engineer']);
 const __npShipClassConfig=Object.freeze({
   balanced:Object.freeze({hp:1,speed:1,magnet:1,engineer:1}),
@@ -4007,6 +4079,8 @@ function __npSanitizeSettings(raw){
   if(![30,60,90,120].includes(s.fpsCap))out.fpsCap=60;
   out.autoTargetMode=['nearest','elite','boss'].includes(s.autoTargetMode)?s.autoTargetMode:'nearest';
   out.shipClass=__npHasShipClass(s.shipClass)?s.shipClass:'balanced';
+  out.highContrast=s.highContrast===true;
+  out.keyBindings=__npSanitizeKeyBindings(s.keyBindings);
   return out;
 }
 const savedSettings=__npSanitizeSettings(loadJSON(STORE.settings,{}));
@@ -4015,6 +4089,7 @@ let shipClass=savedSettings.shipClass;
 const LANG={
   en:{
     HULL:'HULL INTEGRITY',SHIELD:'SHIELD',MANA:'ENERGY',XP:'EXPERIENCE',WAVE:'WAVE',CLASSIC:'CLASSIC',DIFFICULTY:'DIFFICULTY',TIME_LEFT:'TIME REMAINING',BOSS_ACTIVE:'BOSS ENGAGED',RESUME:'RESUME',SHOP:'ARMORY',SETTINGS:'SETTINGS',BACK:'BACK',MAIN_MENU:'MAIN MENU',PAUSED:'SYSTEM PAUSED',LEVEL_UP:'SYSTEM UPGRADE',READY:'READY',NO_MANA:'INSUFFICIENT ENERGY',NOT_ENOUGH_GOLD:'INSUFFICIENT CREDITS',REROLLED:'MODIFIED',STATS:'STATISTICS',SELECT_SHIP_CLASS:'SELECT YOUR SHIP',SHIP_CLASS_NOTE:'Applies to new runs; Continue keeps its saved class.',SHIP_CLASS_BALANCED:'BALANCED',SHIP_CLASS_BALANCED_DESC:'Standard hull and drive. No trade-offs.',SHIP_CLASS_SCOUT:'SCOUT',SHIP_CLASS_SCOUT_DESC:'+18% speed, +15% pickup range, −12% max hull.',SHIP_CLASS_VANGUARD:'VANGUARD',SHIP_CLASS_VANGUARD_DESC:'+25% max hull, −10% speed.',SHIP_CLASS_ENGINEER:'ENGINEER',SHIP_CLASS_ENGINEER_DESC:'+25% turret efficiency, +30% pickup range, −10% speed and hull.',SHARE_BEST:'SHARE BEST RUN',BEST_RUN:'BEST RUN',RUN_TIME:'TIME',SHIP_CLASS_LABEL:'SHIP CLASS',DEFEAT:'DEFEAT',SHARE_COPIED:'RUN SUMMARY COPIED',SHARE_OPENED:'SHARE SHEET OPENED',SHARE_CANCELLED:'SHARE CANCELLED',SHARE_SELECT_COPY:'SELECT TEXT TO COPY',SHARE_FALLBACK_LABEL:'Run summary to copy',SHARE_NO_RUN:'NO RUNS YET',CLOSE:'CLOSE',CRAFT:'CRAFT',CRAFT_STATION:'CRAFTING STATION',MATERIALS:'RESOURCES',HINT_PC:'<b>WASD/Arrows</b> Move · <b>Mouse</b> Aim · <b>LMB</b> Fire · <b>SPACE</b> Dash<br><b>Q/1-4</b> Weapon · <b>O</b> Auto-fire · <b>V</b> Target priority · <b>E/R/F/G/T</b> Skills · <b>B</b> Shop · <b>K</b> Craft · <b>TAB</b> Stats · <b>ESC</b> Pause',HINT_MOBILE:'<b>Touch</b> Move/Fire · <b>Left Stick</b> Move · <b>Right Stick</b> Aim & Fire<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Skills · <b>CRAFT</b> Craft · <b>WPN</b> Weapon · <b>MENU</b> Pause',
+    HIGH_CONTRAST_OFF:'HIGH CONTRAST OFF',HIGH_CONTRAST_ON:'HIGH CONTRAST ON',EDIT_CONTROLS:'EDIT CONTROLS',KEYBOARD_CONTROLS:'KEYBOARD CONTROLS',RESTORE_DEFAULTS:'RESTORE DEFAULTS',PRESS_A_KEY:'PRESS A KEY · ESC TO CANCEL',KEY_BINDING_HELP:'Letters, numbers, arrows and Space are supported. Escape and Tab stay fixed; R retries after defeat (it may also stay on skill 2). Keys 1–3 still pick level-up cards.',KEY_BINDING_BUSY:'That key is already assigned.',KEY_BINDING_RESERVED:'That key is reserved for another action.',KEY_BINDING_INVALID:'Use a letter, number, arrow or Space.',KEY_BINDING_UPDATED:'Key binding updated.',KEY_BINDING_CANCELLED:'Key change cancelled.',FIXED_KEYS:'Fixed: Escape pauses · Tab opens stats · R retries after defeat · 1–3 choose level-up cards.',CONTROL_MOVE_UP:'MOVE UP',CONTROL_MOVE_DOWN:'MOVE DOWN',CONTROL_MOVE_LEFT:'MOVE LEFT',CONTROL_MOVE_RIGHT:'MOVE RIGHT',CONTROL_DASH:'DASH',CONTROL_CYCLE_WEAPON:'CYCLE WEAPON',CONTROL_WEAPON_GUN:'GUN',CONTROL_WEAPON_SWORD:'SWORD',CONTROL_WEAPON_ROCKET:'ROCKET',CONTROL_WEAPON_RAIL:'RAILGUN',CONTROL_AUTO_FIRE:'AUTO-FIRE',CONTROL_TARGET_PRIORITY:'TARGET PRIORITY',CONTROL_SKILL_1:'SKILL 1 · TIME FRACTURE',CONTROL_SKILL_2:'SKILL 2 · NOVA BURST',CONTROL_SKILL_3:'SKILL 3 · PHANTOM RUSH',CONTROL_SKILL_4:'SKILL 4 · ORBITAL SHIELD',CONTROL_SKILL_5:'SKILL 5 · PLASMA STORM',CONTROL_SHOP:'OPEN SHOP',CONTROL_CRAFT:'OPEN CRAFTING',
     SURE:'Are you sure?',RESTART_RUN:'Restart current run?',CLEAR_DATA:'Wipe all system data? This cannot be undone!',DELETE_ALL:'DELETE ALL',CANCEL:'CANCEL',YES:'YES',NO:'NO',VICTORY:'VICTORY ACHIEVED',EVACUATION_SUCCESS:'UFO EVACUATION SUCCESSFUL',SESSION_SUMMARY:'SESSION SUMMARY',WATCH_AD_REVIVE:'WATCH AD TO REVIVE',REWARD_REVIVE:'REWARD REVIVE!',TOTAL_BADGES:'TOTAL BADGES',SCORE:'SCORE',KILLS:'KILLS',GOLD_EARNED:'GOLD EARNED',
     BADGE_MUTATED:'MUTATED VICTORY BADGE',BADGE_SAHARA:'SAHARA ELITE BADGE',BADGE_MUTATED_EFF:'+15% Max HP & +15% Damage',BADGE_SAHARA_EFF:'+15% Move Speed & +15% Dodge',
     SURE_RESTART:'Restart current run?',SURE_CLEAR:'Wipe all system data? This cannot be undone!',
@@ -4032,6 +4107,7 @@ const LANG={
   vi:{
     SCORE:'ĐIỂM',KILLS:'HẠ GỤC',GOLD_EARNED:'VÀNG KIẾM ĐƯỢC',
     HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',CLASSIC:'CỔ ĐIỂN',DIFFICULTY:'ĐỘ KHÓ',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'CHỈ SỐ',SELECT_SHIP_CLASS:'CHỌN LỚP TÀU',SHIP_CLASS_NOTE:'Áp dụng cho lượt mới; Tiếp tục giữ nguyên lớp tàu đã lưu.',SHIP_CLASS_BALANCED:'CÂN BẰNG',SHIP_CLASS_BALANCED_DESC:'Vỏ tàu và động cơ tiêu chuẩn. Không có điểm yếu.',SHIP_CLASS_SCOUT:'TRINH SÁT',SHIP_CLASS_SCOUT_DESC:'Tốc độ +18%, tầm hút +15%, máu tối đa −12%.',SHIP_CLASS_VANGUARD:'TIÊN PHONG',SHIP_CLASS_VANGUARD_DESC:'Máu tối đa +25%, tốc độ −10%.',SHIP_CLASS_ENGINEER:'KỸ SƯ',SHIP_CLASS_ENGINEER_DESC:'Hiệu suất trụ +25%, tầm hút +30%, tốc độ và máu tối đa −10%.',SHARE_BEST:'CHIA SẺ LƯỢT TỐT NHẤT',BEST_RUN:'LƯỢT CHƠI TỐT NHẤT',RUN_TIME:'THỜI GIAN',SHIP_CLASS_LABEL:'LỚP TÀU',DEFEAT:'THẤT BẠI',SHARE_COPIED:'ĐÃ SAO CHÉP TÓM TẮT LƯỢT CHƠI',SHARE_OPENED:'ĐÃ MỞ BẢNG CHIA SẺ',SHARE_CANCELLED:'ĐÃ HỦY CHIA SẺ',SHARE_SELECT_COPY:'CHỌN VĂN BẢN ĐỂ SAO CHÉP',SHARE_FALLBACK_LABEL:'Tóm tắt lượt chơi để sao chép',SHARE_NO_RUN:'CHƯA CÓ LƯỢT CHƠI',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>O</b> Tự bắn · <b>V</b> Ưu tiên mục tiêu · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
+    HIGH_CONTRAST_OFF:'TƯƠNG PHẢN CAO TẮT',HIGH_CONTRAST_ON:'TƯƠNG PHẢN CAO BẬT',EDIT_CONTROLS:'CHỈNH PHÍM',KEYBOARD_CONTROLS:'ĐIỀU KHIỂN BÀN PHÍM',RESTORE_DEFAULTS:'ĐẶT LẠI PHÍM',PRESS_A_KEY:'NHẤN PHÍM MỚI · ESC ĐỂ HỦY',KEY_BINDING_HELP:'Hỗ trợ chữ cái, số, phím mũi tên và Space. Escape/Tab cố định; R chơi lại sau khi thua (cũng có thể dùng cho kỹ năng 2). Phím 1–3 vẫn chọn thẻ nâng cấp.',KEY_BINDING_BUSY:'Phím này đã được gán.',KEY_BINDING_RESERVED:'Phím này được dành cho chức năng khác.',KEY_BINDING_INVALID:'Dùng chữ cái, số, phím mũi tên hoặc Space.',KEY_BINDING_UPDATED:'Đã cập nhật phím.',KEY_BINDING_CANCELLED:'Đã hủy đổi phím.',FIXED_KEYS:'Phím cố định: Escape tạm dừng · Tab mở chỉ số · R chơi lại sau khi thua · 1–3 chọn thẻ nâng cấp.',CONTROL_MOVE_UP:'DI CHUYỂN LÊN',CONTROL_MOVE_DOWN:'DI CHUYỂN XUỐNG',CONTROL_MOVE_LEFT:'DI CHUYỂN TRÁI',CONTROL_MOVE_RIGHT:'DI CHUYỂN PHẢI',CONTROL_DASH:'DASH',CONTROL_CYCLE_WEAPON:'ĐỔI VŨ KHÍ',CONTROL_WEAPON_GUN:'SÚNG',CONTROL_WEAPON_SWORD:'KIẾM',CONTROL_WEAPON_ROCKET:'ROCKET',CONTROL_WEAPON_RAIL:'RAILGUN',CONTROL_AUTO_FIRE:'TỰ BẮN',CONTROL_TARGET_PRIORITY:'ƯU TIÊN MỤC TIÊU',CONTROL_SKILL_1:'KỸ NĂNG 1 · TIME FRACTURE',CONTROL_SKILL_2:'KỸ NĂNG 2 · NOVA BURST',CONTROL_SKILL_3:'KỸ NĂNG 3 · PHANTOM RUSH',CONTROL_SKILL_4:'KỸ NĂNG 4 · ORBITAL SHIELD',CONTROL_SKILL_5:'KỸ NĂNG 5 · PLASMA STORM',CONTROL_SHOP:'MỞ CỬA HÀNG',CONTROL_CRAFT:'MỞ CHẾ TẠO',
     SURE:'Bạn có chắc chắn không?',RESTART_RUN:'Khởi động lại lượt chơi hiện tại?',CLEAR_DATA:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',DELETE_ALL:'XÓA TẤT CẢ',CANCEL:'HỦY',YES:'CÓ',NO:'KHÔNG',VICTORY:'CHIẾN THẮNG!',EVACUATION_SUCCESS:'SƠ TÁN THÀNH CÔNG',SESSION_SUMMARY:'TỔNG KẾT PHIÊN',WATCH_AD_REVIVE:'XEM QUẢNG CÁO ĐỂ HỒI SINH',REWARD_REVIVE:'HỒI SINH THÀNH CÔNG!',TOTAL_BADGES:'TỔNG HUY HIỆU',
     BADGE_MUTATED:'HUY HIỆU CHIẾN THẮNG ĐỘT BIẾN',BADGE_SAHARA:'HUY HIỆU TINH NHUỆ SAHARA',BADGE_MUTATED_EFF:'+15% Máu tối đa & +15% Sát thương',BADGE_SAHARA_EFF:'+15% Tốc độ di chuyển & +15% Né tránh',
     SURE_RESTART:'Khởi động lại lượt chơi hiện tại?',SURE_CLEAR:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',
@@ -4470,6 +4546,8 @@ if(__npReducedMotionMedia){
 }
 let colorIntensity=Number.isFinite(savedSettings.colorIntensity)?savedSettings.colorIntensity:1;
 let textScale=Number.isFinite(savedSettings.textScale)?savedSettings.textScale:1;
+let highContrast=savedSettings.highContrast===true;
+let keyBindings=__npSanitizeKeyBindings(savedSettings.keyBindings);
 const glowOn=()=>GFX>=1;
 // The per-GFX-level lookup tables are module constants, not fresh array literals.
 // Written inline (`[0,0.55,1,1.25][GFX]`) each call allocated a new 4-element
@@ -4816,7 +4894,7 @@ let player,cam,camShake,hitStop,spawnTimer,gameTime,waveTime,waveNum,bgPulse;
 let bossActive,bossRef,upgradeChoices,bossReward,stats,runId=0;
 // Single authoritative version — kept in sync with package.json "version"
 // and validated by CI on every build (scripts/build.js).
-const GAME_VERSION='1.2.1';
+const GAME_VERSION='1.1.0';
 window.GAME_VERSION=GAME_VERSION;
 let streakCount,streakTimer,firstStrike,aceWindow,aceKills;
 let cutscene,slowmo=1,zoom=1,isNight=true;
@@ -5971,9 +6049,88 @@ const mobileInput={moveX:0,moveY:0,aimX:1,aimY:0,aimActive:false,fire:false};
 const comboState={count:0,timer:0,flash:0,display:0,shownBanners:new Set()};
 let waveDmgTaken=0;
 let currentHowtoMode='';
+let __npKeybindCaptureAction=null,__npKeyBindingStatusKey='';
 
-function refreshHowto(){const el=document.getElementById('howto');if(!el)return;
-  const next=mobileMode?L('HINT_MOBILE'):L('HINT_PC');if(next!==currentHowtoMode){el.innerHTML=next;currentHowtoMode=next;}}
+function __npKeyBindingLabel(id){
+  const action=__npKeyBindingActions.find(item=>item.id===id),code=action&&keyBindings[action.id];
+  if(code==='Space')return'SPACE';
+  if(code==='ArrowUp')return'↑';if(code==='ArrowDown')return'↓';if(code==='ArrowLeft')return'←';if(code==='ArrowRight')return'→';
+  if(code&&code.startsWith('Key'))return code.slice(3);
+  if(code&&code.startsWith('Digit'))return code.slice(5);
+  return'';
+}
+function __npFormatKeyHintHtml(html){
+  if(typeof html!=='string')return'';
+  const label=id=>__npKeyBindingLabel(id);
+  const move=['moveUp','moveLeft','moveDown','moveRight'].map(label).join('/');
+  const weapons=['weaponToggle','weapon1','weapon2','weapon3','weapon4'].map(label).join('/');
+  const skills=['skill1','skill2','skill3','skill4','skill5'].map(label).join('/');
+  const replace=(text,value)=>{html=html.split('<b>'+text+'</b>').join('<b>'+value+'</b>');};
+  replace('WASD/Arrows',move+'/Arrows');replace('WASD/Mũi tên',move+'/Mũi tên');replace('WASD',move);replace('SPACE',label('dash'));
+  replace('Q/1-4',weapons);replace('Q/1/2/3/4',weapons);replace('E/R/F/G/T',skills);
+  for(const [id,old] of [['autoFire','O'],['autoTarget','V'],['skill1','E'],['skill2','R'],['skill3','F'],['skill4','G'],['skill5','T'],['shop','B'],['craft','K']])replace(old,label(id));
+  for(const [id,name] of [['skill1','TIME FRACTURE'],['skill2','NOVA BURST'],['skill3','PHANTOM RUSH'],['skill4','ORBITAL SHIELD'],['skill5','PLASMA STORM']]){
+    html=html.replace(new RegExp('<b>[^<]* · '+name+'</b>','g'),'<b>'+label(id)+' · '+name+'</b>');
+  }
+  html=html.replace(/<b>[^<]* · SHOP<\/b>/g,'<b>'+label('shop')+' · SHOP</b>');
+  html=html.replace(/<b>[^<]* · CRAFT<\/b>/g,'<b>'+label('craft')+' · CRAFT</b>');
+  return html;
+}
+function __npBuildKeyHints(){
+  const key=id=>'<b>'+__npKeyBindingLabel(id)+'</b>',move=['moveUp','moveLeft','moveDown','moveRight'].map(__npKeyBindingLabel).join('/');
+  const weapons=['weaponToggle','weapon1','weapon2','weapon3','weapon4'].map(__npKeyBindingLabel).join('/');
+  const skills=['skill1','skill2','skill3','skill4','skill5'].map(__npKeyBindingLabel);
+  if(currentLang==='vi')return'<span class="hint">'+key('moveUp')+'/'+key('moveLeft')+'/'+key('moveDown')+'/'+key('moveRight')+' Di chuyển</span><span class="hint"><b>LMB</b> Bắn</span><span class="hint"><b>'+__npKeyBindingLabel('dash')+'</b> Dash</span><span class="hint"><b>'+weapons+'</b> Vũ khí</span><span class="hint sk"><b>'+skills[0]+'</b> Time Fracture</span><span class="hint sk"><b>'+skills[1]+'</b> Nova Burst</span><span class="hint sk"><b>'+skills[2]+'</b> Phantom Rush</span><span class="hint sk"><b>'+skills[3]+'</b> Orbital Shield</span><span class="hint sk"><b>'+skills[4]+'</b> Plasma Storm</span><span class="hint"><b>'+__npKeyBindingLabel('shop')+'</b> Shop</span><span class="hint"><b>'+__npKeyBindingLabel('craft')+'</b> Chế tạo</span><span class="hint"><b>TAB</b> Chỉ số</span><span class="hint"><b>ESC</b> Tạm dừng</span>';
+  return'<span class="hint"><b>'+move+'</b> Move</span><span class="hint"><b>LMB</b> Attack</span><span class="hint"><b>'+__npKeyBindingLabel('dash')+'</b> Dash</span><span class="hint"><b>'+weapons+'</b> Weapon</span><span class="hint sk"><b>'+skills[0]+'</b> Time Fracture</span><span class="hint sk"><b>'+skills[1]+'</b> Nova Burst</span><span class="hint sk"><b>'+skills[2]+'</b> Phantom Rush</span><span class="hint sk"><b>'+skills[3]+'</b> Orbital Shield</span><span class="hint sk"><b>'+skills[4]+'</b> Plasma Storm</span><span class="hint"><b>'+__npKeyBindingLabel('shop')+'</b> Shop</span><span class="hint"><b>'+__npKeyBindingLabel('craft')+'</b> Craft</span><span class="hint"><b>TAB</b> Stats</span><span class="hint"><b>ESC</b> Pause</span>';
+}
+function refreshKeyHints(){
+  const howto=document.getElementById('howto');
+  if(howto){const next=mobileMode?L('HINT_MOBILE'):__npFormatKeyHintHtml(L('HINT_PC'));if(howto.innerHTML!==next)howto.innerHTML=next;currentHowtoMode=next;}
+  const hints=document.getElementById('hints'),hintHtml=__npBuildKeyHints();if(hints&&hints.innerHTML!==hintHtml)hints.innerHTML=hintHtml;
+  const skillInfo=document.getElementById('skillInfo');if(skillInfo&&skillInfo.innerHTML){const next=__npFormatKeyHintHtml(skillInfo.innerHTML);if(skillInfo.innerHTML!==next)skillInfo.innerHTML=next;}
+  for(let i=0;i<5;i++){
+    const el=document.getElementById('sk'+i);if(!el)continue;
+    const id='skill'+(i+1),label=__npKeyBindingLabel(id),skillName=['TIME FRACTURE','NOVA BURST','PHANTOM RUSH','ORBITAL SHIELD','PLASMA STORM'][i],title=skillName+' ('+label+')',aria=L('CONTROL_SKILL_'+(i+1))+' ('+label+')';
+    const kb=el.querySelector('.kb');if(kb&&kb.textContent!==label)kb.textContent=label;
+    if(el.title!==title)el.title=title;if(el.getAttribute('aria-label')!==aria)el.setAttribute('aria-label',aria);
+  }
+  const slots=[['slotGun','weapon1','GUN'],['slotSword','weapon2','SWORD'],['slotRocket','weapon3','ROCKET LAUNCHER'],['slotRail','weapon4','RAILGUN']];
+  for(const [id,bind,name] of slots){const el=document.getElementById(id);if(!el)continue;const key=__npKeyBindingLabel(bind),k=el.querySelector('.k'),aria='Equip '+name+' (slot '+key+')';if(k&&k.textContent!==key)k.textContent=key;if(el.getAttribute('aria-label')!==aria)el.setAttribute('aria-label',aria);}
+  const tut=document.getElementById('tutorialPanel');if(tut&&tut.classList.contains('show')&&typeof renderTutorialPanel==='function')renderTutorialPanel();
+}
+function refreshHowto(){refreshKeyHints();}
+function refreshKeyBindingsUI(){
+  const list=document.getElementById('keyBindingList');if(!list)return;
+  const panel=document.getElementById('keyBindingsPanel'),toggle=document.getElementById('controlsToggle');
+  // Keep the settings menu light at boot: the 19 binding rows are only needed
+  // after the user opens the disclosure. Labels and disclosure state below are
+  // still synchronized while closed; opening it builds the rows once.
+  if(list.dataset.built!=='1'&&(!panel||!panel.hidden)){
+    const fragment=document.createDocumentFragment();
+    for(const action of __npKeyBindingActions){
+      const row=document.createElement('div');row.className='keyBindingRow';row.dataset.bindingRow=action.id;
+      const label=document.createElement('span');label.className='keyBindingLabel';label.textContent=L(action.label);
+      const button=document.createElement('button');button.type='button';button.className='togBtn keyBindingButton';button.dataset.bindAction=action.id;
+      row.appendChild(label);row.appendChild(button);fragment.appendChild(row);
+    }
+    list.replaceChildren(fragment);list.dataset.built='1';
+  }
+  if(list.dataset.built==='1')for(const action of __npKeyBindingActions){
+    const row=list.querySelector('[data-binding-row="'+action.id+'"]'),button=row&&row.querySelector('button'),label=row&&row.querySelector('.keyBindingLabel');if(!button)continue;
+    if(label&&label.textContent!==L(action.label))label.textContent=L(action.label);
+    const capturing=__npKeybindCaptureAction===action.id,key=capturing?L('PRESS_A_KEY'):__npKeyBindingLabel(action.id);
+    const accessible=L(action.label)+': '+key;
+    if(button.textContent!==key)button.textContent=key;
+    if(button.getAttribute('aria-label')!==accessible)button.setAttribute('aria-label',accessible);
+    __npSetPressedState(button,capturing);row.classList.toggle('capturing',capturing);
+  }
+  const title=document.getElementById('keyBindingTitle');if(title)title.textContent=L('KEYBOARD_CONTROLS');
+  const help=document.getElementById('keyBindingHelp');if(help)help.textContent=L('KEY_BINDING_HELP');
+  const fixed=document.getElementById('fixedControlsHint');if(fixed)fixed.textContent=L('FIXED_KEYS');
+  const reset=document.getElementById('resetKeyBindingsBtn');if(reset)reset.textContent=L('RESTORE_DEFAULTS');
+  const status=document.getElementById('keyBindingStatus');if(status)status.textContent=__npKeyBindingStatusKey?L(__npKeyBindingStatusKey):'';
+  if(toggle){toggle.textContent=L('EDIT_CONTROLS');toggle.setAttribute('aria-expanded',panel&&!panel.hidden?'true':'false');}
+}
 function __npSetPressedState(el,pressed){if(!el)return;const value=pressed?'true':'false';if(el.getAttribute('aria-pressed')!==value)el.setAttribute('aria-pressed',value);}
 function updateMobileLabel(){const b=document.getElementById('mobileToggle');if(b){b.textContent=TT(mobileMode?'MOBILE ON':'MOBILE OFF');b.classList.toggle('on',mobileMode);__npSetPressedState(b,mobileMode);}}
 function syncElementDisplays() {
@@ -6172,7 +6329,7 @@ function cycleAutoTargetMode(){
 }
 function saveSettings(){
   if(__npSuppressAutoSave) return;
-  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity,shipClass};
+  const settings={gfx:GFX,shake:screenShakeEnabled,colorIntensity,textScale,highContrast,keyBindings:Object.assign({},keyBindings),vol,sfxVol,autoFire,autoTargetMode,musicWanted,musicMode,musicIndex:currentMusicIndex,mobileMode,mobileLowPerf,fpsCap,lang:currentLang,leftHanded,mobileCombatScale,mobileOpacity,shipClass};
   // FEATURE: remember the last-chosen difficulty and game mode across sessions.
   // The difficulty CHOICE is tracked separately from the active run difficulty:
   // startFreshRun() forces NORMAL for Adventure, and saving the run value would
@@ -6203,7 +6360,7 @@ for(const v of [30,60,90,120]){
   const b=document.getElementById('fpsCap'+v);if(!b)continue;
   b.onclick=()=>setFpsCap(v);
 }
-function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));try{if(typeof requestResize==='function')requestResize();}catch(_){}/* native Chrome embedded-sizing API; throws outside an embedded context */const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
+function applySettingsVisuals(){document.body.classList.toggle('reduced-motion',reduceMotion);document.body.classList.toggle('high-contrast',highContrast);document.documentElement.style.setProperty('--user-text-scale',String(clamp(textScale,0.85,1.25)));try{if(typeof requestResize==='function')requestResize();}catch(_){}/* native Chrome embedded-sizing API; throws outside an embedded context */const sat=clamp(colorIntensity,0.75,1.25);document.documentElement.style.setProperty('--color-intensity',String(sat));document.body.style.filter=Math.abs(sat-1)>0.01?'saturate('+sat+')':'';}
 function updateSettingsButtons(){
   const lpBtn=document.getElementById('mobileLowPerfToggle');if(lpBtn){lpBtn.textContent=TT(mobileLowPerf?'LOW PERF ON':'LOW PERF OFF');lpBtn.classList.toggle('on',mobileLowPerf);lpBtn.style.display=mobileMode?'inline-block':'none';__npSetPressedState(lpBtn,mobileLowPerf);}
   const mS=document.getElementById('mCombatSettingsRow');if(mS){mS.style.display=mobileMode?'flex':'none';}
@@ -6215,11 +6372,12 @@ function updateSettingsButtons(){
   const targetToggle=document.getElementById('autoTargetToggle');if(targetToggle){targetToggle.textContent=TT('TARGET: '+autoTargetMode.toUpperCase());targetToggle.classList.toggle('on',autoTargetMode!=='nearest');}
   const st=document.getElementById('screenShakeToggle');if(st){st.textContent=TT(screenShakeEnabled?'SHAKE ON':'SHAKE OFF');st.classList.toggle('on',screenShakeEnabled);__npSetPressedState(st,screenShakeEnabled);}
   const mt=document.getElementById('motionToggle');if(mt){mt.textContent=TT(reduceMotion?'MOTION REDUCED':'MOTION ON');mt.classList.toggle('on',!reduceMotion);__npSetPressedState(mt,reduceMotion);}
+  const hc=document.getElementById('highContrastToggle');if(hc){hc.textContent=L(highContrast?'HIGH_CONTRAST_ON':'HIGH_CONTRAST_OFF');hc.classList.toggle('on',highContrast);__npSetPressedState(hc,highContrast);}
   const ct=document.getElementById('colorToggle');if(ct){ct.textContent=TT('COLOR')+' '+Math.round(colorIntensity*100)+'%';ct.classList.toggle('on',colorIntensity>=1);}
   const tt=document.getElementById('textToggle');if(tt){tt.textContent=TT('TEXT')+' '+Math.round(textScale*100)+'%';tt.classList.toggle('on',textScale>1);}
   const lb=document.getElementById('langToggle');if(lb){lb.textContent=''+currentLang.toUpperCase();lb.classList.toggle('on',currentLang==='vi');__npSetPressedState(lb,currentLang==='vi');}
   const vs=document.getElementById('volSlider');if(vs)vs.value=Math.round(vol*100);const ss=document.getElementById('sfxSlider');if(ss)ss.value=Math.round(sfxVol*100);updMusicBtn();renderMusicControls();updateMobileLabel();
-  updateFpsCapButtons();
+  updateFpsCapButtons();refreshKeyBindingsUI();
 }
 window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();
 
@@ -6483,7 +6641,41 @@ document.addEventListener('visibilitychange', () => {
 });
 const KEY_BY_CODE={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',Space:' ',KeyQ:'q',KeyE:'e',KeyR:'r',KeyF:'f',KeyG:'g',KeyT:'t',KeyB:'b',KeyK:'k',KeyO:'o',KeyV:'v',Tab:'tab',Digit1:'1',Digit2:'2',Digit3:'3',Digit4:'4',Escape:'escape',ArrowUp:'arrowup',ArrowDown:'arrowdown',ArrowLeft:'arrowleft',ArrowRight:'arrowright',PageUp:'pageup',PageDown:'pagedown'};
 function isEditableTarget(t){return !!(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName||'')));}
-function keyId(e){return KEY_BY_CODE[e.code] || (e.key===' ' ? ' ' : (e.key||'').toLowerCase());}
+function keyId(e){
+  let code=e&&e.code;
+  if(!code&&e){
+    if(/^[a-z]$/i.test(e.key||''))code='Key'+e.key.toUpperCase();
+    else if(/^\d$/.test(e.key||''))code='Digit'+e.key;
+    else if(e.key===' ')code='Space';
+  }
+  if(code){
+    for(const action of __npKeyBindingActions)if(keyBindings[action.id]===code)return action.key;
+    if(__npKeyBindingActions.some(action=>action.defaultCode===code))return'';
+  }
+  return KEY_BY_CODE[code] || (e&&e.key===' ' ? ' ' : ((e&&e.key)||'').toLowerCase());
+}
+function __npCaptureKeyBinding(e){
+  const id=__npKeybindCaptureAction;if(!id)return false;
+  e.preventDefault();if(typeof e.stopImmediatePropagation==='function')e.stopImmediatePropagation();
+  if(e.repeat||e.isComposing||e.key==='Process'||e.keyCode===229)return true;
+  if(e.key==='Escape'||e.code==='Escape'){
+    __npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_CANCELLED';refreshKeyBindingsUI();return true;
+  }
+  let code=e.code;
+  if(!code&&/^[a-z]$/i.test(e.key||''))code='Key'+e.key.toUpperCase();
+  else if(!code&&/^\d$/.test(e.key||''))code='Digit'+e.key;
+  else if(!code&&e.key===' ')code='Space';
+  if(!__npKeyBindingAllowedCodes.includes(code)){
+    __npKeyBindingStatusKey='KEY_BINDING_INVALID';refreshKeyBindingsUI();return true;
+  }
+  if(code==='KeyR'&&id!=='skill2'){
+    __npKeyBindingStatusKey='KEY_BINDING_RESERVED';refreshKeyBindingsUI();return true;
+  }
+  const conflict=__npKeyBindingActions.find(action=>action.id!==id&&keyBindings[action.id]===code);
+  if(conflict){__npKeyBindingStatusKey='KEY_BINDING_BUSY';refreshKeyBindingsUI();return true;}
+  keyBindings=Object.assign({},keyBindings,{[id]:code});__npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_UPDATED';
+  resetInput();refreshKeyHints();refreshKeyBindingsUI();window.saveSettings();return true;
+}
 function isGameKey(k){return ['w','a','s','d',' ','q','e','r','f','g','t','b','k','o','v','tab','1','2','3','4','escape','arrowup','arrowdown','arrowleft','arrowright','pageup','pagedown'].includes(k);}
 addEventListener('compositionstart',()=>{
   __npCompositionActive=true;
@@ -6509,10 +6701,11 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keydown', e => {
+  if(__npKeybindCaptureAction){__npCaptureKeyBinding(e);return;}
   if (isEditableTarget(e.target)) return;
   if (e.isComposing || e.key==='Process' || e.keyCode===229 || __npCompositionActive) return;
   const k = keyId(e);
-  if ((k==='o'||k==='v')&&e.repeat) return;
+  if(e.repeat&&['q','1','2','3','4','e','r','f','g','t','b','k','o','v'].includes(k))return;
   if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) {
     if(k!=='escape') e.preventDefault();
     return;
@@ -6526,7 +6719,10 @@ addEventListener('keydown', e => {
     if(!uiKey) e.preventDefault();
     if(!uiKey) return;
   }
-  if (mobileMode || !k) return;
+  if (mobileMode) return;
+  if(state==='levelup'&&!e.repeat&&/^Digit[123]$/.test(e.code||'')){pickCard(Number(e.code.slice(-1))-1);return;}
+  if(state==='levelup'&&!e.repeat&&['1','2','3'].includes(e.key)){pickCard(Number(e.key)-1);return;}
+  if(!k)return;
   if (isGameKey(k)) e.preventDefault();
   if (k === 'escape') {
     if ((document.getElementById('statPanel')||__npNullEl).classList.contains('show')) { window.closeStatPanel(); return; }
@@ -6536,7 +6732,6 @@ addEventListener('keydown', e => {
     return;
   }
   keys[k] = true;
-  if (state === 'levelup' && ['1', '2', '3'].includes(k)) { pickCard(+k - 1); return; }
   if (k === 'tab' && (state === 'playing' || state === 'paused')) { window.openStatPanel(); return; }
   if (state === 'playing') {
     if (k === 'o') { autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();return; }
@@ -6664,6 +6859,24 @@ document.getElementById('screenShakeToggle').onclick=()=>{screenShakeEnabled=!sc
 const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;__npReduceMotionExplicit=true;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const colorToggle=document.getElementById('colorToggle');if(colorToggle)colorToggle.onclick=()=>{colorIntensity=colorIntensity>=1.2?0.8:(colorIntensity>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const textToggle=document.getElementById('textToggle');if(textToggle)textToggle.onclick=()=>{textScale=textScale>=1.2?0.9:(textScale>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
+const highContrastToggle=document.getElementById('highContrastToggle');if(highContrastToggle)highContrastToggle.onclick=()=>{highContrast=!highContrast;window.applySettingsVisuals();window.updateSettingsButtons();window.saveSettings();};
+const controlsToggle=document.getElementById('controlsToggle'),keyBindingsPanel=document.getElementById('keyBindingsPanel'),keyBindingList=document.getElementById('keyBindingList');
+if(controlsToggle&&keyBindingsPanel)controlsToggle.onclick=()=>{
+  const opening=keyBindingsPanel.hidden;keyBindingsPanel.hidden=!opening;
+  if(!opening&&__npKeybindCaptureAction){__npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_CANCELLED';}
+  else if(opening)__npKeyBindingStatusKey='';
+  refreshKeyBindingsUI();
+};
+if(keyBindingList)keyBindingList.addEventListener('click',e=>{
+  const button=e.target&&e.target.closest?e.target.closest('button[data-bind-action]'):null;
+  if(!button)return;
+  const action=__npKeyBindingActions.find(item=>item.id===button.dataset.bindAction);if(!action)return;
+  __npKeybindCaptureAction=action.id;__npKeyBindingStatusKey='PRESS_A_KEY';refreshKeyBindingsUI();button.focus();
+});
+const resetKeyBindingsBtn=document.getElementById('resetKeyBindingsBtn');if(resetKeyBindingsBtn)resetKeyBindingsBtn.onclick=()=>{
+  __npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_UPDATED';keyBindings=__npDefaultKeyBindings();
+  resetInput();refreshKeyHints();refreshKeyBindingsUI();window.saveSettings();
+};
 const langToggle=document.getElementById('langToggle');if(langToggle)langToggle.onclick=()=>{currentLang=currentLang==='en'?'vi':'en';window.applyLang();window.updateSettingsButtons();window.saveSettings();};
 const tutorialBtn=document.getElementById('tutorialBtn');if(tutorialBtn)tutorialBtn.onclick=()=>{window.initAudio();window.openTutorial();};
 const tutorialCloseBtn=document.getElementById('tutorialCloseBtn');if(tutorialCloseBtn)tutorialCloseBtn.onclick=()=>window.closeTutorial();
@@ -10958,11 +11171,23 @@ function reloadProfileFromCrazyGamesData(){
         window.applySettingsVisuals&&window.applySettingsVisuals();
         window.updateSettingsButtons&&window.updateSettingsButtons();
       }
+      if(typeof newSettings.highContrast==='boolean'){
+        highContrast=newSettings.highContrast;
+        window.applySettingsVisuals&&window.applySettingsVisuals();
+        window.updateSettingsButtons&&window.updateSettingsButtons();
+      }
+      if(Object.prototype.hasOwnProperty.call(newSettings,'keyBindings')){
+        const synced=__npSanitizeKeyBindings(newSettings.keyBindings);
+        if(JSON.stringify(synced)!==JSON.stringify(keyBindings)){
+          keyBindings=synced;__npKeybindCaptureAction=null;__npKeyBindingStatusKey='';
+          resetInput();refreshKeyHints();refreshKeyBindingsUI();
+        }
+      }
       if(['nearest','elite','boss'].includes(newSettings.autoTargetMode)){
         autoTargetMode=newSettings.autoTargetMode;
         window.updateSettingsButtons&&window.updateSettingsButtons();
       }
-      if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
+      if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();window.updateSettingsButtons&&window.updateSettingsButtons();}
       if(__npHasShipClass(newSettings.shipClass)){
         shipClass=newSettings.shipClass;
         updateShipClassButtons();
@@ -10991,7 +11216,7 @@ function tutorialHtml(){
       <div class="tSec"><div class="tHead">${L('TUT_OBJ')}</div>
       ${L('TUT_OBJ_DESC')}</div>
       <div class="tSec"><div class="tHead">${L('TUT_PC')}</div>
-      ${L('TUT_PC_DESC')}</div>
+      ${__npFormatKeyHintHtml(L('TUT_PC_DESC'))}</div>
       <div class="tSec"><div class="tHead">${L('TUT_MOB')}</div>
       ${L('TUT_MOB_DESC')}</div>
       <div class="tSec"><div class="tHead">${L('TUT_COMBAT')}</div>
@@ -12273,7 +12498,7 @@ function __npRetryFromDeath(){
 window.__npRetryFromDeath=__npRetryFromDeath;
 addEventListener('keydown',e=>{
   if(e.repeat||e.isComposing||e.key==='Process'||e.keyCode===229)return;
-  if(isEditableTarget(e.target)||state!=='dead'||keyId(e)!=='r')return;
+  if(isEditableTarget(e.target)||state!=='dead'||e.code!=='KeyR')return;
   if(__npRetryFromDeath())e.preventDefault();
 });
 
@@ -12380,7 +12605,7 @@ try {
   // Export core gameplay functions so later patch layers can safely reference them
   // across IIFE boundaries without causing ReferenceError.
   // Skill click/tap help tooltip (PC + mobile safe)
-(function installSkillTooltip(){const box=document.getElementById('npSkillTooltip');if(!box)return;const info=[['E · TIME FRACTURE','Freezes nearby enemies in place for 4 seconds.'],['R · NOVA BURST','Radial explosion / ultimate effect around your ship.'],['F · PHANTOM RUSH','Invulnerable rush. Now collides with walls and pushes out safely.'],['G · ORBITAL SHIELD','Summons orbiting shields that damage enemies and block bullets.'],['T · PLASMA STORM','Hold/aim a wide energy beam. More kills increase its resonance damage.']];let timer=0;function show(i){const it=info[i];if(!it)return;box.innerHTML='<b>'+it[0]+'</b><br>'+it[1];box.classList.add('show');box.setAttribute('aria-hidden','false');clearTimeout(timer);timer=setTimeout(()=>{box.classList.remove('show');box.setAttribute('aria-hidden','true');},4200);}for(let i=0;i<5;i++){const el=document.getElementById('sk'+i);if(!el)continue;el.addEventListener('click',e=>{if(state==='playing'||state==='paused'||state==='levelup'){show(i);e.preventDefault();}},true);el.addEventListener('pointerenter',()=>show(i));}})();
+(function installSkillTooltip(){const box=document.getElementById('npSkillTooltip');if(!box)return;const names=['TIME FRACTURE','NOVA BURST','PHANTOM RUSH','ORBITAL SHIELD','PLASMA STORM'],info=['Freezes nearby enemies in place for 4 seconds.','Radial explosion / ultimate effect around your ship.','Invulnerable rush. Now collides with walls and pushes out safely.','Summons orbiting shields that damage enemies and block bullets.','Hold/aim a wide energy beam. More kills increase its resonance damage.'];let timer=0;function show(i){const description=info[i];if(!description)return;const binding=__npKeyBindingLabel('skill'+(i+1));box.innerHTML='<b>'+binding+' · '+names[i]+'</b><br>'+description;box.classList.add('show');box.setAttribute('aria-hidden','false');clearTimeout(timer);timer=setTimeout(()=>{box.classList.remove('show');box.setAttribute('aria-hidden','true');},4200);}for(let i=0;i<5;i++){const el=document.getElementById('sk'+i);if(!el)continue;el.addEventListener('click',e=>{if(state==='playing'||state==='paused'||state==='levelup'){show(i);e.preventDefault();}},true);el.addEventListener('pointerenter',()=>show(i));}})();
 
   // S-HIGH-1 FIX: do NOT export __cgRevivePlayer to window scope. Previously a user
   // could open DevTools and call window.__cgRevivePlayer() to revive instantly —
@@ -12645,7 +12870,7 @@ try {
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
-      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang,shipClass};},
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,highContrast,keyBindings:Object.assign({},keyBindings),mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang,shipClass};},
       getAchievementCatalogForTest(){return ACHIEVE_LIST.map(a=>({id:a.id,name:a.name,desc:a.desc,unlocked:achievements[a.id]===true}));},
       getAchievementProgressForTest(id){const a=ACHIEVE_LIST.find(x=>x.id===id);return a?__npAchievementProgress(a):null;},
       getAchievementsForTest(){return Object.assign({},achievements);},

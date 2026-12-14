@@ -1772,15 +1772,22 @@ test('CrazyGames restores saved motion and auto-target preferences across settin
   const explicitLocal = bootWithPreference({ reduceMotion: false }, true);
   try {
     assert(sdkChoice.win.document.body.classList.contains('reduced-motion'), 'the OS supplies the initial default before SDK settings load');
-    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false, autoTargetMode: 'boss' });
+    const sdkBindings=Object.assign({},sdkChoice.win.__npQA.getSettingsForTest().keyBindings,{moveUp:'KeyI'});
+    const sdkChoiceData = attachSDKSettings(sdkChoice.win, { reduceMotion: false, autoTargetMode: 'boss', highContrast: true, keyBindings: sdkBindings, lang: 'vi' });
     sdkChoice.win.__npQA.reloadProfileFromCrazyGamesDataForTest();
-    assert(sdkChoice.win.__npQA.getSettingsForTest().autoTargetMode==='boss', 'SDK target priority overrides the boot-time default');
-    assert(sdkChoice.win.document.getElementById('autoTargetToggle').textContent==='TARGET: BOSS', 'the settings control reflects the synced target priority');
+    const sdkPrefs=sdkChoice.win.__npQA.getSettingsForTest();
+    assert(sdkPrefs.autoTargetMode==='boss', 'SDK target priority overrides the boot-time default');
+    assert(sdkChoice.win.document.getElementById('autoTargetToggle').textContent==='MỤC TIÊU: BOSS', 'the settings control reflects the synced target priority in the synced language');
     assert(!sdkChoice.win.document.body.classList.contains('reduced-motion'), 'SDK saved false overrides the OS reduced-motion preference');
     assert(sdkChoice.win.document.getElementById('motionToggle').classList.contains('on'), 'the settings button reflects the SDK motion choice');
+    assert(sdkPrefs.highContrast===true&&sdkChoice.win.document.body.classList.contains('high-contrast'), 'SDK high contrast is validated and applied live');
+    assert(sdkChoice.win.document.getElementById('highContrastToggle').textContent==='TƯƠNG PHẢN CAO BẬT', 'the synced language refreshes the high-contrast label');
+    assert(sdkPrefs.keyBindings.moveUp==='KeyI'&&sdkChoice.win.document.getElementById('howto').innerHTML.includes('<b>I/A/S/D'), 'SDK key bindings update gameplay hints');
     sdkChoice.win.saveSettings();
-    assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).reduceMotion === false, 'a later unrelated save preserves the applied SDK false choice');
-    assert(JSON.parse(sdkChoiceData.get('np_settings_v3')).autoTargetMode==='boss', 'a later settings save keeps the synchronized target priority');
+    const persistedSdkSettings=JSON.parse(sdkChoiceData.get('np_settings_v3'));
+    assert(persistedSdkSettings.reduceMotion === false, 'a later unrelated save preserves the applied SDK false choice');
+    assert(persistedSdkSettings.autoTargetMode==='boss', 'a later settings save keeps the synchronized target priority');
+    assert(persistedSdkSettings.highContrast===true&&persistedSdkSettings.keyBindings.moveUp==='KeyI', 'later saves retain high contrast and customized bindings');
     assert(JSON.parse(sdkChoice.win.localStorage.getItem('np_settings_v3')).reduceMotion === false, 'the applied SDK choice is mirrored to local storage on save');
 
     const osDefaultData = attachSDKSettings(osDefault.win, { lang: 'en' });
@@ -5060,8 +5067,8 @@ test('a hostile settings blob cannot crash boot or install out-of-range values',
     ['number', '42'],
     ['array', '[1,2]'],
     ['text', '"hello"'],
-    ['hostile', JSON.stringify({vol:9,sfxVol:-3,gfx:99,fpsCap:-5,colorIntensity:1e9,textScale:-8,mobileCombatScale:1e6,mobileOpacity:-4,autoTargetMode:'constructor'})],
-    ['null-fields', JSON.stringify({gfx:null,vol:null,sfxVol:null,fpsCap:null,colorIntensity:null,textScale:null,mobileCombatScale:null,mobileOpacity:null})],
+    ['hostile', JSON.stringify({vol:9,sfxVol:-3,gfx:99,fpsCap:-5,colorIntensity:1e9,textScale:-8,mobileCombatScale:1e6,mobileOpacity:-4,autoTargetMode:'constructor',highContrast:'true'})],
+    ['null-fields', JSON.stringify({gfx:null,vol:null,sfxVol:null,fpsCap:null,colorIntensity:null,textScale:null,mobileCombatScale:null,mobileOpacity:null,highContrast:true})],
   ];
   for(const [label, json] of cases){
     const { win } = HARNESS.createWindow(BUNDLE, {desktop:true, settingsJson:json});
@@ -5069,6 +5076,9 @@ test('a hostile settings blob cannot crash boot or install out-of-range values',
       const r = HARNESS.bootGame(win, BUNDLE, {desktop:true});
       assert(!r.thrown, label + ': boot threw ' + r.thrown);
       const s = win.__npQA.getSettingsForTest();
+      const shouldHighContrast=label==='null-fields';
+      assert(s.highContrast===shouldHighContrast,label+': only the exact saved boolean enables high contrast');
+      assert(win.document.body.classList.contains('high-contrast')===shouldHighContrast,label+': boot applies the sanitized high-contrast preference');
       assert(Number.isInteger(s.gfx) && s.gfx >= 0 && s.gfx <= 3, label + ': gfx in range, got ' + s.gfx);
       assert([30,60,90,120].includes(s.fpsCap), label + ': fpsCap is an allowed preset, got ' + s.fpsCap);
       assert(s.vol >= 0 && s.vol <= 1 && s.sfxVol >= 0 && s.sfxVol <= 1, label + ': volumes in [0,1]');
@@ -6051,6 +6061,130 @@ test('artifact saves allow only unique known unlocks before applying permanent b
     let victoryError=null;try{harness.win.__npQA.winAdventureModeForTest();}catch(e){victoryError=e;}
     assert(!victoryError,'non-string artifact entries cannot crash victory reward processing');
   }finally{harness.dom.window.close();}
+});
+
+test('high-contrast HUD mode is live, accessible, localized and persistent', () => {
+  const toggle=doc.getElementById('highContrastToggle'),langToggle=doc.getElementById('langToggle');
+  const originalLang=win.__npQA.getSettingsForTest().lang;
+  assert(toggle.getAttribute('aria-pressed')==='false'&&!doc.body.classList.contains('high-contrast'),'high contrast starts OFF without changing the default appearance');
+  try{
+    toggle.click();
+    assert(toggle.getAttribute('aria-pressed')==='true'&&doc.body.classList.contains('high-contrast'),'the toggle applies the high-contrast HUD class immediately');
+    if(win.__npQA.getSettingsForTest().lang!=='en')langToggle.click();
+    assert(toggle.textContent==='HIGH CONTRAST ON','the English label reflects the active setting');
+    let saved=JSON.parse(win.localStorage.getItem('np_settings_v3'));
+    assert(saved.highContrast===true,'high-contrast preference is saved with settings');
+
+    langToggle.click();
+    assert(toggle.textContent==='TƯƠNG PHẢN CAO BẬT'&&doc.body.classList.contains('high-contrast'),'language changes preserve and localize the active preference');
+    saved=JSON.parse(win.localStorage.getItem('np_settings_v3'));
+    assert(saved.highContrast===true,'an unrelated settings save retains high contrast');
+    langToggle.click();
+    assert(toggle.textContent==='HIGH CONTRAST ON','switching back restores the English label without losing the preference');
+    assert(HTML.includes('body.high-contrast .menuBtn')&&HTML.includes('body.high-contrast :focus-visible'),'high contrast supplies stronger panel and focus boundaries');
+  }finally{
+    if(win.__npQA.getSettingsForTest().lang!==originalLang)langToggle.click();
+    if(win.__npQA.getSettingsForTest().highContrast)toggle.click();
+  }
+});
+
+test('keyboard controls rebind safely, update hints, persist, and drive the live game', () => {
+  const qa=win.__npQA,toggle=doc.getElementById('controlsToggle'),panel=doc.getElementById('keyBindingsPanel'),list=doc.getElementById('keyBindingList');
+  const langToggle=doc.getElementById('langToggle'),mobileToggle=doc.getElementById('mobileToggle');
+  const originalLang=qa.getSettingsForTest().lang,wasMobile=qa.getMobile()!==null;
+  const send=(key,code,repeat=false)=>win.dispatchEvent(new win.KeyboardEvent('keydown',{key,code,repeat,bubbles:true,cancelable:true}));
+  const capture=id=>list.querySelector('button[data-bind-action="'+id+'"]').click();
+  try{
+    if(qa.getSettingsForTest().lang!=='en')langToggle.click();
+    if(qa.getMobile()!==null)mobileToggle.click();
+    win.backToMenu();
+    win.transitionTimer=0;win.__npTransitionGameplayHold=false;
+    assert(panel.hidden&&list.children.length===0,'the keyboard disclosure is closed and its rows are lazily built');
+    toggle.click();
+    assert(!panel.hidden&&toggle.getAttribute('aria-expanded')==='true','the keyboard-controls disclosure opens and announces its state');
+    assert(list.querySelectorAll('button[data-bind-action]').length===19,'all 19 gameplay actions have a keyboard binding control');
+    assert(doc.getElementById('keyBindingTitle').textContent==='KEYBOARD CONTROLS','the open panel has a distinct localized title');
+
+    const reset=doc.getElementById('resetKeyBindingsBtn');reset.click();
+    capture('moveUp');
+    assert(list.querySelector('button[data-bind-action="moveUp"]').getAttribute('aria-pressed')==='true','the selected binding announces active key capture');
+    send('i','KeyI');
+    assert(qa.getSettingsForTest().keyBindings.moveUp==='KeyI','a new key is applied to the selected action');
+    assert(doc.getElementById('howto').innerHTML.includes('<b>I/A/S/D/Arrows</b>'),'the on-screen control hint follows the rebind');
+    assert(JSON.parse(win.localStorage.getItem('np_settings_v3')).keyBindings.moveUp==='KeyI','custom bindings persist with the settings record');
+
+    capture('moveDown');send('i','KeyI');
+    assert(qa.getSettingsForTest().keyBindings.moveDown==='KeyS'&&doc.getElementById('keyBindingStatus').textContent==='That key is already assigned.','duplicate bindings are rejected without replacing either action');
+    send('Escape','Escape');
+    assert(doc.getElementById('keyBindingStatus').textContent==='Key change cancelled.','Escape exits capture without changing the previous binding');
+    capture('moveDown');send('r','KeyR');
+    assert(qa.getSettingsForTest().keyBindings.moveDown==='KeyS'&&doc.getElementById('keyBindingStatus').textContent==='That key is reserved for another action.','the fixed death-retry key cannot be stolen by another action');
+    send('Escape','Escape');
+    capture('moveDown');send('Tab','Tab');
+    assert(qa.getSettingsForTest().keyBindings.moveDown==='KeyS'&&doc.getElementById('keyBindingStatus').textContent==='Use a letter, number, arrow or Space.','unsupported browser/UI keys are rejected safely');
+    send('Escape','Escape');
+
+    capture('skill2');send('x','KeyX');capture('weaponToggle');send('p','KeyP');capture('weapon1');send('j','KeyJ');
+    const custom=qa.getSettingsForTest().keyBindings;
+    assert(custom.skill2==='KeyX'&&custom.weaponToggle==='KeyP'&&custom.weapon1==='KeyJ','skill and weapon actions can be customized independently');
+    assert(doc.getElementById('howto').innerHTML.includes('<b>E/X/F/G/T</b>'),'tutorial skill hint follows its rebound keys: '+doc.getElementById('howto').innerHTML);
+    assert(doc.querySelector('#sk1 .kb').textContent==='X','skill label follows Nova Burst binding: '+doc.querySelector('#sk1 .kb').textContent);
+    doc.getElementById('sk1').dispatchEvent(new win.Event('pointerenter'));
+    assert(doc.getElementById('npSkillTooltip').innerHTML.includes('<b>X · NOVA BURST</b>'),'the skill tooltip follows the rebound key');
+
+    const fc=desktopStartRun(win,doc);fc.run(win,100,16);
+    const player=qa.getPlayer(),startY=player.y;
+    send('i','');fc.next(win,16);
+    assert(player.y<startY,'the rebound movement key still maps when an input source omits KeyboardEvent.code');
+    win.dispatchEvent(new win.KeyboardEvent('keyup',{key:'i',code:'KeyI',bubbles:true}));fc.next(win,16);
+    const yAfterRelease=player.y;
+    send('w','KeyW');fc.next(win,16);
+    assert(player.y===yAfterRelease,'the replaced default movement key no longer acts as a duplicate');
+    win.dispatchEvent(new win.KeyboardEvent('keyup',{key:'w',code:'KeyW',bubbles:true}));
+    send('p','KeyP');
+    assert(player.weapon==='sword','the rebound cycle-weapon key changes weapons');
+    send('p','KeyP',true);
+    assert(player.weapon==='sword','holding cycle-weapon does not toggle repeatedly on key-repeat');
+    win.dispatchEvent(new win.KeyboardEvent('keyup',{key:'p',code:'KeyP',bubbles:true}));
+    send('q','KeyQ');
+    assert(player.weapon==='sword','the replaced default weapon key is inactive');
+    win.dispatchEvent(new win.KeyboardEvent('keyup',{key:'q',code:'KeyQ',bubbles:true}));
+    send('j','KeyJ');
+    assert(player.weapon==='gun','the customized weapon-slot key equips its weapon');
+    win.dispatchEvent(new win.KeyboardEvent('keyup',{key:'j',code:'KeyJ',bubbles:true}));
+
+    for(const orb of qa.getOrbsForTest()){orb.x=player.x+10000;orb.y=player.y+10000;}
+    player.xp=player.xpNext-2;
+    const levelEnemy=qa.spawnEnemyForTest('grunt',player.x,player.y);
+    assert(levelEnemy&&qa.killEnemyForTest(levelEnemy),'the controlled enemy kill creates a real XP orb');
+    assert(qa.getOrbsForTest().some(orb=>orb.val===2),'the XP orb is worth exactly the threshold remainder');
+    fc.next(win,16);
+    assert(qa.getState()==='levelup','collecting the orb opens a level-up offer');
+    send('1','Digit1');
+    assert(qa.getState()==='playing','the physical 1 key still selects a level-up card after weapon 1 is rebound');
+
+    qa.damagePlayerForTest(99999,'hazard');fc.run(win,100,16);
+    send('r','KeyR');
+    assert(doc.body.dataset.state==='playing','R remains the fixed death-retry key after Nova Burst is rebound');
+
+    langToggle.click();
+    assert(list.querySelector('[data-binding-row="moveUp"] .keyBindingLabel').textContent==='DI CHUYỂN LÊN','binding action names localize without replacing the custom key');
+    reset.click();
+    const defaults=qa.getSettingsForTest().keyBindings;
+    assert(defaults.moveUp==='KeyW'&&defaults.skill2==='KeyR'&&defaults.weaponToggle==='KeyQ','Restore Defaults returns every action to its canonical key');
+    assert(JSON.parse(win.localStorage.getItem('np_settings_v3')).keyBindings.skill2==='KeyR','restored defaults are persisted');
+    toggle.click();
+    assert(panel.hidden&&toggle.getAttribute('aria-expanded')==='false','the keyboard-controls disclosure closes accessibly');
+  }finally{
+    if(!panel.hidden){
+      const reset=doc.getElementById('resetKeyBindingsBtn');if(reset)reset.click();
+      toggle.click();
+    }
+    if(qa.getSettingsForTest().lang!==originalLang)langToggle.click();
+    if((qa.getMobile()!==null)!==wasMobile)mobileToggle.click();
+    if(doc.body.dataset.state!=='menu')win.backToMenu();
+    win.transitionTimer=0;win.__npTransitionGameplayHold=false;
+  }
 });
 
 // ---------------------------------------------------------------------------

@@ -1156,11 +1156,23 @@ function reloadProfileFromCrazyGamesData(){
         window.applySettingsVisuals&&window.applySettingsVisuals();
         window.updateSettingsButtons&&window.updateSettingsButtons();
       }
+      if(typeof newSettings.highContrast==='boolean'){
+        highContrast=newSettings.highContrast;
+        window.applySettingsVisuals&&window.applySettingsVisuals();
+        window.updateSettingsButtons&&window.updateSettingsButtons();
+      }
+      if(Object.prototype.hasOwnProperty.call(newSettings,'keyBindings')){
+        const synced=__npSanitizeKeyBindings(newSettings.keyBindings);
+        if(JSON.stringify(synced)!==JSON.stringify(keyBindings)){
+          keyBindings=synced;__npKeybindCaptureAction=null;__npKeyBindingStatusKey='';
+          resetInput();refreshKeyHints();refreshKeyBindingsUI();
+        }
+      }
       if(['nearest','elite','boss'].includes(newSettings.autoTargetMode)){
         autoTargetMode=newSettings.autoTargetMode;
         window.updateSettingsButtons&&window.updateSettingsButtons();
       }
-      if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();}
+      if((newSettings.lang==='vi'||newSettings.lang==='en')&&newSettings.lang!==currentLang){currentLang=newSettings.lang;window.applyLang&&window.applyLang();window.updateSettingsButtons&&window.updateSettingsButtons();}
       if(__npHasShipClass(newSettings.shipClass)){
         shipClass=newSettings.shipClass;
         updateShipClassButtons();
@@ -1189,7 +1201,7 @@ function tutorialHtml(){
       <div class="tSec"><div class="tHead">${L('TUT_OBJ')}</div>
       ${L('TUT_OBJ_DESC')}</div>
       <div class="tSec"><div class="tHead">${L('TUT_PC')}</div>
-      ${L('TUT_PC_DESC')}</div>
+      ${__npFormatKeyHintHtml(L('TUT_PC_DESC'))}</div>
       <div class="tSec"><div class="tHead">${L('TUT_MOB')}</div>
       ${L('TUT_MOB_DESC')}</div>
       <div class="tSec"><div class="tHead">${L('TUT_COMBAT')}</div>

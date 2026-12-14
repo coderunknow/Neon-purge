@@ -1,4 +1,44 @@
 const STORE={settings:'np_settings_v3',shop:'np_shopOwned_v3',gold:'np_gold_v3',highscore:'np_highscore',achieve:'np_achieve',daily:'np_daily_contract_v1'};
+const __npKeyBindingActions=Object.freeze([
+  Object.freeze({id:'moveUp',key:'w',defaultCode:'KeyW',label:'CONTROL_MOVE_UP'}),
+  Object.freeze({id:'moveDown',key:'s',defaultCode:'KeyS',label:'CONTROL_MOVE_DOWN'}),
+  Object.freeze({id:'moveLeft',key:'a',defaultCode:'KeyA',label:'CONTROL_MOVE_LEFT'}),
+  Object.freeze({id:'moveRight',key:'d',defaultCode:'KeyD',label:'CONTROL_MOVE_RIGHT'}),
+  Object.freeze({id:'dash',key:' ',defaultCode:'Space',label:'CONTROL_DASH'}),
+  Object.freeze({id:'weaponToggle',key:'q',defaultCode:'KeyQ',label:'CONTROL_CYCLE_WEAPON'}),
+  Object.freeze({id:'weapon1',key:'1',defaultCode:'Digit1',label:'CONTROL_WEAPON_GUN'}),
+  Object.freeze({id:'weapon2',key:'2',defaultCode:'Digit2',label:'CONTROL_WEAPON_SWORD'}),
+  Object.freeze({id:'weapon3',key:'3',defaultCode:'Digit3',label:'CONTROL_WEAPON_ROCKET'}),
+  Object.freeze({id:'weapon4',key:'4',defaultCode:'Digit4',label:'CONTROL_WEAPON_RAIL'}),
+  Object.freeze({id:'autoFire',key:'o',defaultCode:'KeyO',label:'CONTROL_AUTO_FIRE'}),
+  Object.freeze({id:'autoTarget',key:'v',defaultCode:'KeyV',label:'CONTROL_TARGET_PRIORITY'}),
+  Object.freeze({id:'skill1',key:'e',defaultCode:'KeyE',label:'CONTROL_SKILL_1'}),
+  Object.freeze({id:'skill2',key:'r',defaultCode:'KeyR',label:'CONTROL_SKILL_2'}),
+  Object.freeze({id:'skill3',key:'f',defaultCode:'KeyF',label:'CONTROL_SKILL_3'}),
+  Object.freeze({id:'skill4',key:'g',defaultCode:'KeyG',label:'CONTROL_SKILL_4'}),
+  Object.freeze({id:'skill5',key:'t',defaultCode:'KeyT',label:'CONTROL_SKILL_5'}),
+  Object.freeze({id:'shop',key:'b',defaultCode:'KeyB',label:'CONTROL_SHOP'}),
+  Object.freeze({id:'craft',key:'k',defaultCode:'KeyK',label:'CONTROL_CRAFT'}),
+]);
+const __npKeyBindingAllowedCodes=Object.freeze([
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(letter=>'Key'+letter),
+  ...'0123456789'.split('').map(number=>'Digit'+number),
+  'ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'
+]);
+const __npKeyBindingDefaults=Object.freeze(Object.fromEntries(__npKeyBindingActions.map(action=>[action.id,action.defaultCode])));
+function __npDefaultKeyBindings(){return Object.assign({},__npKeyBindingDefaults);}
+function __npSanitizeKeyBindings(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return __npDefaultKeyBindings();
+  const out={},used=new Set();
+  for(const action of __npKeyBindingActions){
+    if(!Object.prototype.hasOwnProperty.call(raw,action.id))return __npDefaultKeyBindings();
+    const code=raw[action.id];
+    if(typeof code!=='string'||!__npKeyBindingAllowedCodes.includes(code)||used.has(code))return __npDefaultKeyBindings();
+    if(code==='KeyR'&&action.id!=='skill2')return __npDefaultKeyBindings();
+    used.add(code);out[action.id]=code;
+  }
+  return out;
+}
 const __npShipClassIds=Object.freeze(['balanced','scout','vanguard','engineer']);
 const __npShipClassConfig=Object.freeze({
   balanced:Object.freeze({hp:1,speed:1,magnet:1,engineer:1}),
@@ -113,6 +153,8 @@ function __npSanitizeSettings(raw){
   if(![30,60,90,120].includes(s.fpsCap))out.fpsCap=60;
   out.autoTargetMode=['nearest','elite','boss'].includes(s.autoTargetMode)?s.autoTargetMode:'nearest';
   out.shipClass=__npHasShipClass(s.shipClass)?s.shipClass:'balanced';
+  out.highContrast=s.highContrast===true;
+  out.keyBindings=__npSanitizeKeyBindings(s.keyBindings);
   return out;
 }
 const savedSettings=__npSanitizeSettings(loadJSON(STORE.settings,{}));
@@ -121,6 +163,7 @@ let shipClass=savedSettings.shipClass;
 const LANG={
   en:{
     HULL:'HULL INTEGRITY',SHIELD:'SHIELD',MANA:'ENERGY',XP:'EXPERIENCE',WAVE:'WAVE',CLASSIC:'CLASSIC',DIFFICULTY:'DIFFICULTY',TIME_LEFT:'TIME REMAINING',BOSS_ACTIVE:'BOSS ENGAGED',RESUME:'RESUME',SHOP:'ARMORY',SETTINGS:'SETTINGS',BACK:'BACK',MAIN_MENU:'MAIN MENU',PAUSED:'SYSTEM PAUSED',LEVEL_UP:'SYSTEM UPGRADE',READY:'READY',NO_MANA:'INSUFFICIENT ENERGY',NOT_ENOUGH_GOLD:'INSUFFICIENT CREDITS',REROLLED:'MODIFIED',STATS:'STATISTICS',SELECT_SHIP_CLASS:'SELECT YOUR SHIP',SHIP_CLASS_NOTE:'Applies to new runs; Continue keeps its saved class.',SHIP_CLASS_BALANCED:'BALANCED',SHIP_CLASS_BALANCED_DESC:'Standard hull and drive. No trade-offs.',SHIP_CLASS_SCOUT:'SCOUT',SHIP_CLASS_SCOUT_DESC:'+18% speed, +15% pickup range, −12% max hull.',SHIP_CLASS_VANGUARD:'VANGUARD',SHIP_CLASS_VANGUARD_DESC:'+25% max hull, −10% speed.',SHIP_CLASS_ENGINEER:'ENGINEER',SHIP_CLASS_ENGINEER_DESC:'+25% turret efficiency, +30% pickup range, −10% speed and hull.',SHARE_BEST:'SHARE BEST RUN',BEST_RUN:'BEST RUN',RUN_TIME:'TIME',SHIP_CLASS_LABEL:'SHIP CLASS',DEFEAT:'DEFEAT',SHARE_COPIED:'RUN SUMMARY COPIED',SHARE_OPENED:'SHARE SHEET OPENED',SHARE_CANCELLED:'SHARE CANCELLED',SHARE_SELECT_COPY:'SELECT TEXT TO COPY',SHARE_FALLBACK_LABEL:'Run summary to copy',SHARE_NO_RUN:'NO RUNS YET',CLOSE:'CLOSE',CRAFT:'CRAFT',CRAFT_STATION:'CRAFTING STATION',MATERIALS:'RESOURCES',HINT_PC:'<b>WASD/Arrows</b> Move · <b>Mouse</b> Aim · <b>LMB</b> Fire · <b>SPACE</b> Dash<br><b>Q/1-4</b> Weapon · <b>O</b> Auto-fire · <b>V</b> Target priority · <b>E/R/F/G/T</b> Skills · <b>B</b> Shop · <b>K</b> Craft · <b>TAB</b> Stats · <b>ESC</b> Pause',HINT_MOBILE:'<b>Touch</b> Move/Fire · <b>Left Stick</b> Move · <b>Right Stick</b> Aim & Fire<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Skills · <b>CRAFT</b> Craft · <b>WPN</b> Weapon · <b>MENU</b> Pause',
+    HIGH_CONTRAST_OFF:'HIGH CONTRAST OFF',HIGH_CONTRAST_ON:'HIGH CONTRAST ON',EDIT_CONTROLS:'EDIT CONTROLS',KEYBOARD_CONTROLS:'KEYBOARD CONTROLS',RESTORE_DEFAULTS:'RESTORE DEFAULTS',PRESS_A_KEY:'PRESS A KEY · ESC TO CANCEL',KEY_BINDING_HELP:'Letters, numbers, arrows and Space are supported. Escape and Tab stay fixed; R retries after defeat (it may also stay on skill 2). Keys 1–3 still pick level-up cards.',KEY_BINDING_BUSY:'That key is already assigned.',KEY_BINDING_RESERVED:'That key is reserved for another action.',KEY_BINDING_INVALID:'Use a letter, number, arrow or Space.',KEY_BINDING_UPDATED:'Key binding updated.',KEY_BINDING_CANCELLED:'Key change cancelled.',FIXED_KEYS:'Fixed: Escape pauses · Tab opens stats · R retries after defeat · 1–3 choose level-up cards.',CONTROL_MOVE_UP:'MOVE UP',CONTROL_MOVE_DOWN:'MOVE DOWN',CONTROL_MOVE_LEFT:'MOVE LEFT',CONTROL_MOVE_RIGHT:'MOVE RIGHT',CONTROL_DASH:'DASH',CONTROL_CYCLE_WEAPON:'CYCLE WEAPON',CONTROL_WEAPON_GUN:'GUN',CONTROL_WEAPON_SWORD:'SWORD',CONTROL_WEAPON_ROCKET:'ROCKET',CONTROL_WEAPON_RAIL:'RAILGUN',CONTROL_AUTO_FIRE:'AUTO-FIRE',CONTROL_TARGET_PRIORITY:'TARGET PRIORITY',CONTROL_SKILL_1:'SKILL 1 · TIME FRACTURE',CONTROL_SKILL_2:'SKILL 2 · NOVA BURST',CONTROL_SKILL_3:'SKILL 3 · PHANTOM RUSH',CONTROL_SKILL_4:'SKILL 4 · ORBITAL SHIELD',CONTROL_SKILL_5:'SKILL 5 · PLASMA STORM',CONTROL_SHOP:'OPEN SHOP',CONTROL_CRAFT:'OPEN CRAFTING',
     SURE:'Are you sure?',RESTART_RUN:'Restart current run?',CLEAR_DATA:'Wipe all system data? This cannot be undone!',DELETE_ALL:'DELETE ALL',CANCEL:'CANCEL',YES:'YES',NO:'NO',VICTORY:'VICTORY ACHIEVED',EVACUATION_SUCCESS:'UFO EVACUATION SUCCESSFUL',SESSION_SUMMARY:'SESSION SUMMARY',WATCH_AD_REVIVE:'WATCH AD TO REVIVE',REWARD_REVIVE:'REWARD REVIVE!',TOTAL_BADGES:'TOTAL BADGES',SCORE:'SCORE',KILLS:'KILLS',GOLD_EARNED:'GOLD EARNED',
     BADGE_MUTATED:'MUTATED VICTORY BADGE',BADGE_SAHARA:'SAHARA ELITE BADGE',BADGE_MUTATED_EFF:'+15% Max HP & +15% Damage',BADGE_SAHARA_EFF:'+15% Move Speed & +15% Dodge',
     SURE_RESTART:'Restart current run?',SURE_CLEAR:'Wipe all system data? This cannot be undone!',
@@ -138,6 +181,7 @@ const LANG={
   vi:{
     SCORE:'ĐIỂM',KILLS:'HẠ GỤC',GOLD_EARNED:'VÀNG KIẾM ĐƯỢC',
     HULL:'VỎ TÀU',SHIELD:'GIÁP',MANA:'NĂNG LƯỢNG',XP:'KINH NGHIỆM',WAVE:'LÀN SÓNG',CLASSIC:'CỔ ĐIỂN',DIFFICULTY:'ĐỘ KHÓ',TIME_LEFT:'CÒN LẠI',BOSS_ACTIVE:'BOSS XUẤT HIỆN',RESUME:'TIẾP TỤC',SHOP:'CỬA HÀNG',SETTINGS:'CÀI ĐẶT',BACK:'QUAY LẠI',MAIN_MENU:'MENU CHÍNH',PAUSED:'TẠM DỪNG',LEVEL_UP:'NÂNG CẤP',READY:'SẴN SÀNG',NO_MANA:'HẾT NĂNG LƯỢNG',NOT_ENOUGH_GOLD:'KHÔNG ĐỦ VÀNG',REROLLED:'ĐÃ ĐỔI',STATS:'CHỈ SỐ',SELECT_SHIP_CLASS:'CHỌN LỚP TÀU',SHIP_CLASS_NOTE:'Áp dụng cho lượt mới; Tiếp tục giữ nguyên lớp tàu đã lưu.',SHIP_CLASS_BALANCED:'CÂN BẰNG',SHIP_CLASS_BALANCED_DESC:'Vỏ tàu và động cơ tiêu chuẩn. Không có điểm yếu.',SHIP_CLASS_SCOUT:'TRINH SÁT',SHIP_CLASS_SCOUT_DESC:'Tốc độ +18%, tầm hút +15%, máu tối đa −12%.',SHIP_CLASS_VANGUARD:'TIÊN PHONG',SHIP_CLASS_VANGUARD_DESC:'Máu tối đa +25%, tốc độ −10%.',SHIP_CLASS_ENGINEER:'KỸ SƯ',SHIP_CLASS_ENGINEER_DESC:'Hiệu suất trụ +25%, tầm hút +30%, tốc độ và máu tối đa −10%.',SHARE_BEST:'CHIA SẺ LƯỢT TỐT NHẤT',BEST_RUN:'LƯỢT CHƠI TỐT NHẤT',RUN_TIME:'THỜI GIAN',SHIP_CLASS_LABEL:'LỚP TÀU',DEFEAT:'THẤT BẠI',SHARE_COPIED:'ĐÃ SAO CHÉP TÓM TẮT LƯỢT CHƠI',SHARE_OPENED:'ĐÃ MỞ BẢNG CHIA SẺ',SHARE_CANCELLED:'ĐÃ HỦY CHIA SẺ',SHARE_SELECT_COPY:'CHỌN VĂN BẢN ĐỂ SAO CHÉP',SHARE_FALLBACK_LABEL:'Tóm tắt lượt chơi để sao chép',SHARE_NO_RUN:'CHƯA CÓ LƯỢT CHƠI',CLOSE:'ĐÓNG',CRAFT:'CHẾ TẠO',CRAFT_STATION:'BÀN CHẾ TẠO',MATERIALS:'NGUYÊN LIỆU',HINT_PC:'<b>WASD/Mũi tên</b> Di chuyển · <b>Chuột</b> Ngắm · <b>LMB</b> Bắn · <b>SPACE</b> Dash<br><b>Q/1-4</b> Vũ khí · <b>O</b> Tự bắn · <b>V</b> Ưu tiên mục tiêu · <b>E/R/F/G/T</b> Kỹ năng · <b>B</b> Shop · <b>K</b> Chế tạo · <b>TAB</b> Chỉ số · <b>ESC</b> Tạm dừng',HINT_MOBILE:'<b>Touch</b> Di chuyển/Bắn · <b>Cần trái</b> Di chuyển · <b>Cần phải</b> Ngắm & giữ để bắn<br><b>DASH</b> Dash · <b>E/R/F/G/T</b> Kỹ năng · <b>CRAFT</b> Chế tạo · <b>WPN</b> Vũ khí · <b>MENU</b> Tạm dừng',
+    HIGH_CONTRAST_OFF:'TƯƠNG PHẢN CAO TẮT',HIGH_CONTRAST_ON:'TƯƠNG PHẢN CAO BẬT',EDIT_CONTROLS:'CHỈNH PHÍM',KEYBOARD_CONTROLS:'ĐIỀU KHIỂN BÀN PHÍM',RESTORE_DEFAULTS:'ĐẶT LẠI PHÍM',PRESS_A_KEY:'NHẤN PHÍM MỚI · ESC ĐỂ HỦY',KEY_BINDING_HELP:'Hỗ trợ chữ cái, số, phím mũi tên và Space. Escape/Tab cố định; R chơi lại sau khi thua (cũng có thể dùng cho kỹ năng 2). Phím 1–3 vẫn chọn thẻ nâng cấp.',KEY_BINDING_BUSY:'Phím này đã được gán.',KEY_BINDING_RESERVED:'Phím này được dành cho chức năng khác.',KEY_BINDING_INVALID:'Dùng chữ cái, số, phím mũi tên hoặc Space.',KEY_BINDING_UPDATED:'Đã cập nhật phím.',KEY_BINDING_CANCELLED:'Đã hủy đổi phím.',FIXED_KEYS:'Phím cố định: Escape tạm dừng · Tab mở chỉ số · R chơi lại sau khi thua · 1–3 chọn thẻ nâng cấp.',CONTROL_MOVE_UP:'DI CHUYỂN LÊN',CONTROL_MOVE_DOWN:'DI CHUYỂN XUỐNG',CONTROL_MOVE_LEFT:'DI CHUYỂN TRÁI',CONTROL_MOVE_RIGHT:'DI CHUYỂN PHẢI',CONTROL_DASH:'DASH',CONTROL_CYCLE_WEAPON:'ĐỔI VŨ KHÍ',CONTROL_WEAPON_GUN:'SÚNG',CONTROL_WEAPON_SWORD:'KIẾM',CONTROL_WEAPON_ROCKET:'ROCKET',CONTROL_WEAPON_RAIL:'RAILGUN',CONTROL_AUTO_FIRE:'TỰ BẮN',CONTROL_TARGET_PRIORITY:'ƯU TIÊN MỤC TIÊU',CONTROL_SKILL_1:'KỸ NĂNG 1 · TIME FRACTURE',CONTROL_SKILL_2:'KỸ NĂNG 2 · NOVA BURST',CONTROL_SKILL_3:'KỸ NĂNG 3 · PHANTOM RUSH',CONTROL_SKILL_4:'KỸ NĂNG 4 · ORBITAL SHIELD',CONTROL_SKILL_5:'KỸ NĂNG 5 · PLASMA STORM',CONTROL_SHOP:'MỞ CỬA HÀNG',CONTROL_CRAFT:'MỞ CHẾ TẠO',
     SURE:'Bạn có chắc chắn không?',RESTART_RUN:'Khởi động lại lượt chơi hiện tại?',CLEAR_DATA:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',DELETE_ALL:'XÓA TẤT CẢ',CANCEL:'HỦY',YES:'CÓ',NO:'KHÔNG',VICTORY:'CHIẾN THẮNG!',EVACUATION_SUCCESS:'SƠ TÁN THÀNH CÔNG',SESSION_SUMMARY:'TỔNG KẾT PHIÊN',WATCH_AD_REVIVE:'XEM QUẢNG CÁO ĐỂ HỒI SINH',REWARD_REVIVE:'HỒI SINH THÀNH CÔNG!',TOTAL_BADGES:'TỔNG HUY HIỆU',
     BADGE_MUTATED:'HUY HIỆU CHIẾN THẮNG ĐỘT BIẾN',BADGE_SAHARA:'HUY HIỆU TINH NHUỆ SAHARA',BADGE_MUTATED_EFF:'+15% Máu tối đa & +15% Sát thương',BADGE_SAHARA_EFF:'+15% Tốc độ di chuyển & +15% Né tránh',
     SURE_RESTART:'Khởi động lại lượt chơi hiện tại?',SURE_CLEAR:'Xóa toàn bộ dữ liệu game? Hành động này không thể hoàn tác!',
@@ -576,6 +620,8 @@ if(__npReducedMotionMedia){
 }
 let colorIntensity=Number.isFinite(savedSettings.colorIntensity)?savedSettings.colorIntensity:1;
 let textScale=Number.isFinite(savedSettings.textScale)?savedSettings.textScale:1;
+let highContrast=savedSettings.highContrast===true;
+let keyBindings=__npSanitizeKeyBindings(savedSettings.keyBindings);
 const glowOn=()=>GFX>=1;
 // The per-GFX-level lookup tables are module constants, not fresh array literals.
 // Written inline (`[0,0.55,1,1.25][GFX]`) each call allocated a new 4-element

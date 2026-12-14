@@ -513,7 +513,7 @@ function __npRetryFromDeath(){
 window.__npRetryFromDeath=__npRetryFromDeath;
 addEventListener('keydown',e=>{
   if(e.repeat||e.isComposing||e.key==='Process'||e.keyCode===229)return;
-  if(isEditableTarget(e.target)||state!=='dead'||keyId(e)!=='r')return;
+  if(isEditableTarget(e.target)||state!=='dead'||e.code!=='KeyR')return;
   if(__npRetryFromDeath())e.preventDefault();
 });
 
@@ -620,7 +620,7 @@ try {
   // Export core gameplay functions so later patch layers can safely reference them
   // across IIFE boundaries without causing ReferenceError.
   // Skill click/tap help tooltip (PC + mobile safe)
-(function installSkillTooltip(){const box=document.getElementById('npSkillTooltip');if(!box)return;const info=[['E · TIME FRACTURE','Freezes nearby enemies in place for 4 seconds.'],['R · NOVA BURST','Radial explosion / ultimate effect around your ship.'],['F · PHANTOM RUSH','Invulnerable rush. Now collides with walls and pushes out safely.'],['G · ORBITAL SHIELD','Summons orbiting shields that damage enemies and block bullets.'],['T · PLASMA STORM','Hold/aim a wide energy beam. More kills increase its resonance damage.']];let timer=0;function show(i){const it=info[i];if(!it)return;box.innerHTML='<b>'+it[0]+'</b><br>'+it[1];box.classList.add('show');box.setAttribute('aria-hidden','false');clearTimeout(timer);timer=setTimeout(()=>{box.classList.remove('show');box.setAttribute('aria-hidden','true');},4200);}for(let i=0;i<5;i++){const el=document.getElementById('sk'+i);if(!el)continue;el.addEventListener('click',e=>{if(state==='playing'||state==='paused'||state==='levelup'){show(i);e.preventDefault();}},true);el.addEventListener('pointerenter',()=>show(i));}})();
+(function installSkillTooltip(){const box=document.getElementById('npSkillTooltip');if(!box)return;const names=['TIME FRACTURE','NOVA BURST','PHANTOM RUSH','ORBITAL SHIELD','PLASMA STORM'],info=['Freezes nearby enemies in place for 4 seconds.','Radial explosion / ultimate effect around your ship.','Invulnerable rush. Now collides with walls and pushes out safely.','Summons orbiting shields that damage enemies and block bullets.','Hold/aim a wide energy beam. More kills increase its resonance damage.'];let timer=0;function show(i){const description=info[i];if(!description)return;const binding=__npKeyBindingLabel('skill'+(i+1));box.innerHTML='<b>'+binding+' · '+names[i]+'</b><br>'+description;box.classList.add('show');box.setAttribute('aria-hidden','false');clearTimeout(timer);timer=setTimeout(()=>{box.classList.remove('show');box.setAttribute('aria-hidden','true');},4200);}for(let i=0;i<5;i++){const el=document.getElementById('sk'+i);if(!el)continue;el.addEventListener('click',e=>{if(state==='playing'||state==='paused'||state==='levelup'){show(i);e.preventDefault();}},true);el.addEventListener('pointerenter',()=>show(i));}})();
 
   // S-HIGH-1 FIX: do NOT export __cgRevivePlayer to window scope. Previously a user
   // could open DevTools and call window.__cgRevivePlayer() to revive instantly —
@@ -885,7 +885,7 @@ try {
       snapshot(){return typeof buildRunSnapshot==='function'?buildRunSnapshot():null;},
       restore(snap){return typeof restoreRunSnapshot==='function'?!!restoreRunSnapshot(snap):false;},
       // Boot-time settings guard + HUD hot-path counters (deterministic probes).
-      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang,shipClass};},
+      getSettingsForTest(){return {gfx:GFX,fpsCap,colorIntensity,textScale,highContrast,keyBindings:Object.assign({},keyBindings),mobileCombatScale,mobileOpacity,vol,sfxVol,musicWanted,autoFire,autoTargetMode,lang:currentLang,shipClass};},
       getAchievementCatalogForTest(){return ACHIEVE_LIST.map(a=>({id:a.id,name:a.name,desc:a.desc,unlocked:achievements[a.id]===true}));},
       getAchievementProgressForTest(id){const a=ACHIEVE_LIST.find(x=>x.id===id);return a?__npAchievementProgress(a):null;},
       getAchievementsForTest(){return Object.assign({},achievements);},

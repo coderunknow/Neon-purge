@@ -24,7 +24,7 @@ let player,cam,camShake,hitStop,spawnTimer,gameTime,waveTime,waveNum,bgPulse;
 let bossActive,bossRef,upgradeChoices,bossReward,stats,runId=0;
 // Single authoritative version — kept in sync with package.json "version"
 // and validated by CI on every build (scripts/build.js).
-const GAME_VERSION='1.2.1';
+const GAME_VERSION='1.1.0';
 window.GAME_VERSION=GAME_VERSION;
 let streakCount,streakTimer,firstStrike,aceWindow,aceKills;
 let cutscene,slowmo=1,zoom=1,isNight=true;

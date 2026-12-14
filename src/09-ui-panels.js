@@ -41,7 +41,41 @@ document.addEventListener('visibilitychange', () => {
 });
 const KEY_BY_CODE={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',Space:' ',KeyQ:'q',KeyE:'e',KeyR:'r',KeyF:'f',KeyG:'g',KeyT:'t',KeyB:'b',KeyK:'k',KeyO:'o',KeyV:'v',Tab:'tab',Digit1:'1',Digit2:'2',Digit3:'3',Digit4:'4',Escape:'escape',ArrowUp:'arrowup',ArrowDown:'arrowdown',ArrowLeft:'arrowleft',ArrowRight:'arrowright',PageUp:'pageup',PageDown:'pagedown'};
 function isEditableTarget(t){return !!(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName||'')));}
-function keyId(e){return KEY_BY_CODE[e.code] || (e.key===' ' ? ' ' : (e.key||'').toLowerCase());}
+function keyId(e){
+  let code=e&&e.code;
+  if(!code&&e){
+    if(/^[a-z]$/i.test(e.key||''))code='Key'+e.key.toUpperCase();
+    else if(/^\d$/.test(e.key||''))code='Digit'+e.key;
+    else if(e.key===' ')code='Space';
+  }
+  if(code){
+    for(const action of __npKeyBindingActions)if(keyBindings[action.id]===code)return action.key;
+    if(__npKeyBindingActions.some(action=>action.defaultCode===code))return'';
+  }
+  return KEY_BY_CODE[code] || (e&&e.key===' ' ? ' ' : ((e&&e.key)||'').toLowerCase());
+}
+function __npCaptureKeyBinding(e){
+  const id=__npKeybindCaptureAction;if(!id)return false;
+  e.preventDefault();if(typeof e.stopImmediatePropagation==='function')e.stopImmediatePropagation();
+  if(e.repeat||e.isComposing||e.key==='Process'||e.keyCode===229)return true;
+  if(e.key==='Escape'||e.code==='Escape'){
+    __npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_CANCELLED';refreshKeyBindingsUI();return true;
+  }
+  let code=e.code;
+  if(!code&&/^[a-z]$/i.test(e.key||''))code='Key'+e.key.toUpperCase();
+  else if(!code&&/^\d$/.test(e.key||''))code='Digit'+e.key;
+  else if(!code&&e.key===' ')code='Space';
+  if(!__npKeyBindingAllowedCodes.includes(code)){
+    __npKeyBindingStatusKey='KEY_BINDING_INVALID';refreshKeyBindingsUI();return true;
+  }
+  if(code==='KeyR'&&id!=='skill2'){
+    __npKeyBindingStatusKey='KEY_BINDING_RESERVED';refreshKeyBindingsUI();return true;
+  }
+  const conflict=__npKeyBindingActions.find(action=>action.id!==id&&keyBindings[action.id]===code);
+  if(conflict){__npKeyBindingStatusKey='KEY_BINDING_BUSY';refreshKeyBindingsUI();return true;}
+  keyBindings=Object.assign({},keyBindings,{[id]:code});__npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_UPDATED';
+  resetInput();refreshKeyHints();refreshKeyBindingsUI();window.saveSettings();return true;
+}
 function isGameKey(k){return ['w','a','s','d',' ','q','e','r','f','g','t','b','k','o','v','tab','1','2','3','4','escape','arrowup','arrowdown','arrowleft','arrowright','pageup','pagedown'].includes(k);}
 addEventListener('compositionstart',()=>{
   __npCompositionActive=true;
@@ -67,10 +101,11 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keydown', e => {
+  if(__npKeybindCaptureAction){__npCaptureKeyBinding(e);return;}
   if (isEditableTarget(e.target)) return;
   if (e.isComposing || e.key==='Process' || e.keyCode===229 || __npCompositionActive) return;
   const k = keyId(e);
-  if ((k==='o'||k==='v')&&e.repeat) return;
+  if(e.repeat&&['q','1','2','3','4','e','r','f','g','t','b','k','o','v'].includes(k))return;
   if (window.__cgInputLocked || window.__cgIsAdPlaying || window.__cgAdPending) {
     if(k!=='escape') e.preventDefault();
     return;
@@ -84,7 +119,10 @@ addEventListener('keydown', e => {
     if(!uiKey) e.preventDefault();
     if(!uiKey) return;
   }
-  if (mobileMode || !k) return;
+  if (mobileMode) return;
+  if(state==='levelup'&&!e.repeat&&/^Digit[123]$/.test(e.code||'')){pickCard(Number(e.code.slice(-1))-1);return;}
+  if(state==='levelup'&&!e.repeat&&['1','2','3'].includes(e.key)){pickCard(Number(e.key)-1);return;}
+  if(!k)return;
   if (isGameKey(k)) e.preventDefault();
   if (k === 'escape') {
     if ((document.getElementById('statPanel')||__npNullEl).classList.contains('show')) { window.closeStatPanel(); return; }
@@ -94,7 +132,6 @@ addEventListener('keydown', e => {
     return;
   }
   keys[k] = true;
-  if (state === 'levelup' && ['1', '2', '3'].includes(k)) { pickCard(+k - 1); return; }
   if (k === 'tab' && (state === 'playing' || state === 'paused')) { window.openStatPanel(); return; }
   if (state === 'playing') {
     if (k === 'o') { autoFire=!autoFire;window.updateSettingsButtons();window.saveSettings();return; }
@@ -222,6 +259,24 @@ document.getElementById('screenShakeToggle').onclick=()=>{screenShakeEnabled=!sc
 const motionToggle=document.getElementById('motionToggle');if(motionToggle)motionToggle.onclick=()=>{reduceMotion=!reduceMotion;__npReduceMotionExplicit=true;window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const colorToggle=document.getElementById('colorToggle');if(colorToggle)colorToggle.onclick=()=>{colorIntensity=colorIntensity>=1.2?0.8:(colorIntensity>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
 const textToggle=document.getElementById('textToggle');if(textToggle)textToggle.onclick=()=>{textScale=textScale>=1.2?0.9:(textScale>=1?1.2:1);window.applySettingsVisuals();window.updateSettingsButtons();window.applyLang();window.saveSettings();};
+const highContrastToggle=document.getElementById('highContrastToggle');if(highContrastToggle)highContrastToggle.onclick=()=>{highContrast=!highContrast;window.applySettingsVisuals();window.updateSettingsButtons();window.saveSettings();};
+const controlsToggle=document.getElementById('controlsToggle'),keyBindingsPanel=document.getElementById('keyBindingsPanel'),keyBindingList=document.getElementById('keyBindingList');
+if(controlsToggle&&keyBindingsPanel)controlsToggle.onclick=()=>{
+  const opening=keyBindingsPanel.hidden;keyBindingsPanel.hidden=!opening;
+  if(!opening&&__npKeybindCaptureAction){__npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_CANCELLED';}
+  else if(opening)__npKeyBindingStatusKey='';
+  refreshKeyBindingsUI();
+};
+if(keyBindingList)keyBindingList.addEventListener('click',e=>{
+  const button=e.target&&e.target.closest?e.target.closest('button[data-bind-action]'):null;
+  if(!button)return;
+  const action=__npKeyBindingActions.find(item=>item.id===button.dataset.bindAction);if(!action)return;
+  __npKeybindCaptureAction=action.id;__npKeyBindingStatusKey='PRESS_A_KEY';refreshKeyBindingsUI();button.focus();
+});
+const resetKeyBindingsBtn=document.getElementById('resetKeyBindingsBtn');if(resetKeyBindingsBtn)resetKeyBindingsBtn.onclick=()=>{
+  __npKeybindCaptureAction=null;__npKeyBindingStatusKey='KEY_BINDING_UPDATED';keyBindings=__npDefaultKeyBindings();
+  resetInput();refreshKeyHints();refreshKeyBindingsUI();window.saveSettings();
+};
 const langToggle=document.getElementById('langToggle');if(langToggle)langToggle.onclick=()=>{currentLang=currentLang==='en'?'vi':'en';window.applyLang();window.updateSettingsButtons();window.saveSettings();};
 const tutorialBtn=document.getElementById('tutorialBtn');if(tutorialBtn)tutorialBtn.onclick=()=>{window.initAudio();window.openTutorial();};
 const tutorialCloseBtn=document.getElementById('tutorialCloseBtn');if(tutorialCloseBtn)tutorialCloseBtn.onclick=()=>window.closeTutorial();
