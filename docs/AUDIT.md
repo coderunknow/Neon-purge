@@ -923,6 +923,24 @@ legitimate entries. Both failure modes disappeared by parsing with acorn — whi
 already declares as a devDependency. A contract expressed in prose in the source cannot be
 grepped for; it has to be parsed.
 
+### Review round on PR #17 — one real defect, in code added this round
+
+Codex flagged `src/03-storage-i18n-graphics.js:387` (P2): the streak cell rendered
+`String(day.dayOfMonths % 10)`. Confirmed and fixed in `46b6424`. `dayOfMonths` is already
+`cursor.getUTCDate()` — a 1-31 number with no leading zero to strip — so the modulo served
+no purpose and broke the 10th, 20th and 30th, all of which rendered `0`, while 1/11/21 became
+indistinguishable. Today's window rendered `8 9 0 1 2 3 4`; it now renders `8 9 10 11 12 13 14`.
+
+Worth noting about the guard, not just the fix: the assertion compares each cell's text to
+that cell's own `dataset.date` instead of a literal, so it holds whatever day the window lands
+on. Reintroducing the modulo fails the suite with `cell for 2026-12-10 shows "0", expected
+"10"` — the mutation test is what proves the new assertion has teeth.
+
+This finding also exposes a gap in my own earlier verification of this feature. The hostile-input
+probe checked cell classes, aria-labels and node counts, but never the *text* of a missed cell,
+which is the one thing a player actually reads. A feature verified by structure alone can ship a
+display bug that every test passes.
+
 ### Limits
 
 - Frame timings on this 2-core sandbox have a ±12 % A/A floor; nothing here is a browser FPS,
