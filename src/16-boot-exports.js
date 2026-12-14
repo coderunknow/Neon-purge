@@ -752,6 +752,9 @@ try {
       // ran with the pool exhausted — 0 in normal play; a non-zero value means
       // a caller holds a query result across more than 16 nested queries.
       gridQueryNoOut(x,y,r){return gridQuery(x,y,r);},
+      // The ring length, so a test can pin the documented wrap distance instead of
+      // hardcoding 16 and passing by coincidence if the pool is shrunk.
+      gridQueryPoolSize(){return __NP_QUERY_BUFS;},
       // Dedicated-out form: proves the index-writing loop also truncates a
       // caller buffer that was longer than the new result.
       gridQueryWithOut(x,y,r,out){return gridQuery(x,y,r,out);},

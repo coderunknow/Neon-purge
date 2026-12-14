@@ -3717,9 +3717,15 @@ const __NP_QUERY_BUFS=16;
 const __npQueryBufs=new Array(__NP_QUERY_BUFS);
 for(let __i=0;__i<__NP_QUERY_BUFS;__i++)__npQueryBufs[__i]=[];
 let __npQueryCursor=0;
-// Counter for the QA probe: number of times a query ran with no buffer left
-// (must stay 0 in normal play; a non-zero value means live query depth exceeded
-// the pool and a caller is holding results longer than the contract allows).
+// Counts defensive re-allocations of a pool slot. NOTE: this does NOT and cannot
+// detect a live-depth overflow. The pool is a ring, so a 17th query silently
+// recycles buffer 0 rather than returning a falsy slot — an overflow is invisible
+// here by construction. What this counter can catch is a hole in the pre-fill
+// above (e.g. someone changes __NP_QUERY_BUFS after the loop that fills it).
+// The aliasing contract that actually matters — a pooled result is valid for at
+// most 15 further queries — is pinned by tests, not by a runtime counter:
+// 'a pooled gridQuery result survives exactly 15 further queries' in
+// test/neon-purge.js, and the static guard that lists every no-`out` call site.
 let __npQueryAllocs=0;
 function gridQuery(x,y,r,out){
   // Pool invariant: a returned buffer is valid only until the pool cursor wraps
@@ -13055,6 +13061,9 @@ try {
       // ran with the pool exhausted — 0 in normal play; a non-zero value means
       // a caller holds a query result across more than 16 nested queries.
       gridQueryNoOut(x,y,r){return gridQuery(x,y,r);},
+      // The ring length, so a test can pin the documented wrap distance instead of
+      // hardcoding 16 and passing by coincidence if the pool is shrunk.
+      gridQueryPoolSize(){return __NP_QUERY_BUFS;},
       // Dedicated-out form: proves the index-writing loop also truncates a
       // caller buffer that was longer than the new result.
       gridQueryWithOut(x,y,r,out){return gridQuery(x,y,r,out);},

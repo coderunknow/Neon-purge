@@ -6515,6 +6515,113 @@ test('the artifact codex is localized, counted, and built without HTML injection
   } finally { dom.window.close(); }
 });
 
+// The grid query pool is a RING: the 17th call silently recycles buffer 0 rather than
+// reporting exhaustion, so nothing at runtime can observe an overflow. The aliasing
+// contract is therefore pinned here: callers that pass no `out` may consume the result
+// for at most (pool size - 1) further queries. Shrinking __NP_QUERY_BUFS, or filling a
+// slot lazily, breaks this and must fail loudly instead of truncating a target list.
+test('a pooled gridQuery result recycles exactly at the documented ring distance', () => {
+  const { dom, win: w } = bootDesktop();
+  try {
+    const qa = w.__npQA;
+    const size = qa.gridQueryPoolSize();
+    assert(size >= 8, 'the pool is wide enough for real combat fan-out (got ' + size + ')');
+    const first = qa.gridQueryNoOut(1000, 1000, 240);
+    assert(Array.isArray(first), 'a pooled query returns an array');
+    for (let i = 1; i < size; i++) {
+      assert(qa.gridQueryNoOut(1000, 1000, 240) !== first,
+        'buffer is recycled after only ' + i + ' further queries; contract allows ' + (size - 1));
+    }
+    assert(qa.gridQueryNoOut(1000, 1000, 240) === first,
+      'the ring must wrap back to the original buffer at exactly ' + size + ' queries');
+    // Every slot is pre-filled: a falsy hole would take the defensive branch and
+    // __npQueryAllocs would start counting, i.e. real per-frame allocation.
+    const seen = new Set();
+    for (let i = 0; i < size; i++) seen.add(qa.gridQueryNoOut(1000, 1000, 240));
+    assert(seen.size === size, 'the pool holds ' + size + ' distinct buffers (got ' + seen.size + ')');
+    assert(qa.gridQueryAllocCount() === 0, 'no query fell through to a fresh allocation');
+  } finally { dom.window.close(); }
+});
+
+// The runtime counter cannot see an aliasing overflow, so the caller-side rule is
+// enforced statically: any gridQuery() call that does NOT pass its own `out` array must
+// appear in this allowlist, and each entry is a short synchronous consumer (a bool check,
+// an immediate .filter/.length read, or a copy into a local array made before any further
+// query). A new pooled call site that keeps the result across other queries can silently
+// lose enemies, so it has to be added here with a reason.
+test('every pooled gridQuery call site is a known short-lived consumer', () => {
+  // Reads src/ rather than the bundle: this is a caller-discipline contract about how a
+  // result is consumed, and the minifier folds statements into comma sequences, so the
+  // same assertion cannot be made reliably against dist bytes.
+  //
+  // Parsed with acorn instead of a regex/text scan. A text scan matched the literal
+  // `gridQuery()` inside a prose comment, and a comment-stripping pre-pass then blanked
+  // real statements (a `/*` inside a string opens a "block"), so the inventory silently
+  // lost two entries. Only an AST can tell a call from a mention of a call.
+  const SRC = path.join(__dirname, '..', 'src');
+  const acorn = require('acorn');
+  const EXEMPT = new Set(['02-math-grid-effects.js', '16-boot-exports.js']);
+  const ALLOWED = {
+    // One chained .filter() read, no query issued while the result is alive.
+    '10-game-actions-skills.js': ['gridQuery(player.x,player.y,len+120)'],
+    // Both loops only mutate enemy fields / spawn particles; neither queries again.
+    '11-collision-update.js': ['gridQuery(e.x,e.y,270)', 'gridQuery(e.x,e.y,260)'],
+    // Copies into a local array before the deferred killEnemy() recursion runs.
+    '12-boss-death.js': ['gridQuery(e.x,e.y,player.chainRange+70)'],
+    // Pure distance math over the result; no nested query.
+    '15-menu-meta-patches.js': ['gridQuery(originX,originY,searchR)'],
+  };
+  const found = {};
+  for (const name of fs.readdirSync(SRC).sort()) {
+    if (!name.endsWith('.js') || EXEMPT.has(name)) continue;
+    const source = fs.readFileSync(path.join(SRC, name), 'utf8');
+    let ast;
+    try {
+      ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'script', locations: true });
+    } catch (e) {
+      assert(false, name + ' no longer parses, so its gridQuery callers cannot be audited: ' + e.message);
+      continue;
+    }
+    const hits = [];
+    // Walk every node, not just top-level statements: the calls live inside loops,
+    // ternaries and IIFEs.
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'CallExpression' && node.callee && node.callee.name === 'gridQuery'
+          && node.arguments.length < 4) {
+        hits.push({
+          at: name + ':' + node.loc.start.line,
+          text: source.slice(node.start, node.end),
+        });
+      }
+      for (const key of Object.keys(node)) {
+        if (key === 'loc' || key === 'start' || key === 'end') continue;
+        const child = node[key];
+        if (Array.isArray(child)) child.forEach(walk);
+        else if (child && typeof child === 'object' && child.type) walk(child);
+      }
+    };
+    walk(ast);
+    if (hits.length) found[name] = hits;
+  }
+  for (const [name, hits] of Object.entries(found)) {
+    const allowed = ALLOWED[name] || [];
+    for (const h of hits) {
+      assert(allowed.some((frag) => h.text.includes(frag)),
+        'unlisted pooled gridQuery call at ' + h.at + ' — ' + h.text +
+        '. It can be recycled by a later query while still in use. Pass a dedicated ' +
+        '`out` buffer (see __np*Neighbors) or add it with a reason.');
+    }
+    // The inventory must not rot quietly in the other direction either.
+    for (const frag of allowed) {
+      assert(hits.some((h) => h.text.includes(frag)), 'stale allowlist entry in ' + name + ': ' + frag);
+    }
+  }
+  assert(Object.keys(found).sort().join(',') === Object.keys(ALLOWED).sort().join(','),
+    'the runtime pooled consumers are exactly the inventoried ones (found: ' +
+    Object.keys(found).sort().join(', ') + ')');
+});
+
 // A polite live region announces a *change*. If a repeated event writes the identical
 // string, most screen readers stay silent, so the second boss of a run announces nothing.
 // The dedupe window must suppress only rapid echoes, never a genuine repeat.

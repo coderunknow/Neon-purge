@@ -888,7 +888,7 @@ product file was edited.
 | 6 | `newGame()` documented "clear object pools" but cleared 3 of 5; `ebulletPool`/`ghostPool` retained 30 objects across a run boundary. | two pools were added to `POOL` later and the reset list was not extended. | `window.__npPoolSizes` | all five cleared; static guard names each pool so a dropped one fails |
 | 7 | 24 static `aria-label`s had no locale path. | markup hardcodes English; `applyLang()` only touched text nodes. | markup grep vs `LANG` | `data-aria-key` + `applyLocalizedAriaLabels`; new `scripts/lint.js` check rejects both an untagged static label and a key absent from either table |
 | 8 | `#banner` and `#achieveToast` were invisible to assistive tech (no `role`, no `aria-live`). | they were styled as visual-only overlays. | computed attributes | `#npAnnouncer` polite status region + `announceGameplay()` with 700 ms dedupe |
-| 9 | **Pre-existing** suite flake, ~1 run in 5. | `QUEST_POOL` can roll `combo_reach` into the side slot a combo probe occupies, producing two identical `COMBO CHAIN` titles that the assertion then found ambiguous. | 10 consecutive runs before and after | `setComboQuestProbe` pins `side=[probe, MATERIAL SCAVENGER filler]`; 10×188/188 after |
+| 9 | **Pre-existing** suite flake, ~1 run in 5. | `QUEST_POOL` can roll `combo_reach` into the side slot a combo probe occupies, producing two identical `COMBO CHAIN` titles that the assertion then found ambiguous. | 10 consecutive runs before and after | `setComboQuestProbe` pins `side=[probe, MATERIAL SCAVENGER filler]`; 10 consecutive full-suite runs at 187/187 after |
 
 ### A claim I made and then retracted
 
@@ -908,6 +908,20 @@ pairs put that metric's CI across zero, and an A/A control over **byte-identical
 −7.7 % menu-mean and +54 % heap deltas at the same significance. Small-n paired results on this
 box are not evidence, and the earlier verdict is withdrawn rather than quietly dropped. The
 quest optimization is now priced with a counter that has no noise at all.
+
+### Follow-ups found while auditing this round's own code
+
+| # | Finding | Root cause | Guard |
+|---|---|---|---|
+| 10 | A repeated banner produced **no announcement at all**. | The live region dedupe correctly allowed a repeat after 700 ms, but wrote the *identical* string; assistive tech announces a **change**, so a same-value write is silent. Second boss of a run = nothing spoken. | Writes now alternate a zero-width space (neither rendered nor spoken), so every accepted announcement is a real mutation. Verified by mutation: reverting the alternation fails the new case. |
+| 11 | `__npQueryAllocs` was **dead instrumentation** presented as a safety net. | The pool is a pre-filled ring: `if(!result)` can never be true, so the counter that the comment said would reveal "live query depth exceeded the pool" always read 0. An overflow recycles buffer 0 *silently* — that is the hazard, and the counter could not see it by construction. | Comment corrected to state what the counter can and cannot detect. The real contract is now pinned two ways: a runtime test asserting the ring recycles a buffer at exactly `__NP_QUERY_BUFS` further queries (measured: 16), and an AST inventory that fails on any new `gridQuery()` call site that does not pass its own `out` buffer. |
+
+Two lessons worth keeping: the text-based scanner I first wrote for #11 matched the
+literal `gridQuery()` inside a prose comment, and the comment-stripping pre-pass then
+silently swallowed real statements (a `/*` inside a string opens a block), losing two
+legitimate entries. Both failure modes disappeared by parsing with acorn — which the repo
+already declares as a devDependency. A contract expressed in prose in the source cannot be
+grepped for; it has to be parsed.
 
 ### Limits
 
