@@ -868,3 +868,52 @@ The refreshed CodeRabbit request was skipped due quota; the earlier actionable
 findings were addressed. The first review could not analyze assembled
 `index.html` (ast-grep timeout), so its coverage is limited to the source files
 it processed.
+
+## Feedback-path audit — `arena/dd05abfd-neon-purge`, baseline `b1d2b6c` (2026-12-14 UTC)
+
+Scope: the phases a player touches but the previous audits did not — localized feedback,
+assistive-tech exposure, the spatial grid across run boundaries, and object-pool reset. The
+baseline was frozen from `git show b1d2b6c:index.html` (sha256 `f790567a…96e8`) before any
+product file was edited.
+
+### Findings, root causes, and the guard added for each
+
+| # | Finding | Root cause | Evidence | Guard |
+|---|---|---|---|---|
+| 1 | Banners never translate. `showBanner()` wrote its argument straight into `textContent`, and 11 call sites pass hardcoded English (`'MINI-BOSS INCOMING'`, `'ABILITY UNLOCKED'`, …). | The banner path predates the `TT()` registry and no call site wrapped its literal. | probe read `#banner` text after triggering each banner through `__npQA` | `bannerTextForTest()` + suite case; `trBannerText()` is inert for call sites that already pass `TT()`, so no double translation |
+| 2 | `trGameplayText` matched only 8 literals. | Registry was built for float-text phrases only. | direct calls, 25 uncovered phrases enumerated | registry extended to 25 phrases, longest-first single alternation, per-locale cache |
+| 3 | Quest widget fully English in `vi` — titles, the `MAIN`/`SIDE` prefix, `COMPLETE!`. | `QUEST_POOL` entries carry a literal `title`, and the renderer used it directly. | `textContent` diff before/after `langToggle` | `__npQuestLabel()` resolving `Q_<id>` keys; parity test asserts both `LANG` tables carry them |
+| 4 | Quest renderer created **13 elements per call**, ~18 nodes per kill. | `updateQuestUI()` rebuilt the whole subtree instead of writing changed fields. | `scripts/quest-dom-cost.js`: 3121 `createElement` per 240 changes | committed budget `npm run test:quest-dom` (≤12); measured 0 |
+| 5 | Stale spatial grid after reset: `gridQuery()` returned entities from the previous run (`entries=2, alive=0`). | `newGame()` sets `enemies=[]` but never touches the grid; the rebuild lives in `update()`, which is skipped while an ad interstitial holds the loop. | probe against grid accessors | `clearGrid()` in `newGame()` and in the UFO evacuation clear; static guard asserts both |
+| 6 | `newGame()` documented "clear object pools" but cleared 3 of 5; `ebulletPool`/`ghostPool` retained 30 objects across a run boundary. | two pools were added to `POOL` later and the reset list was not extended. | `window.__npPoolSizes` | all five cleared; static guard names each pool so a dropped one fails |
+| 7 | 24 static `aria-label`s had no locale path. | markup hardcodes English; `applyLang()` only touched text nodes. | markup grep vs `LANG` | `data-aria-key` + `applyLocalizedAriaLabels`; new `scripts/lint.js` check rejects both an untagged static label and a key absent from either table |
+| 8 | `#banner` and `#achieveToast` were invisible to assistive tech (no `role`, no `aria-live`). | they were styled as visual-only overlays. | computed attributes | `#npAnnouncer` polite status region + `announceGameplay()` with 700 ms dedupe |
+| 9 | **Pre-existing** suite flake, ~1 run in 5. | `QUEST_POOL` can roll `combo_reach` into the side slot a combo probe occupies, producing two identical `COMBO CHAIN` titles that the assertion then found ambiguous. | 10 consecutive runs before and after | `setComboQuestProbe` pins `side=[probe, MATERIAL SCAVENGER filler]`; 10×187/187 after |
+
+### A claim I made and then retracted
+
+I first added `releaseEBullets(ebullets); releaseOrbs(orbs)` to `restoreRunSnapshot`, on the
+reading that a checkpoint resume leaked live entities into the pools. It does not:
+`restoreRunSnapshot` delegates to `newGame()` first, which **reassigns** `orbs`/`ebullets`, so
+the release ran over empty arrays (`__npPoolSizes().orbs === 0` after the call). The change was
+unreachable code and `releaseOrbs` had no other caller; both were removed and the test rewritten
+to assert the actual contract — a resume discards the previous run's entities without pooling
+live ones. The real pool defect was #6, on the other side of the same code path. Writing the
+test is what caught the reasoning error.
+
+### Benchmark-method finding
+
+The 9-pair A/B reported `cycle mean −12.4 %, p = 0.039 (IMPROVED)`. The same comparison at 21
+pairs put that metric's CI across zero, and an A/A control over **byte-identical** files printed
+−7.7 % menu-mean and +54 % heap deltas at the same significance. Small-n paired results on this
+box are not evidence, and the earlier verdict is withdrawn rather than quietly dropped. The
+quest optimization is now priced with a counter that has no noise at all.
+
+### Limits
+
+- Frame timings on this 2-core sandbox have a ±12 % A/A floor; nothing here is a browser FPS,
+  paint, GPU or input-latency claim.
+- Playwright cannot launch locally (no managed Chromium; `npx playwright install chromium`
+  fails against the sandbox egress allowlist), so the two new E2E specs are validated only by
+  this PR's Actions matrix.
+- The announcer is verified by DOM role and computed clip-path, not by a physical screen reader.
