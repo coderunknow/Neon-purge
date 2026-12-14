@@ -2264,3 +2264,68 @@ heap results are inconsistent across candidate/run pairs and the Node/jsdom prox
 sensitive to collection cadence. Treat memory impact as **inconclusive**, not as an
 established regression or improvement. These measurements still do not represent
 browser/device memory or FPS, and do not justify a performance claim.
+
+## Accessibility follow-up — frozen `74924bc` → `70255c0` (2026-12-14 UTC)
+
+The accessibility work adds live `prefers-reduced-motion` tracking until an explicit
+player choice, and exposes `aria-pressed` for binary settings and selected options.
+The follow-up also avoids writing an `aria-pressed` value when that value is already
+current. Candidate commit `70255c0e093a31c61e2e716f992a67256482c8f6` has assembled
+`index.html` SHA-256
+`eb35edbc9e8b35443c23246e62dc1800e3ca2ffca69c92d368dcb82a985dd38a`. The frozen
+pre-change `74924bc6c92728e4f52142bac4b527a63cd5385a` bundle has SHA-256
+`618497a04ded958b344a1ea9f7134322e105be2687a45ef3b20ed66fcee1ee15`.
+
+Reports and provenance:
+
+- Frozen-baseline A/B: `benchmarks/run-ab-74924bc-70255c0-accessibility-20261214.json`
+  and `-stats.json`
+- Candidate same-source A/A: `benchmarks/run-aa-70255c0-accessibility-20261214.json`
+  and `-stats.json`
+- Targeted A/B of the idempotent `aria-pressed` writer only (`c9fd29e` → `70255c0`):
+  `benchmarks/run-ab-c9fd29e-70255c0-ariawrite-20261214.json` and `-stats.json`
+- The initial A/B which prompted this follow-up is preserved as
+  `benchmarks/run-ab-74924bc-c9fd29e-accessibility-20261214.json` and `-stats.json`;
+  the same-candidate A/A is `benchmarks/run-aa-c9fd29e-accessibility-20261214.json`
+  and `-stats.json`.
+
+All runs used 30 balanced AB/BA pairs, seed `20261213`, 300 menu frames, 600 combat
+frames, 15 run cycles, 16 ms steps and 60 warmup frames in Classic/Hard, with DOM-probe
+seed `20261210`. Environment: Node `v22.22.3`, Intel Xeon @ 2.60 GHz, 2 cores, 3.8 GB
+RAM, Linux `6.1.158+`. The paired median difference is candidate minus baseline;
+negative is lower. The 95% CIs are 4,000-resample bootstrap intervals for the median
+paired difference; p-values are exact, two-sided, unadjusted sign tests.
+
+| Metric | Baseline median | Candidate median | Paired median Δ (95% CI) | p | Reading |
+|---|---:|---:|---:|---:|---|
+| Boot (ms) | 517.811 | 519.582 | −6.180 (−14.881…+4.619) | 0.3616 | Within noise |
+| Menu mean (ms) | 0.1189 | 0.1209 | +0.0014 (−0.0048…+0.0066) | 0.8555 | Within noise |
+| Combat mean (ms) | 0.2847 | 0.2869 | +0.0021 (−0.0026…+0.0059) | 0.5847 | Within noise |
+| Combat p95 (ms) | 0.4852 | 0.4881 | +0.0034 (−0.0045…+0.0085) | 0.5847 | Within noise |
+| Combat p99 (ms) | 1.2105 | 1.1868 | +0.0040 (−0.1099…+0.1167) | 1.0000 | Within noise |
+| Cycle mean (ms) | 14.919 | 14.487 | −0.466 (−1.039…+0.018) | 0.2005 | Within noise |
+| Heap growth (MB) | 5.259 | 5.352 | +0.202 (−0.343…+1.017) | 0.8555 | Within noise |
+
+The same-source A/A likewise found all seven metrics within noise. Its paired median
+shifts were: boot +3.127 ms (95% CI −1.204…+13.940, `p=0.3616`); menu mean +0.00003 ms
+(−0.00427…+0.00730, `p=1.0000`); combat mean +0.00046 ms (−0.00358…+0.00339,
+`p=0.8555`); combat p95 +0.00289 ms (−0.00604…+0.01303, `p=0.8555`); combat p99
+−0.07814 ms (−0.25318…+0.01658, `p=0.2005`); cycle mean +0.12394 ms
+(−0.39247…+0.58281, `p=0.3616`); and heap growth +0.03434 MB
+(−0.82372…+0.81934, `p=1.0000`).
+
+The targeted `c9fd29e` → `70255c0` A/B also found all seven metrics within noise;
+cycle-mean paired median was −0.190 ms (95% CI −0.598…+0.263, `p=0.5847`) and heap
+growth was −0.309 MB (−3.528…+0.966, `p=0.5847`). It isolates the change-guarded
+attribute writer but does not exercise user-visible accessibility behavior.
+
+The initial `74924bc` → `c9fd29e` run had reported a nominally adverse cycle-mean
+paired median of +0.4666 ms (95% CI +0.2146…+0.8243, `p=0.0428`), while its same-source
+A/A was within noise. The repeated frozen-baseline A/B on final candidate `70255c0`
+does **not** reproduce that result: its cycle interval includes zero, as do all other
+A/B intervals, and the final-candidate A/A remains within noise. Preserve the original
+signal; classify the performance and heap impact as **inconclusive**, not as a
+regression or an improvement. These are jsdom/Node logic-and-DOM proxies, not browser
+FPS, paint, GPU, input-latency, device memory or battery measurements. The full-run
+DOM-churn count was unchanged at 2.033 ops/frame; the avoided setting-attribute writes
+are event-driven and not represented in this combat-frame metric.

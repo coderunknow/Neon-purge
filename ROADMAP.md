@@ -4,12 +4,12 @@
 - [x] v1.2.0 features: six UTC-rotated daily contracts with persistent progress/streaks, three milestone achievements, and the localized accessible 19-entry gallery
 - [x] v1.2.1 audit candidate: malformed-save recovery, daily reset countdown, bounded retry/UTC-rollover preservation for daily progress, accessible locked-only achievement filtering and progress, ARSENAL prerequisite alignment, validated cloud ship-class refresh, localized share difficulty
 - [x] Accessibility audit upgrades: live OS reduced-motion changes until an explicit player choice; `aria-pressed` state for binary settings and selected audio, graphics, FPS and difficulty options
-- [x] Current source CI: 171 readable + 171 minified-artifact checks, stress/perf/canvas/build gates; `npm audit` reports zero vulnerabilities
-- [x] Current-source E2E: PR Actions run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486) passed 90/90 executions on commit `a93a9c4` across Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari and iPad; local Playwright lacks its managed Chromium executable
-- [x] Latest frozen-base 30-pair A/B + same-source 30-pair A/A: all metrics within noise; A/B heap Δ +0.099 MB (95% CI [−0.390,+0.510], `p=0.5847`), A/A heap Δ −0.047 MB (95% CI [−0.409,+0.210], `p=0.8555`). Earlier +0.555 MB A/B and +0.016 MB exploratory forced-GC results were not replicated; memory impact is inconclusive, details in `BENCHMARK.md`
-- [x] Current-source PR CI passed on commit `a93a9c4` (run [49130848486](https://github.com/coderunknow/Neon-purge/actions/runs/49130848486)); local `npm run ci` + `npm run audit` also passed, zero vulnerabilities
+- [x] Local CI on current candidate: 171 readable + 171 minified-artifact checks, all build/stress/perf/canvas/benchmark gates and 37 benchmark pairs passed; `npm run audit` reports zero vulnerabilities
+- [ ] Current accessibility-candidate E2E: prior PR Actions run [49131729759](https://github.com/coderunknow/Neon-purge/actions/runs/49131729759) passed 90/90 on the preceding `74924bc` tip, but predates commits `c9fd29e` and `70255c0`; rerun the six-project matrix in PR Actions after push (local Playwright browsers are unavailable)
+- [x] Accessibility benchmark rerun on frozen `74924bc` → `70255c0`: 30-pair A/B and same-candidate A/A found all seven metrics within noise. A/B cycle mean −0.466 ms (95% CI −1.039…+0.018, `p=0.2005`), heap growth +0.202 MB (−0.343…+1.017, `p=0.8555`); A/A cycle mean +0.124 ms (−0.392…+0.583, `p=0.3616`), heap +0.034 MB (−0.824…+0.819, `p=1.0000`). The first `c9fd29e` A/B's nominal adverse cycle result was not reproduced; impact remains inconclusive, details in `BENCHMARK.md`
+- [ ] Push the local source, tests, docs and benchmark artifacts, then refresh PR #16 Actions checks, review status and mergeability; no current-commit PR CI result exists yet
 - [ ] Fresh CodeRabbit review for the cross-tab rollover fix was requested manually; confirm completion and refresh mergeability before considering merge
-- [ ] Keep PR #16 open: do not merge before 2026-12-14 05:00 UTC or while the heap-growth finding remains unresolved
+- [ ] Keep PR #16 open: do not merge before 2026-12-14 07:00 UTC and until the outstanding current-candidate checks/review criteria are satisfied
 - [ ] Physical-device E2E remains NOT RUN (no physical devices available)
 - [x] Stabilize boot (canvas gradient stub), TDZ (__cgAdSkipTimer), FPS honesty
 - [x] Save schema v3: mode/map/adventure flags persisted and restored; corrupt data and storage quota handled
